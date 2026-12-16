@@ -1,369 +1,828 @@
 # Ensemble machine
 
-Companion to [DESIGN.md](DESIGN.md). This file is the whole system as one state machine: its state, its inputs, its outputs, the properties it must keep, how they are checked, and the tests that hold the parts outside the proof to account.
+**v0.8 for review, 17-Dec-2026.** Companion to [DESIGN.md](DESIGN.md). This file is the whole system as one state machine: its state, inputs and outputs, the properties it must keep and how they are checked, the port contracts, the tests, and the staged build with its parallel lanes.
 
 ## 1. Shape
 
 ```
-           +----------------------------- shell (Rust, impure, small) ---------------------------+
- inputs -> | stamp {seq, at, wall, boot} -> append to log (SQLite, fsync) -> core::step(state, ev)  |
-           |   -> new state, whose outbox holds the effects -> executors run them -> outcomes are   |
-           |      new inputs                                                                       |
-           +---------------------------------------------------------------------------------------+
- core: pure library crate. step(State, Envelope) -> (State, Vec<Effect>). No IO, no clock, no randomness.
+inputs -> shell: stamp {seq, at, wall, boot}
+       -> append to log (SQLite, group commit)
+       -> core::step(state, envelope)
+       -> new state with new outbox entries
+       -> executors run ready entries
+       -> outcomes come back as inputs
+
+core: pure crate.
+step(State, Envelope) -> (State, Vec<Effect>)
+No IO, clock, randomness, floats or HashMap.
 ```
 
-- **One serial loop.** Every input (an owner command, a Paseo observation, a gate query, a resource sample, an effect outcome, a clock tick) becomes one envelope, is logged, then stepped. Handlers never touch state. Synchronous callers (the gate, the front agent's tools) wait for the reply effect their envelope produced.
-- **Log before effect.** The envelope is durable before the step runs. Effects live in `state.outbox` and are run only after the step is logged. A crash at any point replays to the same outbox. Each effect carries an idempotency key derived from its id and the kernel's fencing epoch.
-- **Ids and time come from state.** Ids come from `state.next_id`. Times come only from envelopes. The core crate bans `std::time`, `std::fs`, `std::net`, `rand` and async runtimes at build time.
-- **Facts are always absorbed, commands may be refused.** An event is either a fact (something that happened outside: an agent finished, a PR was merged, the owner tapped) or a command (something someone wants). Every fact changes state or raises an alarm, in every phase. Only commands get `Refused{reason}`. <!-- polish:allow SESSION_REF -->
-- **The environment is everything outside the core:** the owner, every language model, Paseo, GitHub, the OS, the job runner, the gate classifier and the clock. The model checker plays all of them adversarially, within the alphabet in section 4. <!-- polish:allow SESSION_REF -->
+- **One serial loop.** Every input becomes one envelope, is logged, then stepped. Handlers never touch state.
+- **Log before effect.** The effects `step` returns are exactly the entries it added to `state.outbox`. The shell runs entries from the outbox only, and only after the step's log batch is durable. Envelopes are fsynced in group commits of 50-100 ms.
+- **Ids and time come from state and envelopes.** Ids are `(incarnation, n)`. A restore from backup starts a new incarnation, so no id is ever reused. Times come only from envelopes. The core crate bans `std::time`, `std::fs`, `std::net`, `rand`, async runtimes, `f32`/`f64` and `HashMap` at build time. Ratios such as σ are fixed-point ×1000. Every order is total, with an id tie-break.
+- **Three input classes.**
+  - A *fact* is something that happened outside. It is always absorbed, never refused (S19).
+  - An *owner command* is something the owner wants. It is accepted with an echo, or refused with a reason.
+  - A *request* (a gate query, a status query) is answered on its live connection. It is logged, never refused, and never turned into a durable effect.
+- **The environment is everything outside the core:** the owner, every language model, the agent host, GitHub, the OS, the job runner, the gate classifier, the identity approver and the clock. The model checker plays all of them adversarially, within the alphabet in §4 and the bounds in §9. <!-- polish:allow SESSION_REF,CONVERSATION -->
+- **Scheduling choices go through a `Policy` trait** (admission order, shed and preemption victim, sitting packing, lane order). In production one policy runs. In the model the environment may pick any legal choice, so safety holds for every policy. <!-- polish:allow SESSION_REF,CONVERSATION -->
 
-## 2. Global state and bounds
+## 2. State and bounds
 
-| Component | Content | Production cap | Model-check cap |
+| Component | Content | Production cap | Model cap |
 |---|---|---|---|
-| `now`, `wall`, `boot`, `next_id`, `epoch` | last envelope's times; id counter; fencing epoch | none | shifted and renamed away |
-| `rules` | version; settings (σ, sitting windows, quiet hours, places, notice levels, merge and plan-apply policy per repo); caps (section 7); allow and deny classes; checks | 200 patterns, 50 checks | 2 rule sets plus 1 change |
-| `holds` | `{scope, end, grace, created}` | 16 | 2 |
-| `goals` | phase, scope (data), rank, done-checks, replans | 8 live | 2 |
-| `tasks` | goal, kind, executor, phase, stage, deps, owned paths, counters, budget, active time, late, checkpoint hash, provenance of each constraint | 32 per goal | 3 per goal |
-| `attempts` | task, kind (run, oracle, owner, merge, job), phase, started, last alive, tokens, Paseo epoch, last turn id | 1 live per task | 1 per task |
-| `decisions` | subject, subject version, facts, menu, decider, deadline, recommended option, reversible, carryovers | 16 open owner items | 2 |
-| `allows` | one-time allows `(task, normalized action, expiry)` | 16 | 1 |
-| `oracle` | queue by class, in-flight requests | queue 8 | 2 |
-| `res` | last sample (headroom, load, disk, quota, per-run CPU), admitted memory | 1 sample | buckets ok, high, critical |
-| `sitting` | today's count, active sitting (place, budget, items), owner `at` and `away` flags | 1 active | 1 |
-| `paseo` | epoch, up, plugin up, last reconcile | none | epoch 0 to 1 |
-| `forge` | comment cursor, dirty objects | none | abstracted |
-| `outbox` | `{effect, attempts}` | 64 | 3 |
-| `alarms` | ring | 64 | 1 |
+| clock | `now`, `wall_offset`, `boot`, `incarnation`, `next_id` | none | shifted, compacted |
+| `rules` | version, `profile_acked`, settings (σ, zone, sitting windows, quiet hours, places, merge policy per repo, plan policy, deploy gate and release window per deploy repo, auto-take kinds), allow patterns, deny class, checks | 200 patterns, 50 checks | 2 rule sets, 1 change |
+| `holds` | scope, end, by, deadline | 16 | 2 |
+| `goals` | phase, scope, rank, priority flag, replans, task count | 8 live | 1-2 |
+| `tasks` | goal, kind, phase, stage, deps, owned paths, origin, budget use, decisions, active time, checkpoint, change (head, checks, CI), irreversible flag | 32 per goal | 5 per goal |
+| `attempts` | live only: task, kind, started, last alive, tokens, host epoch, sessions and turns seen | 1 per task | 1 per task |
+| `decisions` | subject, shape, version, menu, decider, recommended, windows shown, `later` flag, phase | 16 open owner items | 2 |
+| `exceptions` | one-time allows, arms, re-issues | 16 | 1 |
+| `gate` | open queries (run, action, held until, decision) | 8 | 1 |
+| `oracle` | two lanes (gate, main): queue, in flight with lease | 8 per lane | 2 |
+| `res` | last sample (headroom, load, disk, quota, CPU and memory per run), admitted memory, starts this sample | 1 sample | buckets |
+| `owner` | open windows (place, until), active sitting, today's count, missed count, `away` | 1 active | 1 |
+| `host` | epoch, up, last reconcile | none | epoch 0-1 |
+| `forge` | cursors, dirty objects, write budget used, auth per repo | none | abstracted |
+| `outbox` | entry: effect, object, tries | 64, plus 8 reserved for safety effects | 3 |
+| `alarms` | count per kind, a ring of recent ones, notices sent today | 64 | 1 |
+| `unverified` | seq of the first out-of-model fact | none | flag |
 
-The log is the trace, not state, so it grows. Snapshots every N events keep replay bounded.
+Ended attempts leave state; their ends stay in the task's budget use. The log is the trace, not state. Snapshots every N events, and at every version change, keep replay bounded. Log segments older than the off-box backup window are archived.
 
-## 3. Objects and phases
+## 3. Objects
 
-### Goal
-`open → done | failed | cancelled`. A goal holds its scope as data: repos, path prefixes, task kinds and a budget ceiling. "Fits the scope" is set inclusion. `done` needs its `verify` task done and no live task. Done-checks that pass while tasks are live raise a decision (drop the rest, or keep going).
+### 3.1 Goal
 
-### Task
-One unit of work. There is no separate plan object: the task graph is the plan.
+`open → done | failed | cancelled`. A goal holds its scope as data: repos, path prefixes, task kinds and a budget ceiling. "Fits the scope" is set inclusion.
 
-| Field | Values |
-|---|---|
-| `kind` | `plan` (output: graph edits), `work` (output: a change), `verify` (runs the done-checks), `owner` (identity, secret or manual) |
-| `executor` | `worker` for work, `oracle` for plan, `shell` for verify, `owner` for owner tasks |
-| `phase` | `waiting(cond, deadline?)`, `active(attempt)`, `done`, `dropped` |
-| `cond` | `deps`, `slot`, `owner`, `job`, `oracle`, `window` |
-| `stage` (plan and work) | `make → review → apply`. For work, apply is the merge. For plan, apply adds the edits to the graph. |
+- **done** when its verify task is done and no task is live.
+- **failed** when its verify task is dropped, directly or through a dropped dependency (§3.2).
+- **cancelled** on the owner's `cancel`.
 
-- Every goal starts with one `plan` task and ends with one `verify` task.
-- A `waiting` with no deadline is allowed only for `owner`, `slot` and `window`. `owner` waits carry over. `slot` waits rely on fairness F4. `window` waits end at the window's start.
-- Review sends a change or plan back to `make` with findings, at most `review_rounds` times, then raises a decision.
-- Re-planning is a new `plan` task scoped to a subgraph. Its edits must map every live task in that subgraph to keep or drop. A dropped live task has its attempt stopped and its owner items withdrawn.
-- A done task never reopens. A later failure opens a repair task that depends on it, and holds its live dependants until a decision.
+A terminal goal stops its live attempts, withdraws its owner items (a sent card gets `Revoke`) and leaves the rank order. `priority` gives one goal the top rank; a new `priority` replaces the old one. Priority is not a hold (§5.2, step 5).
 
-### Attempt
-`live → ended(cause)`. Causes: `ok`, `failed`, `bad-result`, `stuck`, `overrun`, `resource`, `shed`, `lost`, `host`, `held`, `cancelled`, `refused`, `denied`, `unknown`.
+### 3.2 Task
+
+One unit of work. There is no plan object: the task graph is the plan.
+
+| Kind | make | review | apply |
+|---|---|---|---|
+| `plan` | oracle, main lane: graph edits | oracle, only for a plan that will start without the owner | the kernel adds the edits |
+| `work` | worker run | oracle | merge |
+| `verify` | the goal's done-checks, as a job (Stage A: a read-only run) | none | none |
+| `owner` | owner card: identity, secret or manual | none | none |
+| `deploy` | a deploy job in the release window, or the owner's tap | none | none |
+
+The executor follows from (kind, stage); it is not a field.
+
+- **Phase:** `waiting(cond)`, `active(attempt)`, `done`, `dropped`.
+- **Conditions:** `deps`, `admit` (an admission predicate fails; the board shows which one, but it isn't stored), `owner(item)`, `decision(d)`. Work in flight of any kind is `active`, so a task never waits while one of its attempts is live (S13). No condition carries a deadline. Deadlines live on attempts, decisions and kernel holds.
+- **Origin:** every task records how it came to exist: `plan(t)`, `decision(d)` or `fast_lane(goal)` (S1).
+- **Plans.** Every goal starts with a plan task and ends with a verify task, except fast-lane goals. A plan's output is validated before apply: tasks inside scope, owner steps declared with their fields (§5.8), deps acyclic, the task cap respected.
+- **Fast lane.** An owner instruction about one existing artifact (a PR, a plan's text, a file) in one repo becomes a goal with one work task and its verify. There is no plan task; the work's review is the check. "Make it a single script" and "apply the plan template" take this path and start at once.
+- **Review** sends a change or plan back to `make` with findings. Each send-back counts in the `review` class.
+- **Re-planning** is a new plan task for the goal's unfinished part. Live runs of the goal are cancelled, done tasks stay, and the edits replace every task that isn't done. It counts toward `replans` per goal.
+- **A done task never reopens.** A later failure (a verify fails, or CI goes red after a merge) opens a repair task in the same goal. If the goal is already done, the repair is a new fast-lane goal.
+- **Dropped dependencies propagate.** When a task is dropped, each dependant gets a `dropped dependency` decision in the same step. Dropping a verify task fails its goal.
+- **Rank inheritance.** A task's admission rank is the highest rank of any task that transitively depends on it, so a top goal never waits behind its own prerequisite in a lower goal.
+
+### 3.3 Attempt
+
+`live → ended(cause)`. Kinds: `run`, `oracle`, `job`, `merge`, `owner`.
 
 | Kind | Started by | Ends on |
 |---|---|---|
-| `run` | `CreateAgent`, with the brief as the create prompt | a structured result, an error, the stuck window, overrun, an OOM kill, a shed, a Paseo restart, a hold, a cancel |
-| `oracle` | `OracleRequest` | a decision event, malformed output, its deadline |
-| `owner` | `OwnerSend` (a card in a sitting) | the step's verify check, a deny, a refusal by the step runner, a revoke |
-| `merge`, `job` | `Merge`, `SubmitJob` | the outcome fact |
+| `run` | `CreateAgent`, with the brief as the create prompt | a structured result, an error, `stuck`, `overrun`, an OOM kill, a cancel (hold, shed, preemption, drain, goal end), a host restart, no turn within `delivery` |
+| `oracle` | `OracleRequest` | a decision, a plan, a parse, malformed output, the lease |
+| `job` | `SubmitJob` | `JobDone`, a cancel |
+| `merge` | `Merge` | `MergeResult` |
+| `owner` | `OwnerSend` (a card, or a tap sent to the approver) | the step's verify check, a deny, a refusal, a revoke, the window's end |
 
-- **Runs never wait on a person.** A run that needs the owner, a heavy job or another task ends with a structured result (`needs_owner`, `needs_job`, `blocked_by`) and a checkpoint commit. The task then waits, holding no memory.
-- **Counting.** `failed`, `bad-result`, `stuck`, `overrun` count as failures. `resource`, `shed`, `lost`, `host` count as infra. `held` and `cancelled` count nothing. The second `resource` end of one task raises a decision whose recommended option is "route the heavy step through the job runner".
-- **An owner attempt that may have half-run** (a restart while a root step ran) ends `unknown`. The step's verify check runs before anything is asked again.
+**Every cause belongs to one class.** The cause itself is a display string, outside the checked state.
 
-### Decision <!-- polish:allow WORKLOG_HEADING -->
-`open → decided`. One object for every judgment, whoever makes it.
+| Class | Causes | Counts as |
+|---|---|---|
+| done | a `done` result, a merge, a verify pass | nothing |
+| fault | failed, bad result, stuck, overrun | `fault` |
+| infra | OOM kill, shed, lost (host restart or no turn within `delivery`), host down, merge conflict | `infra` |
+| handoff | a result of `needs_owner`, `needs_job`, `blocked_by` or `subtasks` | `handoff` |
+| neutral | held, cancelled, preempted, returned (a card back to the queue at a window's end), stale parent | nothing |
+| unknown | an owner step or job cut by a restart mid-run | verify first; if it didn't happen, fault |
 
-- **The menu is generated** from the subject's legal moves, then filtered by caps, scope, budget and the deny classes. A capped subject's menu is `{ask owner, drop}`.
-- **The decider is policy:** the owner when any option is irreversible, raises a budget past `budget_raise`, widens scope, or the subject is owner-only (identity, secrets, plan approval under the `owner` policy, merges under `owner`, a deny follow-up). The oracle otherwise.
-- **Every decision carries its subject's version.** A choice for a changed subject is applied only if it is still in the regenerated menu. Otherwise the decision is asked again, which counts.
-- **Owner decisions** wait for a sitting, carry over when unanswered, and are flagged after `carryovers_flag` sittings. A reversible one with a recommended option takes that option after `default_after` sittings and says so in the digest, with undo. An irreversible one is never defaulted, needs the option typed out (not a number), and takes effect after `undo_window`.
+- **Neutral ends are bounded without counting.** A hold needs an owner event (a drain happens only after the owner's go). A preemption needs a start of a higher-ranked task, and those are bounded. A return needs an owner window. A stale parent needs another merge in the same repo.
+- **Runs never wait on a person.** A run that needs the owner, a job or another task ends with a structured result and a checkpoint commit. The task then waits, holding no memory.
+- **Ends are observed, not assumed.** An attempt leaves `live` only on a fact: a turn end, an OOM kill, a snapshot showing the agent closed, or the run's scope gone. A run whose cancel failed keeps its memory admitted until one of those arrives. <!-- polish:allow SESSION_REF,CONVERSATION -->
+- **A cancel is final.** Once `CancelAgent` is emitted, the attempt's cause is fixed (held, preempted, shed, cancelled). A result that arrives after it is kept as a checkpoint, never as `done`. Releasing the hold only affects admission.
+- **No re-send.** A run with no turn started within `delivery` is cancelled and ends `lost`. The next attempt has a new id, and so a new create key.
 
-| Subject | Menu |
-|---|---|
-| A task out of attempts | retry (same, changed brief, stronger model); add a prerequisite; re-plan this part; wait until a time; ask owner; drop |
-| A gate query (action in neither class) | allow once; deny with route; ask owner |
-| Proposed subtasks in a result | accept (within scope and budget); reject; re-plan |
-| An owner item the plan didn't list | add it (counted as a planning miss); re-plan; drop the task |
-| A plan or change review | approve; send back with findings |
-| Plan apply or merge under the `owner` policy | yes; no |
-| The owner denied a step | it was a mis-tap (re-issue after the runner's cooldown); stop the chain |
-| A blocking check failed and the worker claims a false alarm | waive once (only if the rule allows that decider); uphold |
-| An ambiguous owner message | the readings, each as a command |
+### 3.4 One budget rule
 
-### Hold (pause, stop, priority)
-An overlay on top of the phases. A hold never changes a task's phase, so facts that arrive while held are absorbed normally, and nothing needs to be remembered for release.
+For each task and class c in {fault, infra, handoff, review}: `used[c] ≤ cap[c]`. Gate queries count per (task, normalized action) against `cap[gate]`.
 
-- `scope`: `Goals(set)` captured when the hold is made (later goals are not covered), or `AllExcept(set)` (covers new goals too; used by priority), or `Task(t)`, or `Drain` (all runs, for host-disruptive steps).
-- `end`: `At(time)`, `UntilReleased`, or `UntilTerminal(goal)`, which ends on done, failed or cancelled.
-- **Effect on covered objects:** no agent starts, no oracle request for them is dispatched, no job, no merge and no new owner card. A live covered run gets `StopRun` (commit and stop), then `CancelAgent` after `grace`; its attempt ends `held` and the memory is freed. An executing identity step is never interrupted.
-- A hold that would form a cycle of `UntilTerminal` ends is refused when submitted.
+- When a class reaches its cap, the task waits on a stuck decision.
+- **Any applied decision on the task resets its class counters.**
+- `decisions` counts decisions applied by anyone but the owner (the oracle, a fallback, an auto-take). It never resets. At its cap, the only moves left are `escalate` and `drop`.
+- Owner answers don't count. They are owner events, and every bound below is stated without owner events.
+- Per goal: `replans ≤ cap`, `tasks ≤ cap`.
+- The shell's own attempts follow the same rule: effect tries, oracle lease re-sends.
 
-### Rule
-`shadow → enforce → retired`. A rule is `(predicate, point, mode, waivable_by)`. Points: transition guard, OS, tool hook, output check, audit query. `waivable_by` is `owner` or `oracle`. Deny classes are a separate type with no waiver field, so no decision can name them.
+**Bound.** With no owner event, runs per task ≤ (fault + infra + handoff + review) × (decisions + 1) = (2 + 4 + 3 + 2) × (3 + 1) = **44**. Per goal, ≤ 44 × the task cap. Checked as safety with a ghost counter of runs since the last owner event (§11).
+
+At the infra cap, the recommended move follows the dominant cause. Two OOM ends recommend `retry` with the heavy step through the job runner.
+
+### 3.5 Decision
+
+One object for every judgment, whoever makes it. `open → decided(choice, by)`.
+
+**Subjects have two shapes.**
+- **Proposal**, where something needs a yes: a plan, a change under review, proposed subtasks, an owner item the plan didn't list, an unknown gate action, a plan approval, a merge under the `owner` policy.
+- **Stuck**, where something can't go on: a budget class at its cap, a dropped dependency, a preflight failure that a task could fix, the owner denied a step, or a fact that contradicts a live object.
+
+**The menu is generated from eight moves.**
+
+| Move | Meaning | Legal when |
+|---|---|---|
+| `accept` | apply the proposal; for a gate query, allow once | proposal; never for a deny-class action |
+| `reject(findings)` | send back; for a gate query, deny with the safe route | proposal; for a change or plan, review budget left |
+| `retry(brief)` | a new attempt: same brief, changed brief, or stronger model | stuck; `decisions` left; for a denied step, after the approver's cooldown |
+| `add(task)` | add a prerequisite task | task cap not reached; inside scope |
+| `replan` | re-plan the goal's unfinished part | `replans` left |
+| `wait(until)` | come back at a time | decider is the oracle; until ≤ now + `wait_max` |
+| `escalate` | ask the owner | decider is the oracle |
+| `drop` | drop the task; dependants get `dropped dependency` | always |
+
+The menu is the moves legal for the shape, intersected with the moves legal in the current state, then filtered by caps, scope, budget and the deny class. Per-subject menus are generated test output, not spec.
+
+**Decider.** The owner, when an option is irreversible, raises the budget past `budget_raise`, widens scope, or the subject is owner-only: a plan approval, a merge under `owner`, a step the owner denied. The oracle otherwise.
+
+**Irreversibility comes from action classes, never from planner text.** These classes are irreversible: deploys, identity steps not declared idempotent, deletes outside a clone, sending or publishing outside the box, secret rotation and force pushes. Planner text can add the label, never remove it.
+
+**Fallback.** On silence, malformed output, an illegal choice, or a lease expired twice:
+- a proposal is rejected (at the review cap, escalated);
+- a stuck subject is escalated;
+- an owner decision stays open.
+
+The fallback never acts.
+
+**Versions.** A decision carries its subject's version. The version covers only the menu's inputs: phase, deps, budget use, scope and the rules version. Samples, ticks, liveness and usage never change it. A choice for a changed subject applies only if it is still in the regenerated menu. Otherwise a new decision opens, and it counts.
+
+**Owner decisions:**
+- **They wait for the owner** in a sitting or window. They carry over when unanswered, and are flagged after `carryovers_flag` windows. Plan confirmations are delivered at once (§5.11).
+- **`later`** defers the item to the next window at its place, or to a stated time. It revokes a card already sent. An item answered `later` is never auto-taken, but it still counts toward the flag.
+- **`you decide`** takes the recommended option. It is refused on an irreversible item, on an item with no recommended option, and when several items are open and none is named.
+- **An irreversible option** must be typed out, not given as a letter. It takes effect after `undo_window`, during which another answer or "cancel N" replaces it.
+- **Auto-take** applies only to decision kinds on the owner-approved list `rules.auto_take`, which is empty by default. It never applies to irreversible options, owner-only subjects or items answered `later`. It fires only after the item was shown in `default_after` windows, the last one carrying a "last call" line. Windows missed while `away` don't count. An auto-take counts toward `decisions`.
+
+### 3.6 Hold
+
+An overlay on the phases. A hold never changes a phase, so facts that arrive while held are absorbed normally.
+
+- **Scope:** `Nodes(set)` of goals or tasks (a bare stop captures every goal open at that moment), or `AllExcept(set)` (used by drains).
+- **End:** `Wall(t)` (owner times, re-armed on clock facts), `UntilReleased` (owner holds), or `UntilItemEnds(item)` with deadline `drain_max` (drains).
+- **By:** owner or kernel. **Every kernel hold has a deadline** (S27).
+- **Effect.** No run, job or merge starts for a covered object. A covered live run or job is cancelled at once, and the kernel commits the clone's work in progress as the checkpoint. There is no grace period: a stopped run takes no further tool call. Oracle work, owner cards, reviews and comment parses of covered goals go on, since they hold no worker memory. A drain also covers oracle agents and merge checks.
+- **Release.** A bare "go" ends owner holds only. "Resume #12" removes #12 from owner holds. A drain ends only by its item, its deadline, or dropping the item. Every receipt lists the holds still in force.
+
+### 3.7 Rules and exceptions
+
+- **Settings** (σ, windows, places, zone, merge policy, plan policy, auto-take list) change on the owner's `change` at once; the receipt shows the old value. **Caps are build constants**, not settings.
+- **A rule** is a predicate at a point: a transition guard, the OS, the tool hook, or an output check. It changes only through the owner's exact words. `change` with the owner's raw text opens an owner decision, "apply this exact wording?", with a 7-day backtest ("would have blocked 3"). The owner's yes applies it, and a confirmed rule is enforced at once. There is no shadow mode.
+- **The deny class** is a separate type with no exception field. A new deny applies in the kernel at once, and purges matching one-time allows in the same step. It applies at the gate once `ProfileAck` confirms the new version. Until then, a query carrying an older profile version never gets "allow" for anything that matches the new deny.
+- **An exception** is `(kind, task, normalized action or step, input digest, expiry, granted by)`. Its kinds are a one-time allow, an arm (Stage C) and a re-issue after a mis-tap. No deny-class action can have one, by type.
 
 ## 4. Event alphabet
 
-Every input is `Envelope{seq, at, wall, boot, ev}`. `at` is monotonic within a boot and non-decreasing across boots. `wall` is used only for display and wall-time schedules.
+`Envelope{seq, at, wall, boot, ev}`. `at` is monotonic. Across a reboot it continues from the last logged value, plus the wall-clock gap if positive, logged as `ClockGap`. `wall` is for display and wall deadlines only.
 
-| Source | Facts | Commands |
+| Source (port) | Facts | Commands and requests |
 |---|---|---|
-| Clock | `Tick`, `ClockGap{Δ}` (suspend), `WallStep{Δ}` | |
-| Owner, via chat or a parsed GitHub comment | `OwnerSeen` | `Goal`, `Answer{item, value}`, `Hold`, `Release`, `Cancel`, `Priority`, `At{place, minutes}`, `Feedback`, `Rule{quoted, rule}`, `RuleConfirm`, `Set{key, value}` |
-| Oracle | `Decided{req, version, choice, cites}`, `Malformed{req}`, `OracleDown` | |
-| Paseo (adapter, plugin) | `AgentCreated`, `CreateFailed`, `TurnStarted{agent, turn, msg}`, `TurnEnded{agent, turn, outcome, result?}`, `ForeignTurn{agent, turn}`, `Snapshot{epoch, agents}`, `PaseoDown`, `PaseoUp{epoch}`, `PluginDown`, `VetoQuery{q}` | |
-| Gate classifier | `GateQuery{q, run, action, class}` | |
-| OS and job runner | `Sample{headroom, load, disk, quota, cpu_by_run}`, `OomKill{run}`, `JobStarted`, `JobDone{ok, log_ref}` | |
-| Shell executors | `PreflightResult`, `ChecksResult{tests, owned, tree}`, `MergeResult{ok, conflict, outside}`, `VerifyResult`, `StepRunnerEvent{started, done, refused, revoked}`, `EffectFailed{transient}`, `Boot{version}` | |
-| GitHub | `Comment{author, via_app, item, text}`, `ExternalChange{merged, closed, edited}`, `ProjectionAck`, `ProjectionFailed` | |
+| Clock | `Tick`, `ClockGap{Δ}`, `WallStep{Δ}`, `DayBoundary` | |
+| Owner, through the front agent or a parsed comment | `Present{place, until}`, `Note{text}`, `OwnerSeen` | `Owner{raw, msg, via, parsed_by, cmd}`, cmd ∈ `Goal`, `Answer{item, value}`, `Hold`, `Release`, `Cancel`, `Priority`, `Change` |
+| Oracle | `Decided{req, version, choice, cites}`, `PlanOut{req, version, edits}`, `Parsed{batch, cmds}`, `Malformed{req}`, `OracleDown`, `OracleUp` | |
+| Host | `AgentCreated`, `CreateFailed`, `TurnStarted{agent, turn}`, `TurnEnded{agent, turn, outcome, result?}`, `ForeignTurn`, `Snapshot{epoch, agents}`, `HostDown`, `HostUp{epoch}`, `SubscriptionGap`, `Usage{agent, tokens}` | |
+| Launcher and probe | `Sample{headroom, load, disk, quota, per run}`, `OomKill{run}`, `ScopeGone{run}`, `ExternalFreeze` | |
+| Gate | `ProfileAck{version}` | `GateQuery{q, run, action, profile}` (request) |
+| Job runner | `JobStarted`, `JobDone{ok, log}` | |
+| Workspace and merge | `BundleChecked{task, head, size, tree}`, `MergeResult{ok, conflict, stale_parent, outside}` | |
+| Identity approver | `PreflightResult{item, ok, cause}`, `StepEvent{started, done, refused, denied, revoked}`, `VerifyResult` | |
+| Forge | `Comment{id, hash, author, via_app, item, text}`, `CiResult{pr, sha, ok, log}`, `ExternalChange{merged, closed}`, `ForgeAuth{ok}`, `ProjectionAck`, `ProjectionFailed` | |
+| Shell | `EffectDone{id}`, `EffectFailed{id, transient}`, `Boot{version}`, `Restored{from_seq}`, `OutOfModel{seq}`, `UnknownFact{raw}` | `Status{query}` (request) |
 
-- **Status queries** (`now`, `why x`) are read-only. They are answered from state and logged, and they change nothing.
-- **Hooks are hints, snapshots are truth.** Turn events are idempotent and monotone in turn id: anything at or below `last_turn` is ignored. A `Snapshot` is diffed against `attempts` deterministically.
-- **Agent text is untrusted.** Results, reasons and summaries enter state as quoted, length-capped data. They never become commands and never count as observed facts. Oracle requests are redacted like the log.
-- **Secrets never enter the log.** The shell scans every inbound command before stamping it. A hit is redacted and refused, and the reply offers a secret item instead.
+- **Turn ids are per session, not global.** A host turn id is a session namespace, random per reopen, plus an integer ordinal. Turn events are deduplicated by the set of (agent, turn id). Within a session they are ordered by the ordinal as an integer. A new namespace is a new session, picked up by snapshot.
+- **Agent text is untrusted.** Results, reasons and summaries enter state as quoted, length-capped data, never as commands or observed facts. An over-cap result is a bad result, never truncated and used. The adapter caps bytes and nesting depth before parsing.
+- **The owner's raw words ride on every command.** The core checks rule changes and irreversible answers against them.
+- **Secrets never enter the log.** Every inbound payload (commands, comments, agent results) is scanned before stamping. A hit is redacted and raises an alarm; a command with a hit is refused, and the reply offers a secret step.
+- **Status queries are requests.** They are answered from state and logged, and they change nothing but the reply.
+- **Unknown variants** from a newer binary are absorbed as `UnknownFact` plus an alarm.
 
 ## 5. Step semantics
 
 Each step does three things in order: absorb the event, run the scheduler pass, collect effects.
 
-1. **Absorb.** A fact updates the object it names. A fact the current phase didn't expect is still recorded: it ends or advances the object as observed (a PR merged outside ensemble ends the merge stage) and raises an alarm, plus a decision if the object is live. A command is validated against state. It is accepted with an echo, or refused with a reason.
-2. **Scheduler pass**, run on every step:
-   - **Deadlines.** Every armed deadline at or before `now` fires its defined move: a live run past `stuck` or `overrun` is cancelled; an oracle request past its lease is re-sent once, then its menu's safe default applies; a hold `At` ends; an undo window closes.
-   - **Holds.** Coverage is recomputed. Newly covered runs get `StopRun`.
-   - **Readiness.** Tasks whose deps are done move from `waiting(deps)` to `waiting(slot)`.
-   - **Admission.** Tasks in `waiting(slot)` start in rank order, with aging, while every predicate holds:
-     - the sample is fresher than `sample_max_age`;
-     - headroom after the start's cost and the oracle reserve stays above `admit_margin`;
-     - disk is below `disk_stop` and quota is above `quota_floor`;
-     - no hold covers the task;
-     - its owned paths don't overlap any live task's;
-     - at most one start, and one new clone, per sample interval.
-   - **Shedding.** When headroom falls below `shed_margin`, the lowest-ranked live run is stopped. Its attempt ends `shed`. The gap between the two margins stops shed-and-restart thrash.
-   - **Oracle queue.** Dispatch in class order: parse, gate query, decision, review, plan. Within a class, by goal rank and then age. One request per subject at a time. Requests for held goals wait.
-   - **Sitting.** A sitting opens at a window, or at once on `At{place}`, only if some owner item is blocked on it. It holds the open owner items for that place, packed by agent-minutes unblocked per owner-minute, within `sitting_minutes`. Preflights run again at open, and again just before each card. Dependent steps go one at a time; independent decisions go together. The sitting ends at its budget or on "done for now". Kernel-opened sittings are capped at `sittings_per_day`. Sittings the owner pulls with `At` don't count. After two missed sittings the owner is `away`: no more sitting notices, one digest a day. Any owner event clears `away` and offers a catch-up sitting with fresh preflights.
-3. **Collect.** The new effects go into the outbox with fresh ids.
+### 5.1 Absorb
 
-**Answers.** An answer is accepted for any open owner item, inside a sitting or not. The first effective answer wins. A different later answer replaces it until its effect starts, and is refused with a pointer after. `later` defers the item to a time or the next sitting. `you decide` takes the recommended option; on an irreversible item, the echo starts the undo window.
+A fact updates the object it names. A fact the current phase didn't expect is still recorded: it ends or advances the object as observed (a PR merged outside ensemble ends the merge stage) and raises an alarm, plus a stuck decision if the object is live. A command is validated against state, then accepted with an echo or refused with a reason.
 
-**Gate.** The worker's pre-tool hook asks the gate classifier. Allow and deny classes are answered there without the kernel. An action in neither class becomes a `GateQuery`. The kernel then answers allow at once if a matching one-time allow exists; otherwise it raises a decision and holds the hook until `approval_hold`. If the decision is "ask owner", the reply denies with "finish with `needs_owner` naming this exact action". The owner's yes becomes a one-time allow for that task and that normalized action. At most `approval_loops` per task.
+### 5.2 Scheduler pass
 
-**Preflight failures.** A failed preflight keeps the item queued and names the cause on the board. If the cause is something a task can fix (disk, load from a job), the item raises a decision whose recommended option adds that task as a prerequisite.
+**1. Deadlines.** There are two kinds (S8):
+- *cap deadlines* are `now + cap`, monotonic, and shifted by a `ClockGap`, so time asleep isn't run time;
+- *wall deadlines* come from an owner command or a setting window, and are re-armed on `WallStep` and `ClockGap`.
 
-**Merging is a critical section.** A cancel logged before the `Merge` effect abandons the change. After it, the reply is "already merged at sha X" with a revert task offered. A conflict sends the change back to `make` and counts as infra.
+| Deadline | Move |
+|---|---|
+| `stuck` (no turn activity and no CPU) or `overrun` (active time > `overrun` × estimate) | cancel; fault |
+| `delivery` | cancel; lost (infra) |
+| oracle lease | re-send once, then the fallback |
+| `approval_hold` | the hook gets "retry the identical call in 60 s, not counted" |
+| owner window end | open cards return (neutral) |
+| `drain_max` | the drain ends; its item is re-queued with "drain failed: run X didn't stop" |
+| `undo_window` | the irreversible answer takes effect |
+| owner hold `Wall(t)` | the hold ends |
+| no `Sample` for k × `sample_max_age` | alarm: "admission stopped: no memory reading" |
+| every start blocked for `resource_alarm` | alarm naming the predicate |
 
-**Disruptive owner steps** (a reboot, a daemon restart) are sent only while a `Drain` hold is active and no run is live. Runs ended by the host restart end `host`. After the boot, the step's verify check decides whether it ran.
+**2. Holds.** Coverage is recomputed. Newly covered runs and jobs are cancelled.
 
-**Withdrawal.** Dropping a task with an owner card already sent emits `Revoke` and a "don't tap" line. A runner execution seen after that is recorded and raises an alarm.
+**3. Readiness.** A task whose deps are done moves to admission.
 
-**Reconcile.** `Snapshot` is requested on boot, on `PaseoUp`, after a subscription gap, and when `now − last_reconcile > reconcile`.
-- A run `created` whose message turn shows up becomes `working`.
-- A closed agent with a newer Paseo epoch ends `lost`.
-- A closed idle agent with the same epoch is the idle cleanup, not a failure.
-- An ensemble-labelled agent with no attempt is archived and raises an alarm.
-- A turn on an ensemble agent not started by the kernel is `ForeignTurn`. On a worker, it becomes owner input to the task. On an oracle agent, that agent is replaced.
+**4. Admission, one rule.** An attempt starts only if every predicate for its kind holds now. A live attempt is stopped when one of its revocation predicates holds.
 
-**Forge.** Comments are polled once a minute with conditional requests. The cursor is GitHub's own `updated_at` minus an overlap, deduplicated by comment id. Projection writes are coalesced per object and capped per minute. A hand edit to a projected object is never overwritten; it becomes an `ExternalChange` fact. Auth failures count as infra and hold merges for that repo; the token's expiry raises a secret item a week ahead. Agent text is escaped before projection: no mentions, images, raw HTML or kernel markers.
+Every kind needs: the goal open, no covering hold, budget left in the class, and, for runs, merges, deploys and owner cards, the kernel not `unverified`.
 
-**Recovery.** Kernel restart = load the snapshot, replay the log through `step`, then run the outbox. An effect whose outcome is unknown is reconciled against outside truth (Paseo agent id, GitHub marker, merge sha, step-runner id) before it is run again. There is no other recovery path.
+| Kind | Start predicates | Revocation |
+|---|---|---|
+| run | sample younger than `sample_max_age`; headroom − peak(kind) − reserve ≥ `admit_margin`; disk below `disk_stop`; quota above `quota_floor`; owned paths disjoint from every task with a live attempt or an unmerged change; at most one start per sample | headroom below `shed_margin` (victim by Policy, lowest rank); preemption (step 5); token budget exceeded (`Usage`); covered |
+| oracle | a slot free in its lane; for agent-backed lanes, the reserve fits | lease |
+| job | a typed kind; gate class not deny | covered |
+| merge | review passed on this head; bundle checks ok; CI green when the repo has CI; no other merge in flight in the repo; policy `auto`, or the owner's yes | none |
+| owner card | owner present at the item's place (a sitting or an `at` window); preflight passed within `preflight_max_age`; no open deny follow-up in its chain; if disruptive, the owner's go and a complete drain | window end; withdrawal |
+| deploy | release window open, or the owner's tap; drain complete; preflight passed | none |
+
+*Reserve* is the front agent while its runtime is up, plus the oracle's agents while a request is queued or in flight. *peak(kind)* is the measured peak memory for the task kind, 0.7 GiB until 10 runs of that kind are measured.
+
+**5. Preemption (priority with idle capacity).** Say a ready task can't start only for memory, and some live run has a lower rank. Once the ready task has waited `preempt_wait`, the lowest-ranked live run is cancelled (neutral, uncounted).
+- For the priority goal, `preempt_wait` is 0.
+- Otherwise the victim must have run `victim_min`, and no run is preempted twice within `victim_gap`.
+
+So lower goals use the capacity the top goal can't use while it waits on the owner, and yield the moment it can run.
+
+**6. Oracle lanes.** There are two lanes, each with its own capacity.
+- The **gate lane** serves gate queries and comment parses. It is never held.
+- The **main lane** serves decisions, reviews and plans. Policy orders it (default: decisions, then reviews, then plans; each by rank, then age).
+
+One request per subject at a time. A request that finds its lane's queue full stays in state, undispatched; it is never refused. Leases run from dispatch.
+
+**7. Owner windows and sittings.**
+- **Kernel sittings.** A kernel sitting opens at a configured time only if some item waits, at most `sittings_per_day`.
+- **`Present{place, until}`** (the owner's "at") opens a window at once. It sends the items for that place plus phone items. Items that become ready inside the window are sent at once. If nothing is ready, the reply names the next item for that place and its ETA, which comes from the plan.
+- **What a window sends.** Policy packs a window (default: rank order within its minutes). Preflight runs at open and again before each card. Dependent steps go one at a time, independent decisions together, disruptive cards last.
+- **End.** A window ends at its budget, at its `until`, or when the owner says "done".
+- **Away.** After two missed kernel sittings the owner is `away`: no sitting notices, one evening summary. Any owner event clears `away` and offers a catch-up window with fresh preflights.
+
+**8. Collect.** New effects go into the outbox with fresh ids.
+
+### 5.3 Answers
+
+An answer is accepted for any open owner item, inside a window or not. The first effective answer wins. A different later answer replaces it until its effect starts; after that it is refused with "done at X; to reverse it, start a new goal". This is the commit point (X7). `later`, `you decide`, typed irreversible options and auto-take follow §3.5.
+
+### 5.4 Gate
+
+Stage A has no gate hook: Claude Code's own allow and deny lists answer, and anything else is denied with the safe route and logged. Allowlist candidates appear in the sitting header. Stage B adds:
+
+- **Classifier.** The worker's pre-tool hook asks the classifier (the `Gate` port): allow, deny with a route, or unknown. Known classes are answered without the kernel.
+- **Authentication.** The gate maps a query to a run by the caller's identity, never by the body: peer credentials and the peer process's cgroup, or, with a same-uid launcher, a per-run token readable only inside that run's sandbox. Unauthenticated queries are dropped and counted.
+- **Unknowns.** An unknown becomes a `GateQuery` request carrying the classifier's profile version. The kernel then:
+  1. re-checks the deny class over `state.rules`;
+  2. answers allow at once if a one-time allow from the current rules version matches;
+  3. otherwise opens a decision on the gate lane and holds the hook until `approval_hold`.
+
+  If the decision is `escalate`, the reply denies with "finish with `needs_owner` naming this exact action". The owner's yes becomes a one-time allow for that task and that normalized action.
+- **Budget.** Queries count per (task, normalized action). At the cap the reply is deny with `needs_owner`; it never drops the task.
+- **Timeouts.** At boot the shell checks: hook timeout > classifier forward timeout > `approval_hold` + 30 s. Otherwise no worker is admitted. A reply that comes after the hook gave up is not sent: an allow becomes a one-time allow, and the worker was already told to retry the identical call in 60 s.
+- **No replay.** Gate replies answer live connections and are not durable effects. On boot, open queries are closed as `abandoned`, uncounted, with no oracle call.
+
+### 5.5 Workers and results
+
+- **The brief is the create prompt**, so it can't sit unread. A worker has no kernel tools. <!-- polish:allow SESSION_REF,CONVERSATION --> <!-- polish:allow HISTORY_SELFREF -->
+- **One structured result per run:** `done{head}`, `needs_owner{query or plan step}`, `needs_job{kind, args}`, `blocked_by{task}` or `subtasks{...}`.
+- **Validation:**
+  - `done` with an empty diff against the base is a bad result, unless the task kind allows an empty change.
+  - `blocked_by` a done task, a task outside the goal, or one that would close a dependency cycle is a bad result.
+  - Re-proposing subtasks that were rejected is a bad result.
+  - `needs_owner` must name a gate query answered `escalate`, or an owner step listed in the plan. Anything else becomes a proposal, "owner item the plan didn't list". The card shows the normalized action, never the worker's prose. <!-- polish:allow SESSION_REF,CONVERSATION --> <!-- polish:allow LOCAL_STATE -->
+- **Liveness** comes from the host's timeline and the run's CPU use, never from what the worker says.
+- **Confinement (the `Launcher` port):**
+  - read-write on the task's clone only, read-only on the toolchain, network limited to HTTPS and the gate;
+  - Stage A runs the worker under the same uid, wrapped by Landlock through landrun;
+  - Stage B uses a separate worker user, through a sudo-pinned wrapper that runs `systemd-run --scope` (memory cap, OOM signal, CPU accounting) and then landrun;
+  - oracle agents run under the same launcher, with read-only access to the repos in their request.
+- **Workspace (the `Workspace` port):**
+  - one clone per task, reset to the checkpoint for each attempt and deleted when the task ends;
+  - clones live under a size-capped directory on a different filesystem from the log;
+  - a clone's target directory is cleaned first, and at most one clone is made per `clone_gap` while a job runs.
+
+### 5.6 Jobs (Stage B)
+
+- **A job spec is typed:** a kind (build, test, eval, deploy) from the repo's declared recipes, plus arguments. Never a free command.
+- **Jobs are gated.** The classifier checks a job like a tool call, and the deny class applies.
+- **Jobs are confined.** A job runs as the worker user, under the same Landlock profile, in the task's clone, with its own memory cap.
+- **Jobs are keyed.** The key is the effect id, and `find(key)` runs before `submit`.
+- The task is `active` while its job runs. On `JobDone`, a new run picks up from the checkpoint with the job's log.
+- **Merge checks** (tests) go through the job runner too. The kernel itself only fetches, checks paths and fast-forwards.
+
+### 5.7 Merging
+
+- **Bundles, not shared repos.** Inside its sandbox, the worker side writes a git bundle. The kernel checks its size, runs `git bundle verify`, and fetches it into a quarantine repo with hooks, filters and config off. The S5 tree checks run there. Only then do objects enter the kernel's repo.
+- **One merge per repo in flight.** `Merge` carries the expected parent and an `Ensemble-Change: <effect id>` trailer for reconcile.
+- **Outcomes.** A stale parent re-queues the merge, uncounted. A real conflict sends the change back to `make` and counts as infra.
+- **CI.** A red `CiResult` before the merge is a `reject` with the log as findings (review class). A red result after the merge opens a repair.
+- **The merge is a critical section.** A cancel logged before `Merge` abandons the change. After it, the reply is "already merged at X", and a revert is offered as a new task.
+- **Merge policy per repo:** `auto` (the default: review passed, checks, CI) or `owner`. Deploy repos merge like any other; only the deploy is gated (§5.8).
+
+### 5.8 Owner steps, drains and deploys
+
+- **Every owner task declares:** place, minutes, why it needs the owner, what exactly to do, a verify check, a preflight, whether it is disruptive, and whether it is idempotent or else its recovery.
+- **Card flow:** preflight, card in a window, answer or tap, verify.
+- **A disruptive step** offers "go". On the owner's go:
+  1. preflight;
+  2. drain: a kernel hold `AllExcept{item}` that cancels runs, jobs, merge checks and oracle agents, but not the item;
+  3. preflight again;
+  4. the tap is sent, with `valid_until`.
+
+  The drain ends when the item ends, or at `drain_max`, when the item is re-queued with the cause. With no go, there is no drain.
+- **After a restart** the step's verify check decides whether it ran. An `unknown` non-idempotent step runs its declared recovery, never a blind retry.
+- **Withdrawal.** Dropping an item with a card already sent emits `Revoke`, and a "don't tap" line. An exhausted `Revoke` raises a loud emergency.
+- **A refused tap** means nothing ran. The step is sent again once its preflight passes, uncounted.
+- **A denied tap** opens a deny follow-up, which is owner-only and never auto-taken: mis-tap (re-issue after the approver's cooldown), or stop the chain.
+- **Deploy (Stage C).** A release gets its own deploy task after its merges. Each deploy repo has a gate: its release window, or the owner's tap. The drain comes first. The host deploys only release tags, so moving the tag is the deploy. Host maintenance that restarts the agent host is itself a scheduled disruptive step, or skips while runs are live. <!-- polish:allow SESSION_REF,CONVERSATION -->
+- **Arm-ahead (Stage C).** Only if the identity approver can arm natively; the kernel never stores an approval. An arm is an exception (step, exact command, input digest, expiry). It fires only if:
+  - the input digest is unchanged;
+  - no hold covers it;
+  - a fresh preflight passed;
+  - it is inside quiet hours or the release window, unless the owner said "as soon as ready".
+
+  Validity runs from when its inputs are ready, capped at 72 h from arming. Any change to its inputs revokes it.
+
+### 5.9 Reconcile
+
+A `Snapshot` is requested on boot, on `HostUp`, after a `SubscriptionGap`, and every `reconcile`.
+- An idle agent with a live attempt: the last turn's structured output is fetched by turn id, so no result is lost to a dropped hook.
+- A closed agent with a newer host epoch ends `lost`. A closed idle agent with the same epoch is the host's idle cleanup, not a failure.
+- A labelled agent with no attempt is archived and raises an alarm. So is a run scope with no live attempt (Stage B).
+- A turn the kernel didn't start, on an ensemble agent, is a `ForeignTurn`. On a worker, its text becomes a note on the task and the agent is archived again. On an oracle agent, the request goes to a fresh agent. <!-- polish:allow SESSION_REF,CONVERSATION -->
+
+### 5.10 Forge
+
+- **Projections are not outbox entries.** They are derived from `forge.dirty`, rendered, and written only when the text changed. Writes are coalesced per object and kept within the write budget (≤ 4 a minute, ≤ 200 an hour). They retry with backoff without limit. A GET is skipped when the last ETag still matches.
+- **No ticking values.** Times are shown as start times. The board carries a "checked HH:MM" line updated at most every 10 minutes, so a dead kernel shows as stale.
+- **Hand edits are overwritten.** The owner's input is comments. Merged and closed PRs are facts.
+- **Lookups** list by label through REST, never search. Issue numbers are recorded from keyed creates.
+- **Comment intake** covers issue comments, review comments, and the reviews of each open ensemble PR.
+  - Requests are conditional, and `since` advances only when new data arrived, so quiet polls cost nothing.
+  - Comments are deduplicated on (id, body hash). An edit is parsed again; an edit after the effect started gets a refusal reply. Deleting a comment doesn't retract it.
+- **Parsing.** Quoted lines, code blocks and kernel text are stripped first. All new comments from one poll go in one parse request on the gate lane, at most `parse_per_min`.
+- **Instructions are actions.** An owner instruction on a PR or plan under review (including inline comments and "request changes") is a `reject(findings)` answer on that review. On a merged PR or a done goal, it starts a fast-lane goal.
+- **Reactions:** 👀 noted, 👍 accepted, 🚀 its effect is done, 😕 ambiguous or refused, plus one reply comment.
+- **Authorship.** A comment becomes a command only if the owner wrote it and not through ensemble's identity (S23). That needs a GitHub App (Stage B). In Stage A, on a test repo with the owner's existing token, kernel comments carry a hidden marker and are skipped.
+- **Escaping.** Agent text is escaped before projection: no mentions, images, raw HTML or kernel markers.
+- **Auth failures** count as infra and hold that repo's merges until `ForgeAuth{ok}`.
+
+### 5.11 Chat and phone delivery
+
+- **Receipts.** Each owner message gets one receipt, as the `submit` result, relayed verbatim.
+- **Kernel-initiated chat text** (plan ready, sitting items, window replies, alarms that block work) is batched. Outside a window there is at most one batch per `chat_batch`. A batch is appended to the front chat as one timeline item by the plugin, with no front-agent turn, if the host renders and pushes such items (measured before Stage A). Otherwise it is one front-agent turn per batch, whose only instruction is to relay the text. **Never one per event.**
+- **Plan confirmations** are delivered as soon as the plan is ready. They answer the owner's own goal message, so they aren't sitting asks. <!-- polish:allow SESSION_REF,CONVERSATION --> <!-- polish:allow HISTORY_SELFREF -->
+- **Phone** (the `Notifier` port):
+  - soft for "sitting ready";
+  - loud only for a closed set of emergencies: a sent card that couldn't be revoked, a log append that failed, a determinism failure, a host protocol mismatch.
+
+  Each notice has a sequence id, so a retry replaces it and a revoke deletes it. Tapping a notice opens the chat. Other alarms go to the board and the sitting header. <!-- polish:allow SESSION_REF,CONVERSATION -->
+- **Kernel down.** The tool call fails, and the front agent may send only a fixed line: "ensemble isn't answering; nothing was stopped; retrying". The kernel is a service that restarts in seconds. In safe mode or with a full disk, the shell still accepts a stop: it freezes every run through the launcher (Stage B), and logs `ExternalFreeze` when it can append again.
+
+### 5.12 Recovery, versions and safe mode
+
+- **Restart:** load the snapshot, replay the log through `step`, reconcile unknown outcomes (§6), then run the outbox. There is no other recovery path.
+- **Restore from backup:** a new incarnation, logged as `Restored{from_seq}`. Every in-flight attempt and sent card becomes `unknown` and is reconciled.
+- **Versions:**
+  - a new event or effect variant ships in two phases: release n reads it, and release n+1 writes it;
+  - a snapshot is stored at every `Boot{version}`, and each log segment replays under its own version;
+  - the adapter and plugin handshake a protocol version at connect. A mismatch is an emergency, and nothing starts until it is fixed.
+- **Safe mode.** `unverified` is set by `OutOfModel` (the online `allowed` check, Stage B) or by a determinism mismatch. In safe mode, no new run, merge, owner card or deploy starts, and facts are still absorbed. The owner releases it by answering the alarm item.
+- **Disk.** The log sits on a different filesystem from clones and jobs. On ENOSPC the kernel deletes its own reserve file to log the alarm, then enters safe mode.
+- **Backup.** `sqlite3_rsync` copies the log every 10 minutes to a second disk, and a nightly copy goes off the box. Append-only triggers guard the log table.
 
 ## 6. Effects and the outbox
 
-The effect type is a closed enum:
+The effect type is a closed enum. Nothing else can act on the world.
 
-- **Agents:** `CreateAgent{run, brief, schema, provider}`, `StopRun`, `CancelAgent`, `ArchiveAgent`, `Snapshot`
-- **Gate and oracle:** `GateReply{q, allow, reason}`, `VetoReply{q, allow}`, `OracleRequest{req, class, facts, menu, version, deadline}`, `OracleCancel`
-- **Work:** `SubmitJob`, `CancelJob`, `CloneForRun`, `CommitWip`, `RunChecks`, `Merge`, `Push`, `RunVerify`
-- **Owner:** `RunPreflight`, `OwnerSend{item}`, `Revoke{item}`, `Notify(OwnerNotice)`
-- **Records:** `Project{obj}` (GitHub and the state repo), `React{comment, kind}`, `WriteGateProfile{version}`
-- **Shell:** `Sample`, `PollForge`, `ReloadPlugin`, `StoreSnapshot`
+- **Keys.** An effect's idempotency key is a pure function of (incarnation, effect id). It never includes the boot number. Single-kernel exclusion is a file lock.
+- **Per-object order.** An effect on object o starts only after every earlier effect on o has an outcome (FIFO per object; T3). So `Revoke` never overtakes `OwnerSend`.
+- **Outcomes.** Every effect ends with a typed outcome fact, or `EffectDone` or `EffectFailed`.
+- **Retries.** Transient failures retry up to `effect_tries`, then take the escalation in the table. **A safety effect never ends in "alarm only."**
+- **Reserved slots.** The outbox keeps slots for `CancelAgent`, `Revoke`, `CommitWip` and scope stops, so a full outbox never blocks them.
+- **Projections and reactions** are derived from `forge.dirty`, not outbox entries.
 
-`OwnerNotice` is closed too: `SittingReady`, `SittingItems`, `Emergency`, `Digest`, `Receipt`, `StatusReply`, `Alarm`. Nothing else can reach the owner, by type.
+| Effect | Key at the far end | Unknown outcome is reconciled by | Order | On exhausted tries |
+|---|---|---|---|---|
+| `CreateAgent` | agent id = attempt id | listing agents by label | first for its attempt | attempt ends `lost` |
+| `CancelAgent`, `ArchiveAgent` | idempotent | snapshot | after create | Stage B: the launcher stops the scope; Stage A: alarm, memory stays admitted |
+| `CommitWip` | idempotent (commit if dirty) | reading the clone's head | before cancel's end | alarm; next attempt starts from the last commit |
+| `ChatAppend` | notice id | the plugin lists items by id | FIFO per chat | fall back to a relay turn |
+| `OracleRequest` | request id = agent id | listing agents | none | fallback |
+| `CloneForTask`, `ResetWorkspace` | target cleaned first | stat of the target | before create | infra end |
+| `SubmitJob`, `CancelJob` | job key = effect id | `find(key)` | after `CommitWip` | infra end; cancel escalates to the scope stop |
+| `FetchBundle` | read only | re-run | after the run ends | infra end |
+| `Merge` | expected parent plus trailer | searching the target branch for the trailer | one per repo | re-queue |
+| `Push` | branch name plus head | `ls-remote` | after the merge | infra; merges for the repo wait |
+| `RunPreflight` | read only | re-run | before `OwnerSend` | item stays queued |
+| `OwnerSend` | item id if the approver deduplicates; otherwise at most once | listing the approver's pending requests; never a blind re-send | after the preflight | item re-queued |
+| `Revoke` | item id; notifier sequence id | listing pending | after `OwnerSend` | loud emergency, "don't tap X" |
+| `Notify` | sequence id: a retry replaces | none needed | FIFO per topic | dropped and counted |
+| `WriteGateProfile` | version | reading the version back (`ProfileAck`) | FIFO | alarm; no allow for new-deny matches meanwhile |
+| `StoreSnapshot` | seq | file exists | none | alarm |
 
-**Idempotency per effect:**
-- Paseo create: `idempotencyKey` and `agentId` both equal the attempt id.
-- GitHub writes: upsert by a hidden marker naming the object.
-- Merge: checked against the expected parent sha.
-- Step-runner sends: keyed by item id.
-- Phone pushes: at least once.
+Replies to requests (gate replies, status replies, `submit` receipts) answer live connections, so they aren't outbox entries.
 
-An effect fails transiently up to `effect_retries`, then raises an alarm. The adapter and plugin never retry; the outbox does.
+## 7. Caps and timers
 
-## 7. Caps
+Caps are build constants. "Model" is the value used in model checking.
 
 | Cap | Default | Model |
 |---|---|---|
-| `attempt_failures` per round | 2 | 1 |
-| `infra` per round | 4 | 1 |
-| `review_rounds` per task | 2 | 1 |
-| `decisions` per task | 3 | 1 |
-| `replans` per goal | 3 | 1 |
-| `delivery` sends per run | 2 | 1 |
-| `approval_loops` per task | 2 | 1 |
-| oracle lease re-sends | 1 | 1 |
-| `effect_retries` | 5 | 1 |
-| `carryovers_flag`, `default_after` (sittings) | 3, 2 | 1, 1 |
-| `sittings_per_day`, `sitting_minutes` | 2, 20 | 1, symbolic |
-| `stuck` (silent, no CPU), `overrun` (× deadline) | 20 min, 3 | symbolic |
-| `delivery` window, `grace`, `approval_hold` | 60 s, 2 min, 3 min | symbolic |
-| `preflight_max_age`, `sample_max_age` | 10 min, 60 s | symbolic |
-| `undo_window` | 60 s | symbolic |
+| budget classes per task per round: fault, infra, handoff, review | 2, 4, 3, 2 | 2, 1, 1, 1 (config A), 1 each elsewhere |
+| gate queries per (task, action) | 2 | 1 |
+| `decisions` per task, non-owner | 3 | 1-2 |
+| `replans` per goal, tasks per goal | 3, 32 | 1, 5 |
+| `effect_tries`, oracle lease re-sends | 5, 1 | 1, 1 |
+| `carryovers_flag`, `default_after` (windows) | 3, 2 | 1, 1 |
+| `sittings_per_day`, `sitting_minutes` | 2, 20 | 1, abstract |
+| `chat_batch`, phone alarm notices a day | 10 min, 3 | abstract, 1 |
+| `parse_per_min`, forge writes | 4; 4 a minute and 200 an hour | abstracted |
+| `stuck`, `overrun` | 20 min, 3 × estimate | concrete orderings |
+| `delivery`, `undo_window` | 60 s, 60 s | concrete orderings |
+| `approval_hold`, hook timeout floor | 10 min, `approval_hold` + 30 s | concrete orderings |
+| oracle leases from dispatch: gate and parse, decision, review, plan | 3, 10, 20, 40 min | concrete orderings |
+| `preflight_max_age`, `sample_max_age`, `resource_alarm` | 10 min, 60 s (Stage B: also on a pressure trigger), 30 min | concrete orderings |
+| `drain_max`, `wait_max` | 15 min, 24 h | concrete orderings |
+| `preempt_wait`, `victim_min`, `victim_gap` | 3 min (0 for the priority goal), 15 min, 60 min | Policy |
+| `clone_gap` while a job runs | 2 min | abstract |
 | `budget_raise` | 1.5 × | 1.5 × |
-| `admit_margin`, `shed_margin`, oracle reserve | high − 0.6 GiB, high − 0.2 GiB, 0.4 GiB | buckets |
-
-A round is the attempts between two decisions. `decisions` never resets, so with no owner input a task makes at most (2 + 4) × (3 + 1) + 2 = 26 runs.
+| peak per task kind, `admit_margin`, `shed_margin` | 0.7 GiB until measured; high − 0.6 GiB; high − 0.2 GiB | buckets |
 
 ## 8. Safety invariants
 
-Each is an `always` property on every reachable state, or on every step (using a ghost copy of the last event and its effects).
+Each is an `always` property over every reachable state, or a transition property checked in `next_state` with a sticky violation flag. They are grouped by the axiom that implies them.
 
-| Id | Invariant |
-|---|---|
-| S1 | A worker run exists only for a task in an applied plan. |
-| S2 | An owner card is sent only if its preflight passed at most `preflight_max_age` ago, under the current rules version. |
-| S3 | A covered object gets no start, oracle dispatch, job, merge or owner card. A covered live run is stopped or cancelled within `grace`. An executing identity step is never interrupted. |
-| S4 | `GateReply{allow}` and one-time allows are only for actions the classifier put in neither class. No decision, waiver or setting changes a deny class. A deny-class action never has "allow" in a menu. |
-| S5 | Live tasks own disjoint paths (checked at admission). A merge happens only after checks show changed paths inside the owned set: no symlink leaving it, no gitlink or submodule, no attribute or hook file unless owned, no mode change outside the allowlist. |
-| S6 | Every start meets every admission predicate on a sample fresher than `sample_max_age`. |
-| S7 | Every owner notice is an `OwnerNotice` variant. A worker event reaches the owner only through an owner task or a decision. Kernel-opened sittings ≤ `sittings_per_day`. Loud notices are emergencies only. |
-| S8 | `now` equals the last envelope's `at`, which never decreases. Every deadline is `now` plus a cap. |
-| S9 | A decision changes state only if its request is open, its choice is in the regenerated menu, its version check passes and its citations are in the request. Otherwise the fallback applies. |
-| S10 | A review request never goes to an oracle context that saw the authoring. |
-| S11 | Each owner item has at most one effective answer. A replacement is accepted only before the effect starts. |
-| S12 | After the owner denies a step, no start for that task or its dependants until the deny follow-up is answered. |
-| S13 | At most one live attempt per task. A live attempt implies an active task. |
-| S14 | Usage above the token budget cancels the run in the same step. |
-| S15 | Terminal phases absorb. A terminal task has every change merged or abandoned. |
-| S16 | Every counter is ≤ its cap. `decisions` and `review` never decrease. When a cap is reached, only the fallback moves are enabled. |
-| S17 | A merge needs: `auto` and review passed; or `window` and now inside the window; or `owner` and the owner's yes. |
-| S18 | `rules` change only on `RuleConfirm` quoting a prior owner `Rule` command, or on an owner `Set`. |
-| S19 | No fact is ever refused. Only commands get `Refused`. |
-| S20 | Every outbox entry was produced by a logged step. No effect runs before its step is durable. (Shell level: checked by crash-point tests.) |
-| S21 | A withdrawn owner item gets `Revoke` and no further card. |
-| S22 | A disruptive owner step is sent only under an active `Drain` with no live run. |
-| S23 | A GitHub comment becomes a command only if its author is the owner and it was not made with any token ensemble holds. |
-| S24 | A `Hold` set with `UntilTerminal` ends has no cycle. |
+**X1. Log.** State is a fold of `step` over the stamped log.
+- **S8.** `now` is the last envelope's `at` and never decreases. Every armed deadline is a cap deadline (`now + cap`, shifted by `ClockGap`) or a wall deadline from an owner command or a setting window.
+- **S19.** No fact or request is refused. Only owner commands get `Refused`. Unknown variants are absorbed.
+- **S20.** Every outbox entry was produced by a logged step, and none runs before its step is durable. (Shell level: crash-point tests.)
+
+**X2. Graph.**
+- **S1.** Every task has an origin: an applied plan edit, an accepted in-scope decision, or a fast-lane goal.
+- **S13.** At most one live attempt per task. A live attempt implies an active task.
+- **S15.** Terminal phases absorb. A terminal task has every change merged or abandoned.
+- **S28.** The dependency graph is acyclic in every state.
+
+**X3. Budget.**
+- **S16.** Every budget counter is within its cap. `decisions` never decreases. At a cap, only the fallback moves are enabled.
+- **L3** (checked as safety). With no owner event, runs per task stay within the bound in §3.4.
+
+**X4. Admission.** An attempt starts only when every predicate for its kind holds.
+- **S2.** An owner card is sent only if its preflight passed within `preflight_max_age` under the current rules version. `OwnerSend` carries `valid_until`, and the approver refuses after it.
+- **S3.** A covered object gets no run, job or merge start. A newly covered live run or job is cancelled in the same step.
+- **S5.** Tasks with a live attempt or an unmerged change own disjoint paths. A merge needs bundle checks showing changed paths inside the owned set: no symlink leaving it, no gitlink or submodule, no attribute or hook file unless owned, no mode change outside the allowlist.
+- **S6.** Every run start meets every run predicate on a sample younger than `sample_max_age`.
+- **S12.** After the owner denies a step, nothing in that chain starts until the deny follow-up is answered.
+- **S14.** Usage above a run's token budget cancels it in the same step.
+- **S17.** A merge needs review passed on its head, checks, CI green when the repo has CI, no other merge in flight in the repo, and the policy (`auto`, or the owner's yes).
+- **S22.** A disruptive step is sent only after the owner's go, under a complete drain with no live run, job or merge check.
+- **S27.** Every kernel-made hold has a deadline no later than `drain_max` after its creation.
+
+**X5. Decision.**
+- **S9.** A decision changes state only if its request is open, its choice is in the regenerated menu, its version matches, and its citations are in the request. Otherwise the fallback applies.
+- **S25.** `you decide` never resolves an irreversible item or one with no recommended option. An auto-take happens only for a kind on `rules.auto_take`, never for an irreversible option, an owner-only subject or an item answered `later`, and only after a "last call" window.
+
+**X6. Rules and exceptions.**
+- **S4.** A gate allow or one-time allow is only for an action the classifier put in neither class, that matches no deny pattern in `state.rules`, and whose query carries a profile version at least `profile_acked`. Adding a deny pattern removes matching one-time allows in the same step. No decision, exception or setting changes the deny class.
+- **S18.** A rule changes only on the owner's yes to a decision that quotes the owner's raw words. A setting changes only on an owner `change`. Caps never change at run time.
+
+**X7. Commit point.**
+- **S11.** Each owner item has at most one effective answer. A replacement is accepted only before the effect starts.
+- **S21.** A withdrawn owner item gets `Revoke` and no further card.
+
+**X8. Channels.**
+- **S7.** Every owner notice is a closed `OwnerNotice` variant. A worker's text reaches the owner only through an owner task or a decision. Kernel sittings are at most `sittings_per_day`. Loud notices carry a cause from the closed emergency set. Chat batches outside a window are at most one per `chat_batch`.
+- **S23.** A GitHub comment becomes a command only if the owner wrote it and not through any identity ensemble holds.
+- **S26.** No logged payload, projection, notice or oracle request matches the secret scanner.
+
+**Shell-level properties**, checked by fault-injection tests rather than the model: <!-- polish:allow SESSION_REF,CONVERSATION -->
+- **T1.** Keys are pure functions of (incarnation, effect id).
+- **T2.** Every effect variant has a dedupe key or a reconcile query; running any effect twice from any crash point equals running it once (except `Notify`, which is at least once and replaced by sequence id).
+- **T3.** Effects on one object run in FIFO order.
+- **T4.** Ids are never reused across incarnations.
+- **T5.** An older binary absorbs unknown variants and never runs an unknown effect.
+- **T6.** While the kernel is unreachable, no agent is created in ensemble's workspaces.
+
+Retired: v0.7's S24 (no cycle of goal-terminal holds), because priority is no longer a hold. Moved out of the proof: v0.7's S10 (reviews never go to an oracle context that saw the authoring). With a fresh agent per request it holds by construction. A warm agent, if Stage B's measurement picks one, lives inside the oracle adapter, and its clears are tested there.
 
 ## 9. Liveness
 
-**Fairness assumed:**
-- **F1.** `Tick` arrives infinitely often.
-- **F2.** Every outbox entry eventually yields an outcome or `EffectFailed`.
-- **F3.** Infinitely often Paseo is up and a snapshot succeeds.
-- **F4.** Infinitely often a sample shows headroom above `admit_margin`.
+**The environment is bounded instead of fair.** The model's environment must satisfy: <!-- polish:allow SESSION_REF,CONVERSATION -->
+- **E1.** The clock reaches every armed deadline.
+- **E2.** Every outbox entry completes or fails within K environment steps.
+- **E3.** The host is down for at most D consecutive steps, and a snapshot succeeds while it is up.
+- **E4.** At most B consecutive samples fail an admission predicate for resources.
 
-**Not assumed:** that the owner ever acts, that any model answers (or answers well), that any worker finishes, or that GitHub is ever up.
+These are stronger than "infinitely often", and are stated as such. They turn most liveness into bounded response, checked as `always`.
+
+**Not assumed:** that the owner ever acts, that any model answers well, that any worker finishes, or that GitHub is ever up.
+
+**Quiescent** task: done, dropped, waiting on an owner item, waiting on a decision whose decider is the owner, covered by an owner hold, or waiting on a resource predicate with its alarm open. Kernel holds are never quiescent.
 
 | Id | Property | Under |
 |---|---|---|
-| L1 | Every task reaches `done` or `dropped`, or waits on the owner, or is covered by a hold. | F1-F4 |
-| L2 | No livelock: no cycle of steps without owner events keeps a live task away from a quiescent state. | F1-F3 |
-| L3 | Bounded attempts: with no owner event, runs per task ≤ the bound in section 7. Checked as safety. | none |
-| L4 | An owner card is answered, denied, withdrawn, or returned to the queue at the sitting's end. Queued items are flagged after `carryovers_flag`. | F1, F2 |
-| L5 | An oracle request ends in an applied decision or the fallback within its deadline plus one lease. | F1, F2 |
-| L6 | A hold ends as declared. `UntilTerminal(g)` ends when `g` is done, failed or cancelled. | F1, F2 |
-| L7 | A created run is working or ended within `delivery` × `delivery_sends`. | F1-F3 |
-| L8 | Every goal is terminal, waits on the owner, or is covered. | F1-F4 |
-| L9 | Every outbox entry completes, or reaches its retry cap and raises an alarm. | F2 |
-| L10 | With the owner silent for ever, oracle requests per goal per day and notices per day stay under fixed constants. | F1 |
+| L1 | Every task becomes quiescent. | E1-E4 |
+| L2 | No livelock: no cycle of steps without owner events keeps a task from quiescence. | E1-E3 |
+| L3 | Runs per task without owner events stay within the bound (safety). | none |
+| L4 | An owner card is answered, denied, withdrawn or returned at its window's end. | E1, E2 |
+| L5 | An oracle request ends in an applied decision or the fallback within its lease plus one re-send, from dispatch. A queued request is visible on the board. | E1, E2 |
+| L6 | Owner holds end as declared. Kernel holds end by `drain_max`. | E1 |
+| L7 | A created run is working or ended within `delivery`. | E1-E3 |
+| L8 | Every goal is terminal, or each of its tasks is quiescent. | E1-E4 |
+| L9 | Every outbox entry completes, or takes its escalation. | E2 |
+| L10 | With the owner silent for ever, oracle requests per goal per day, chat batches and phone notices per day stay under fixed constants. | E1 |
 
-Every non-owner wait has a deadline whose move strictly decreases the variant (decisions left, attempts left in the round, live tasks). So L3, L5, L7 and L10 are checked as safety, and L1, L2 and L8 need only the cycle pass below.
+Every deadline's move either ends an attempt, which strictly uses budget, or ends a hold. That is why L3, L5, L7 and L10 are safety properties, and L1, L2 and L8 need only bounded response plus Stateright's cycle-aware `eventually` as a cross-check (§11).
 
-## 10. What is proven and what is not
+## 10. What is proven, what is assumed, what is outside
 
-**Proven, for the configurations checked** (2 goals × 3 tasks × 2 path sets, caps at model values; small-scope evidence, not a proof for every size):
-- every move of every object, including cross-object moves, holds, counters, deadlines, menu generation, decision checks, admission over the last sample, gate replies, one-time allows, sittings and carryovers, merge policy, the outbox and recovery by replay;
-- S1-S19, S21-S24 against every behaviour of the environment model;
-- L1-L10 under F1-F4.
+**Proven for the configurations checked** (§11; small-scope evidence, not a proof for every size):
+- every move of every object, including holds, budgets, deadlines, menu generation, decision checks, admission over the last sample, preemption, gate replies, exceptions, windows and carryover, drains, merge policy and the outbox's ordering;
+- S1-S9, S11-S19, S21-S23 and S25-S28, against every behaviour of the bounded environment (S20 is shell level);
+- L1-L10 under E1-E4.
 
-**Assumed by the environment model, then watched by trace validation:**
-- Paseo: hooks may be lost, duplicated or reordered; snapshots are true; a restart closes agents; idle cleanup is not a crash; a message id is deduplicated (until step 0 shows it, the environment model allows a duplicate brief); <!-- polish:allow SESSION_REF -->
-- the gate classifier puts each action in the right class, and Claude Code honours the hook's deny;
-- the job runner, the step runner and the meaning of resource samples;
-- GitHub reports comment authors and app attribution truthfully.
+**Assumed by the environment model, and watched online and nightly by the `allowed` check (§11):**
+- the host: hooks may be lost, duplicated or reordered; snapshots are true; a restart closes agents; idle cleanup is not a crash; a create key is deduplicated;
+- the gate classifier puts each known action in the right class, and Claude Code honours the hook's deny. S4 is proven relative to the classifier for known classes; for unknowns the kernel re-checks the deny class itself;
+- the job runner, the identity approver and the meaning of resource samples;
+- GitHub reports comment authors and App attribution truthfully.
+
+**Models that carry authority, and how they are bounded:**
+- **The front agent and the comment parser speak for the owner.** Their output is owner commands. They are bounded in four ways:
+  1. every parsed command is echoed in the same receipt or reaction;
+  2. each command carries the owner's raw words and message reference, and the kernel checks through the host that the message exists and was written by the owner (where the host records authorship; measured before Stage A);
+  3. rule changes and irreversible answers must quote those raw words;
+  4. every answer can be replaced until its effect starts.
+
+  A misparse can still do a reversible wrong thing once.
+- **The planner's labels.** Irreversibility comes from action classes. Planner text can only add the label, so a planner mistake can make the owner decide more, never less.
+- **Workers and the oracle.** No worker or oracle output can break an invariant or cause an unbounded loop. That is the part the proof covers.
 
 **Outside, tested but never proven:**
-- the shell's executors (idempotent by integration tests), the adapter and plugin (stateless by review and by kill-mid-call tests), the gate classifier (its own test corpus);
-- OS confinement: the worker user, per-run confinement and memory limits. An escape is out of scope; audit queries look for traces of one;
-- model behaviour: the quality of a plan, a review or a decision; the front agent's parse accuracy; whether a summary is true. The proof says only that **no model output can break the invariants or cause an unbounded loop**; <!-- polish:allow SESSION_REF -->
-- "a tap is never refused" is not provable. What is proven is S2 plus a re-check before each card. The world can still change between the check and the tap; the step runner then refuses, nothing runs, and the item is re-sent without counting.
+- the shell's executors (T1-T6, by fault injection), the adapter and plugin (stateless, by review and kill-mid-call tests), and the classifier (its own corpus);
+- OS confinement. An escape is out of scope; audits look for traces of one;
+- model quality: whether a plan, review or decision is good, and whether a summary is true;
+- recovery by replay. The model proves determinism, which is trivial for a pure function. The real risks are exactly-once effects, outcome-unknown reconcile and version boundaries, and those are shell tests; <!-- polish:allow SESSION_REF,CONVERSATION -->
+- "a tap is never refused" is not provable. S2 plus the re-check before each card is. The world can still change between the check and the tap; the approver then refuses, nothing runs, and the item is sent again without counting.
 
 ## 11. Checking plan
 
-1. **Model check the real code.** A Stateright model wraps `core::step`. `World = {core: State, env: Env}`. `actions()` emits every environment move:
-   - the clock jumps only to the next armed deadline;
-   - the owner sends any command from a small typed set, or stays silent;
-   - the oracle returns every menu item, malformed output, or nothing;
-   - Paseo delivers, drops or duplicates hooks, restarts, or answers a snapshot;
-   - workers return any result kind;
-   - the OS returns sample buckets or an OOM kill of any live run;
-   - the shell completes or fails any outbox entry.
+1. **Model-check the real code.** An unpublished `ensemble-model` crate wraps `core::step`. `World = {core, env, ghost}`. The environment emits every move in §4 within E1-E4:
+   - the clock fires any armed deadline (sound for safety, and it covers every ordering of the timers);
+   - the owner sends any command from a small typed set, within an owner-move budget, or stays silent;
+   - the oracle returns every menu index, a stale version, bad citations, an off-menu choice, malformed output, any plan from a finite plan catalog, or nothing;
+   - the host delivers, drops or duplicates hooks, restarts, or answers a snapshot;
+   - workers return any result kind, for ever;
+   - the OS returns sample buckets, or an OOM kill of any live run;
+   - the shell completes or fails any ready outbox entry, in any order the per-object FIFO allows;
+   - the gate asks under the current or the previous profile version;
+   - GitHub sends owner, non-owner and App-authored comments, and edits.
+2. **Three configurations:**
+   - **A:** 1 goal × 5 tasks (plan, two work tasks in a chain, verify, one spare), fault cap 2 and the other caps 1. Targets: re-plan, repair, prerequisite, dropped dependency, goal failure, the handoff loop, S12 chains.
+   - **B:** 2 goals × 3 tasks, 2 holds, overlapping paths, priority. Targets: holds, preemption, rank inheritance, S5, drains, merges in one repo.
+   - **C:** 1 goal × 3 tasks, with owner moves and windows rich and scheduling abstract. Targets: S2, S11, S21, S22, S25, carryover, `later`, auto-take, deny follow-ups.
+3. **Keep the space finite:**
+   - order-preserving id compaction, never renaming by first appearance;
+   - time shifted by −now, with timestamps older than the largest cap clamped to one value;
+   - `next_id`, seq and boot dropped from the canonical form;
+   - live attempts only;
+   - the scheduling Policy as an environment choice;
+   - transition properties as a sticky violation flag, not a ghost copy of the last event;
+   - canonical encoding hashed with blake3, never `std::hash`.
+4. **Tooling.**
+   - Stateright is pinned to a master commit. Master gained weak and strong fairness, `leads_to` and cycle-aware `eventually` in Dec-2026, so there is no custom cycle pass.
+   - That code is weeks old and just fixed a set/map hashing bug. For the first month, a toy model with a hand-checked cycle oracle cross-checks it.
+   - DFS for the large safety runs; `spawn_simulation` nightly for depth past the configurations.
+   - Runs go through the job queue on a larger machine, never on the agent host. <!-- polish:allow SESSION_REF,CONVERSATION -->
+5. **`sometimes` guards** against an environment that is too tight: a work task merges, a hold ends, an oracle choice applies, a window closes, a re-plan applies, a goal fails, a preemption happens, a disruptive step is sent under a drain, an `escalate` reaches the owner.
+6. **Trace validation (Stage B).**
+   - **Online check.** A pure `allowed(state, event)` predicate over concrete values runs in the shell before each step. On failure the fact is still stepped (S19), then `OutOfModel` is logged and safe mode starts.
+   - **Generator agreement.** A test checks that every action the model's generator emits satisfies `allowed`. The converse, that the predicate is no wider than the generator modulo the bucketing, is argued per event kind in a reviewed table. That table is the claim that the proof covers production. <!-- polish:allow SESSION_REF,CONVERSATION -->
+   - **Nightly determinism.** Replaying each log segment under its own binary version must reproduce the logged state hashes.
+   - **Divergence classes:** environment, core bug, log corruption, version boundary.
+   - **When it starts.** The first meaningful run uses real host logs from Stage A. Synthetic logs from fake agents only check the model against itself. <!-- polish:allow SESSION_REF,CONVERSATION -->
+7. **Later, optional:** Kani proofs that `step` never panics and keeps S4, S11, S13 and S15 for all states within the caps.
 
-   All `S*` properties are `always`. `sometimes` properties guard against an environment that is too tight: some task merges, some hold ends, some decision applies, some sitting closes.
-2. **Make the space finite.** Shift every time by `−now`, drop passed deadlines, rename ids by first appearance, sort symmetric goals, bucket memory and tokens. Expect 10⁶ to 10⁸ states. Runs go through the job runner on a larger machine, never on the server.
-3. **Liveness.** Stateright's `eventually` misses cycles, so a cycle pass over the explored graph (Tarjan, about 150 lines) flags any strongly connected component with no owner event in which a live task never becomes quiescent.
-4. **Trace validation, nightly.** Replay the production log through `step`:
-   - the state hash logged every N events must match (determinism);
-   - every logged fact must be in `env::actions(world)` at that point (conformance).
+The build fails if a property fails, a `sometimes` is never reached, or a fair lasso is found.
 
-   A failure means Paseo, GitHub or the OS did something the environment model forbids. It becomes an incident; the environment model is widened and checked again. <!-- polish:allow SESSION_REF -->
-5. **Later, optional.** Kani proofs that `step` never panics and keeps S4, S11, S13 and S15 for all states within the caps.
+## 12. Ports and the wire protocol
 
-The build fails if a property fails, a `sometimes` is never reached, or the cycle pass finds a fair cycle.
+Each port is a contract in the style of a REQUIRED-operations spec:
+- the effects it consumes and the facts it must emit;
+- a stable key rule, and `lookup(key)`;
+- errors mapped to `EffectFailed{transient}`;
+- the delivery guarantees the environment model assumes;
+- a conformance suite: that port's slice of the Stateright environment, replayed against the real implementation.
 
-## 12. Chaos tests
+| Port | Consumes | Emits | lookup | Stage A implementation |
+|---|---|---|---|---|
+| `Host` | `CreateAgent`, `CancelAgent`, `ArchiveAgent`, `ChatAppend`, snapshot requests, result fetch | `AgentCreated`, `TurnStarted`/`TurnEnded`, `Snapshot`, `HostUp`/`HostDown`, `SubscriptionGap`, `Usage`, `ForeignTurn` | agent by id or label | Paseo, through the TS adapter |
+| `Launcher` | how a worker or oracle process is wrapped; scope stop; freeze | `Sample` per run, `OomKill`, `ScopeGone`, `ExternalFreeze` | scope by run id | landrun under the same uid |
+| `Workspace` | `CloneForTask`, `ResetWorkspace`, `CommitWip`, `FetchBundle` | `BundleChecked` | clone by task | git clone per task |
+| `Gate` | `WriteGateProfile`; answers known classes locally | `GateQuery` (request), `ProfileAck` | profile version | Claude Code allow and deny lists; unknown is denied |
+| `Oracle` | `OracleRequest` (lane, facts, menu, version, lease) | `Decided`, `PlanOut`, `Parsed`, `Malformed`, `OracleDown`/`OracleUp` | request id | a fresh Paseo agent per request |
+| `JobRunner` | `SubmitJob`, `CancelJob` | `JobStarted`, `JobDone` | `find(key)` | none (Stage B) |
+| `IdentityApprover` | `RunPreflight`, `OwnerSend`, `Revoke` | `PreflightResult`, `StepEvent`, `VerifyResult` | pending by item | none (Stage B). Default for others: a manual step with the same verify check |
+| `Notifier` | `Notify`, revoke by sequence id | none | sequence id | ntfy (`X-Sequence-ID` replaces; `DELETE` revokes) |
+| `Forge` | projections, reactions, pushes | `Comment`, `CiResult`, `ExternalChange`, `ForgeAuth`, projection acks | object by label marker | GitHub with the existing token, on a test repo |
 
-Thresholds are pass conditions. Tests that touch the live server use only the owner-approved harness and no synthetic load.
+**Not ports:**
+- *merging* is a kernel module, because S5, S17 and the critical section bind it to the kernel's own fast-forward;
+- *resource probing* is a module, because cgroup v2 is the interface. Workers are Linux-only.
 
-**Step 0, on the live host (environment facts the design relies on):**
+**Kernel ↔ TypeScript: JSON-RPC 2.0 over a Unix socket.**
+- The kernel calls `host.create`, `host.send` (used only for the front agent's relay turn), `host.cancel`, `host.archive`, `host.snapshot`, `host.fetchResult` and `chat.append`. Each request carries its key.
+- The adapter sends `host.event` notifications carrying facts.
+- Both sides open with `hello{protocol, versions}`.
+- Types are generated from the Rust enums (JSON Schema to TypeScript), so the closed enums can't drift between languages. The protocol is versioned with the event schema.
+- The adapter depends on the host's protocol package where it can, and pins the host's minor version.
+
+**Front tools: rmcp, with caller authentication.**
+- The kernel serves `status{query}` and `submit{commands, msg, raw}` over a Unix socket.
+- Each front-agent create gets a fresh bearer token in its MCP config.
+- `submit` also checks the owner message reference (§10).
+- Any other caller gets nothing.
+
+## 13. Chaos tests
+
+Thresholds are pass conditions. Tests that touch the live host use only an owner-approved harness, and no synthetic load.
+
+**Before Stage A, no root (measurements on the live host):**
 
 | Test | Pass |
 |---|---|
-| Worker launched under the worker user through the provider wrapper, with the plugin stopped, then reopened | uid, environment and tools are the same as with the plugin up; no Paseo credential readable |
-| Unknown, denied and ask-type actions from a worker | 0 prompts reach any owner surface |
-| OOM in a run's memory unit, against a plain kill and a crash | three distinguishable signatures |
-| Daemon restart with a queued message carrying a known id | the turn runs once |
-| A labelled agent left 2 hours beside the other plugins | every turn not started by the harness is listed; opt-out labels honoured |
-| Step runner: revoke a pending step; arm a step for later | both behaviours recorded |
-| Pass a preflight, raise load past the runner's limit, tap | the runner refuses and nothing runs; the re-check before the card would have held it |
-| Worker writes its clone's git config and hooks | contained to its own clone; the kernel's git ignores them |
-| Clear a warm oracle agent | session id changes or context drops to baseline, 20 of 20; time per clear versus a fresh agent |
-| Sleep and clock | sleep targets masked; clock steps at recent boots listed |
+| Reopen an agent and keep sending | the kernel sees every turn of the new session | <!-- polish:allow SESSION_REF,CONVERSATION -->
+| Same create key sent twice; daemon restart with a queued create | one agent, one turn |
+| An appended chat item with no turn | recorded: shown on the phone? pushed? |
+| A labelled agent left 2 hours beside the other plugins | every turn not started by the harness listed; opt-out labels honoured |
+| Front agent's MCP config across a reopen | tools survive, or the plugin re-injects them |
+| Host timeline authorship | owner messages distinguishable from messages sent by agents or the CLI |
+| A worker under landrun tries to write outside its clone, read another run's directory, connect to the host's port | all three refused |
+| Front-agent eval on the real prompt, errors weighted (a dropped deferral, a missed stop, an invented rule are unsafe) | no unsafe miss, or a bigger model |
 
-**Step 1-2, on a test kernel with fake agents:**
+**Stage A, on a test kernel with fake agents:**
 
 | Test | Pass |
 |---|---|
-| Kill at every await and IO point of every effect, across the synthetic goal suite | state after restart equals no-crash state; no non-idempotent effect observed twice |
-| Truncated and corrupted database pages, ENOSPC, EIO on append | start succeeds or refuses with a named page; no effect runs after a failed append |
-| Old logs replayed by the new binary; an old binary on a new log | all replay; the old binary goes read-only and raises an alarm |
-| A second kernel process | cannot take the lock; a stale-epoch effect is refused by the adapter |
-| Wall steps of ±1 min to ±1 day; suspends of 10 min to 3 days | no `stuck` or `late` from the clock alone |
-| Duplicated, dropped, reordered and delayed Paseo events; repeated reconciles | same state as clean delivery; failures count distinct turns |
-| An adversarial worker: oversized fields, Markdown tricks, forged ids, no result, two results | caps hold; nothing reaches the owner; S7 holds |
-| Oracle faults: silence, late answer for an old request, wrong id, off-menu choice, unknown citation twice, agent lost mid-request | fallback or a new request within bounded calls |
+| Kill at every await and IO point of every effect, across the synthetic goal suite | state after restart equals the no-crash state; no non-idempotent effect observed twice (T1-T3) |
+| Truncated and corrupted pages, ENOSPC, EIO on append | start succeeds or refuses naming the page; no effect after a failed append |
+| A second kernel process | can't take the lock |
+| Wall steps of ±1 min to ±1 day; suspends of 10 min to 3 days | no `stuck` or `late` from the clock alone; wall holds fire at their wall time |
+| Duplicated, dropped, reordered and delayed host events; repeated reconciles; reopened sessions | same state as clean delivery |
+| Adversarial worker: oversized fields, deep nesting, forged ids, no result, two results, `needs_owner` naming an unknown action, `blocked_by` a done task, empty `done` | caps hold; bad results; nothing reaches the owner (S7) |
+| A worker that returns `needs_owner` for ever | at most 3 handoffs per round, then a decision; L3 bound holds |
+| Oracle faults: silence, a late answer for an old request, a wrong id, an off-menu choice, bad citations twice, the agent lost mid-request | fallback or a new request within bounded calls | <!-- polish:allow SESSION_REF,CONVERSATION -->
 | Every fact applied while held, then released | nothing lost (S19) |
-| 14 days with the owner silent, 3 goals | L10 constants hold; nothing runs while held |
+| Hold matrix: stop, then priority, then "resume #12", then bare go | the receipt lists the holds left; priority unchanged |
+| Comment corpus: edits, deletes, quoted kernel text, a storm of 40 comments | one parse per poll; quotes never parsed; edits re-parsed |
+| 14 days with the owner silent, 3 goals | L10 constants hold |
+| Restore from backup with collisions planted | new incarnation; no id reused; in-flight work reconciled |
 
-## 13. Load tests
+**Stage B adds:**
+- a forged gate query from another run;
+- a deny rule added while the profile write is pending;
+- hook timeout ordering at boot;
+- an OOM in a run scope, against a plain kill and a crash;
+- a scope orphaned by a client crash;
+- a job that `needs_job` loops;
+- the uid and confinement of a job;
+- an N-1 binary reading a log with a new variant; <!-- polish:allow SESSION_REF,CONVERSATION --> <!-- polish:allow LOCAL_REF_ID -->
+- an `allowed` failure entering safe mode;
+- a `Revoke` against a pending approver request;
+- an approver send with a lost response.
 
-Fake agents with a fixed memory profile, a mocked GitHub with real rate limits. Heavy runs go through the job runner.
+**Stage C adds:**
+- a drain with a hung host;
+- a disruptive step with a heavy job running;
+- the host's nightly maintenance with live runs;
+- an arm whose inputs change after arming.
+
+## 14. Load tests
+
+Fake agents with a fixed memory profile (0.4 GiB at start, growing 0.1 GiB an hour to 0.7), and a mocked GitHub with real limits (5,000 an hour primary; 80 a minute and 500 an hour content-generating; 304s free). They run on a test kernel, never against the live daemon. Heavy runs go through the job queue.
 
 | Id | Test | Pass |
 |---|---|---|
-| LD1 | A recorded busy day replayed: 5 goals, 27 tasks, 8 owner steps, a memory spike, a priority change, a daemon restart, a reboot step, the owner away overnight, at a low and a high memory cap | No top-ranked task waits more than 5 min while a lower-ranked goal holds memory. High cap: all goals done the same day, ≤ 45 owner-minutes outside chat, ≤ 4 phone notices. Low cap: the top goal done the same day. |
-| LD2 | Random hold, priority and admission sequences at 1-3 slots, 10,000 runs | A top-ranked task starts within one shed cycle whenever held or lower-ranked runs hold its memory |
-| LD3 | A task whose step always needs more memory than the cap | ≤ 2 kills, then a decision; ≤ 30 wasted worker-minutes; other tasks keep running |
-| LD4 | Memory ramp plus a ±1 GiB square wave for 8 h | each run shed and restarted at most once an hour; never above the hard cap |
-| LD5 | 5 plans at once, then 30 reviews and 10 gate queries in 2 h, at 1×, 2× and 3× oracle service time | gate-query p90 wait ≤ 5 min at 2×; no oracle call caused by a wait for a slot or the owner |
-| LD6 | Gate latency with the disk saturated by a scratch-disk job | gate p99 < 200 ms; no deny caused by slowness |
-| LD7 | 7 clones of a 28k-file repo at once | under 90 s each with a shared dependency store; gate p99 unchanged |
-| LD8 | GitHub: rate limits, a 60-min outage, a full re-sync, a runaway worker | no 403 or 429; owner comment read within 2 min outside an outage; backlog drained in 30 min |
-| LD9 | 5 days of synthetic goals with an owner who keeps to 2 sittings | sittings ≤ 20 min in 95%; no card with a preflight older than 10 min |
-| LD10 | One year of events | replay from snapshot under 30 s; state repo commit under 200 ms |
-| LD11 | Real agents, reduced: 3 days, 2 workers, the real oracle | no unbounded growth in kernel or oracle memory; LD9 thresholds hold |
+| LD1 | A recorded busy day: 5 goals, 27 tasks, 8 owner steps, a memory spike, a stop, a priority, a host restart, a reboot step, the owner away overnight; at a low and a high memory cap; an engaged and a sittings-only owner; oracle service at 1× and 2× | High cap, 1×, engaged: 5 of 5 goals by evening, ≤ 45 owner-minutes outside chat commands, ≤ 3 phone notices. 2×: ≥ 3 of 5 the same day, all by the next evening. Sittings-only: ≥ 4 of 5 the same day. Low cap: the top goal the same day. All: no top-ranked ready task waits > 5 min while a lower-ranked run holds memory (≤ 15 min at the low cap); no stretch of nothing running > 30 min that the board doesn't attribute to a named item or window. |
+| LD3 | A task whose step always needs 2 GiB, with and without per-run memory caps | With caps: exactly 2 OOM ends, then a decision; ≤ 30 worker-minutes lost beyond checkpoints. Without: the OOM victim is the lowest-ranked live run in 10 of 10 trials (Stage B). |
+| LD4 | 8 h ramp plus a ±1 GiB square wave, plus +2.7 GiB in under 60 s; run as a fast simulation of `step` | no run shed and restarted within the hour; admissions plus sheds < 20 an hour |
+| LD5 | 5 plans at once, then 15 reviews and 10 gate queries in 2 h, at 1×, 2× and 3× service time | Gate p90 ≤ 3 min at 1× and ≤ `approval_hold` at 3×; 0 hook expiries at 1×; review p90 ≤ 30 min at 1× and ≤ 90 at 2×; the last plan applied ≤ 60 min after the burst at 1×; no refused fact on overflow |
+| LD6 | Gate and kernel latency while a scratch-disk job and 2 clones saturate the disk | classifier p99 < 200 ms; `submit` and `status` p99 < 1 s; log fsync p99 < 250 ms |
+| LD7 | 7 task starts on a 28k-file repo in 10 min, then 7 restarts from checkpoints | first clone < 90 s each with a shared dependency store; restarts reuse the clone, < 15 s each; the log's disk never saturated |
+| LD8 | GitHub: 8 live goals × 32 tasks for 8 h; a 60-min outage; a full re-sync; an owner hand edit every 10 min | content writes ≤ 200 an hour and ≤ 4 a minute; 0 HTTP 403 or 429; an owner comment parsed within 2 min outside an outage; backlog drained within 30 min; ≤ 5 alarms per outage |
+| LD9 | 5 days of synthetic goals, both owner models | sittings ≤ 20 min in 95%; 0 cards with a preflight older than 10 min; 0 plans waiting for an ok the plan policy didn't need |
+| LD10 | One year of events (about 2.4 M envelopes) | replay from snapshot < 30 s; backup copy < 5 min; log size per event flat |
+| LD12 | 3 deploy-repo merges in sequence, then a deploy (Stage C) | all merged within 3 h of review; nothing deployed before the window or tap |
+| LD13 | A disruptive step with a heavy job and 5 live runs (Stage C) | preflight, drain, preflight order; drain ≤ 15 min or the step re-queues; replay after the reboot reaches the same state |
+| LD15 | Priority on a goal whose next item is on-site, owner absent 6 h | other goals keep running and yield within 3 min plus a cold start when the top goal can run; comment parse ≤ 2 min |
+
+Cut from v0.7: LD2 (the model check covers it) and LD11 (a multi-day paid run). A soak with real agents needs the owner's explicit approval of its token cost. Until then, Stage A's first real goal and Stage C's busy day stand in for it. <!-- polish:allow SESSION_REF,CONVERSATION -->
+
+## 15. Build stages and lanes
+
+### Stage A: overnight walking skeleton (proposed, pending owner go)
+
+**In:**
+- the core crate (types, `step` and invariants for Stage A features), plus Stateright on small configs;
+- the shell: SQLite log, outbox, clock, replay;
+- the TypeScript adapter: create/send/cancel/observe;
+- front agent tools over rmcp with caller authentication;
+- commands: goal, hold/stop, priority, release, cancel, answer (including "you decide" and "later"), "?";
+- workers as Paseo agents with Claude Code root-free deny settings and per-run Landlock via landrun (unprivileged), each with its own clone and a structured result;
+- judgment as a fresh agent per request; <!-- polish:allow SESSION_REF,CONVERSATION -->
+- GitHub projection on a test repo with the existing token: goal issue body as the board, a PR per change, comment intake with reactions;
+- merge policy `auto` only;
+- decisions batched into fixed-time sittings, with an ntfy "sitting ready" notice;
+- synthetic load tests with fake agents.
+
+**Out:**
+- the separate worker OS user and sudo wrapper;
+- identity, secret and manual owner steps;
+- root steps, arm-ahead, deploy gating, reboot drain;
+- the warm judgment session;
+- the state repo view, digest, auto-take list, rules/shadow mode;
+- nightly trace validation, the GitHub App, default port implementations;
+- job runner integration, CI routing, the second machine.
+
+**Prerequisites:**
+- this spec reviewed;
+- contracts (enums, port traits, JSON-RPC schema) frozen first;
+- Rust builds through the job queue one at a time;
+- nothing needs root.
+
+**Done when:** a goal on the test repo goes from chat to a merged PR overnight with real agents; stop, priority, answers and "?" work from chat and from GitHub comments; 0 prompts reach the owner; configs A-C pass at Stage A scope; the Stage A chaos and load tests pass.
+
+**Lanes.** A0 runs first and alone. Then A1a-A6 run in parallel, at most six at once; A1b starts when A1a's `step` skeleton compiles.
+
+| Lane | Delivers | Depends on (interface) |
+|---|---|---|
+| A0 Contracts | `ensemble-types`: `Event`, `Effect`, `Cmd`, `OwnerNotice`; the port traits from §12; the JSON-RPC schema with generated TS types; the result schema; frozen after review | this spec | <!-- polish:allow SESSION_REF,CONVERSATION --> <!-- polish:allow HISTORY_SELFREF -->
+| A1a Core: work side | `step` for goals, tasks, attempts, budgets, holds, admission, preemption, decisions and the outbox; invariants; model configs A and B at small scope | types only |
+| A1b Core: owner side | windows and sittings, answers, carryover, `later`, `you decide`; model config C | types; A1a's state |
+| A2 Shell | log, outbox executor with per-object FIFO, clock facts, snapshots, replay, file lock, rmcp front tools with caller tokens | `step`'s signature; port traits; JSON-RPC server side |
+| A3 TS adapter and plugin | create, cancel, archive, observe, snapshot, result fetch, chat append; stateless, no retries | JSON-RPC schema; the host's client package |
+| A4 Forge | board and plan template rendering from a state snapshot; PR per change; comment polling, parse batching, reactions; write budget | `Forge` trait; a read-only `State` view |
+| A5 Worker side | landrun launcher; clone per task, `CommitWip`, bundles, tree checks; root-free deny settings; brief and result prompts | `Launcher` and `Workspace` traits; result schema |
+| A6 Judgment, front agent, fakes | plan, review, decide and parse prompts for a fresh agent; front-agent prompt and its eval; fake host and fake agents; the LD1, LD4, LD5 and LD9 harness | `Oracle` trait; JSON-RPC schema (the fakes implement the host side) |
+
+### Stage B: host changes and owner steps
+
+Starts only after the owner approves the exact host-change list (decision 7). <!-- polish:allow SESSION_REF,CONVERSATION --> <!-- polish:allow LOCAL_WORK_ITEM -->
+
+| Lane | Delivers | Interface |
+|---|---|---|
+| B0 Host list | the exact root changes, each with its revert; owner approval | none |
+| B1 Launcher v2 | worker OS user; root-owned Claude settings; sudo-pinned wrapper → `systemd-run --scope` → landrun; per-run memory caps; OOM priority by rank; host-service `memory.high` at the shed margin; pressure-triggered samples; orphan scope reaper; freeze-all | `Launcher` |
+| B2 Gate | classifier behind `Gate`; HTTP hook; caller authentication by peer credentials; gate lane (implementation chosen by measurement: a small model by direct call, or a fresh small agent); profile versions and acks; allowlist candidates | `Gate`, `Oracle` lane |
+| B3 Jobs and CI | typed jobs, gated and confined; `find(key)`; merge checks through the job runner; `CiResult` routing; a second machine through the job runner's placement | `JobRunner`, `Forge` |
+| B4 Owner steps | identity, secret and manual steps; preflights and verify checks; approver revoke; `at` windows with ETAs | `IdentityApprover`, `Notifier` |
+| B5 Records | GitHub App; the state-repo exporter (a timer that reads SQLite and commits Markdown, outside the core); sitting header with σ deltas, quiet events and notes; `sqlite3_rsync` backup; online `allowed` and nightly trace validation; safe mode | `Forge`; read-only log access |
+| B6 Judgment and rules | warm-vs-fresh measurement; the unknown-action rate from the recorded tool-call corpus; `change` for settings and rules; the auto-take list | `Oracle`; `Cmd::Change` |
+
+### Stage C: server operations
+
+| Lane | Delivers | Interface |
+|---|---|---|
+| C1 Drains and root steps | disruptive steps with go, drain, preflight; reboot handling; host maintenance as a scheduled disruptive step | `IdentityApprover`, `Launcher` |
+| C2 Deploys | deploy tasks, release windows, tag-pinned host deploys, the tap gate | `JobRunner`, `IdentityApprover` |
+| C3 Arm-ahead | only if the approver can arm natively | `IdentityApprover` |
+| C4 Real busy day | the LD1 day for real, LD12-LD13; no paid soak without approval | all |
+
+## 16. Deferred, with what brings each back
+
+| Deferred | Brings it back |
+|---|---|
+| Default port implementations for outside users (a pueue job runner, landrun-only launcher, Claude Code list gate, manual identity steps) | a real outside user asks |
+| Owner-changeable caps | the owner asks for one; it would apply from each task's next round | <!-- polish:allow SESSION_REF,CONVERSATION --> <!-- polish:allow HISTORY_SELFREF -->
+| Shadow mode for rules | a confirmed rule blocks good work |
+| Waivers of blocking checks | a check misfires twice in a month |
+| Subgraph re-planning | a whole-goal re-plan throws away live work that mattered, twice |
+| A second oracle main lane | review p90 misses LD5 at the measured service time |
+| Agents talking to each other; long-lived agents with authority; a workflow engine | never planned |
+| A UI beyond chat, phone notices and GitHub; sub-issues per task | the owner asks |
+| Kani proofs | after Stage B |
+| Cedar for the decider policy | the policy outgrows a screen |
