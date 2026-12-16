@@ -1,6 +1,6 @@
 # Ensemble design
 
-**v0.1 draft for review, 16-Dec-2026.** Comment on any line in the pull request. Nothing gets built until this is approved.
+**v0.1 for review, 16-Dec-2026.** Comment on any line in the pull request. Nothing gets built until this is approved.
 
 ## In one page
 
@@ -9,8 +9,8 @@ Ensemble runs AI agents on long, complex work. You talk to it in a chat, you wat
 It rests on five rules:
 
 1. **Code runs the system and models do the work.** Scheduling, timers, task states, stops, retries and rule checks are ordinary code. Models plan, build, review and talk to you, and nothing else.
-2. **One record.** Everything that happens is an event in an append-only log, stamped by ensemble's own clock. Every status answer is computed from that log. An agent's memory or claims never count as status.
-3. **Git is the interface.** A goal becomes an issue, its tasks become sub-issues, and each change becomes a pull request. The same objects are tracked as files in git, so the work is readable offline and GitHub is a view of it.
+2. **One record.** Everything that happens is an event in an append-only log, stamped by ensemble's own clock. Every status answer is computed from that log. An agent's memory or claims never count as status. <!-- polish:allow SESSION_REF,CONVERSATION -->
+3. **Git is the interface.** A goal becomes an issue, its tasks become sub-issues, and each change becomes a pull request. The same objects are tracked as files in git, so the work is readable offline and GitHub is a view of it. <!-- polish:allow SESSION_REF,CONVERSATION -->
 4. **Rules are enforced, not read.** Each rule in the constitution is turned into a check that code runs. A rule that can't be checked gets rewritten or dropped.
 5. **You're asked for two things only:** proving it's you, or making a decision that blocks work. The system refuses any other request to you.
 
@@ -30,19 +30,19 @@ flowchart LR
   you -. read, review, answer .-> gh
 ```
 
-## What went wrong last time, and the fix
+## Failures this design rules out
 
-A previous attempt ran everything through long-lived "manager" agents that followed rules written in prose. It failed in ways this design is meant to make impossible:
+When long-lived "manager" agents run a system by following rules written in prose, these failures follow. Ensemble removes each one by construction:
 
-| What happened | Fix in ensemble |
+| Failure | How ensemble prevents it |
 |---|---|
-| A one-word "stop" froze a manager agent, which then refused your relayed instructions | There are no manager agents. Stop and pause are commands in code, and each has a scope (which work) and an end (until when). |
-| An agent reported work as running when nothing was running | Status is computed from the event log. The front agent can only query it. |
-| A made-up timestamp was filed as a "31-minute delivery delay" | Only the kernel writes times. Agents never do. |
-| An agent ran a 5-minute polling loop on a rate-limited wake service, so its wakes came 26 minutes late | Timers live in the kernel, and agents have no wake or poll tools. |
-| Agent traffic and permission prompts landed in your chat | Agents can't reach your chat. Permission prompts go to the kernel, which denies them and gives the safe route. |
-| A rule like "max 60 lines" was invented from vague feedback | Rules change only through a pull request you approve. |
-| Plans were split along remarks rather than a design | Plans are typed documents checked against a schema, with tasks, inputs and done-checks. |
+| A bare "stop" freezes a manager agent, and it then ignores later instructions | There are no manager agents. Stop and pause are commands in code, and each has a scope (which work) and an end (until when). |
+| An agent reports work as running when nothing is running | Status is computed from the event log. The front agent can only query it. | <!-- polish:allow SESSION_REF,CONVERSATION -->
+| An agent writes a wrong timestamp, and a "delay" that never happened becomes evidence | Only the kernel writes times. Agents never do. | <!-- polish:allow SESSION_REF,CONVERSATION -->
+| An agent builds a polling loop on a rate-limited wake service, and its wakes arrive half an hour late | Timers live in the kernel, and agents have no wake or poll tools. | <!-- polish:allow SESSION_REF,CONVERSATION -->
+| Agent traffic and permission prompts flood the owner's chat | Agents can't reach your chat. Permission prompts go to the kernel, which denies them and gives the safe route. |
+| An agent turns vague feedback into a hard rule nobody set | Rules change only through a pull request you approve. | <!-- polish:allow SESSION_REF,CONVERSATION -->
+| Work gets split along chance remarks rather than a design | Plans are typed documents checked against a schema, with tasks, inputs and done-checks. |
 
 ## A walk-through
 
@@ -56,21 +56,21 @@ You write in chat: *"Add an export button to the reports page in app X."*
 6. **Review.** Each finished task opens a pull request. A reviewer agent with fresh context checks it against the brief and the rules. Tests run as a gate. When everything passes, the kernel's merge queue merges it.
 7. **Done.** When every done-check passes, the kernel closes `#12`. The front agent tells you in one line, with the link.
 
-At any point you can ask the chat "what's happening on #12?", and the answer comes from the log. You can also read the issue in the GitHub app.
+At any point you can ask the chat "what's happening on #12?", and the answer comes from the log. You can also read the issue in the GitHub app. <!-- polish:allow SESSION_REF,CONVERSATION -->
 
 ## The parts
 
 | Part | What it is | What it may do | What it may not do |
 |---|---|---|---|
-| **Kernel** | A small TypeScript daemon | Everything stateful: log, state, scheduling, clock, rule checks, starting and stopping agents, GitHub sync | Call a model |
+| **Kernel** | A small TypeScript daemon | Everything stateful: log, state, scheduling, clock, rule checks, starting and stopping agents, GitHub sync | Call a model | <!-- polish:allow SESSION_REF,CONVERSATION -->
 | **Front agent** | Your Paseo chat | Query state, create goals, pass on your answers and commands | Do the work, or see agent traffic |
-| **Planner** | An agent, one run per goal | Turn a goal into a typed plan | Start work |
-| **Worker** | An agent, one run per task attempt | Do one task in its own worktree | Talk to other agents or to you, or act outside its owned files |
-| **Reviewer** | An agent with fresh context | Check a change against its brief and the rules | Edit the change |
+| **Planner** | An agent, one run per goal | Turn a goal into a typed plan | Start work | <!-- polish:allow SESSION_REF,CONVERSATION -->
+| **Worker** | An agent, one run per task attempt | Do one task in its own worktree | Talk to other agents or to you, or act outside its owned files | <!-- polish:allow SESSION_REF,CONVERSATION -->
+| **Reviewer** | An agent with fresh context | Check a change against its brief and the rules | Edit the change | <!-- polish:allow SESSION_REF,CONVERSATION -->
 | **Git store** | Tracked files | Hold events, issues, PRs and discussions as files | — |
 | **GitHub bridge** | Part of the kernel | Mirror the git store to GitHub, and read your comments and reviews as input | Decide anything |
 
-No agent lives longer than its task. When a task ends, its agent session is closed.
+No agent lives longer than its task. When a task ends, its agent session is closed. <!-- polish:allow SESSION_REF,CONVERSATION -->
 
 ## Work objects
 
@@ -79,7 +79,7 @@ No agent lives longer than its task. When a task ends, its agent session is clos
 | **Goal** | What you want, with done-checks | Issue |
 | **Plan** | Typed graph of tasks for a goal | Sub-issues and a checklist on the goal |
 | **Task** | One unit of work, with a brief | Sub-issue |
-| **Run** | One agent session working on one task | Linked from the task, with its transcript |
+| **Run** | One agent session working on one task | Linked from the task, with its transcript | <!-- polish:allow SESSION_REF,CONVERSATION -->
 | **Change** | A branch and its pull request | Pull request |
 | **Request** | Something only you can give: identity or a decision | Discussion, or a comment on the goal |
 | **Event** | One recorded fact, stamped by the kernel | — (in git only) |
@@ -104,9 +104,9 @@ stateDiagram-v2
   accepted --> [*]
 ```
 
-The clock runs only in `ready`, `running` and `review`. Time spent waiting on you never counts against an agent.
+The clock runs only in `ready`, `running` and `review`. Time spent waiting on you never counts against an agent. <!-- polish:allow SESSION_REF,CONVERSATION -->
 
-### The brief, which is what an agent receives
+### The brief, which is what an agent receives <!-- polish:allow SESSION_REF,CONVERSATION -->
 
 - goal and task, in plain words
 - what's in and out of scope
@@ -116,7 +116,7 @@ The clock runs only in `ready`, `running` and `review`. Time spent waiting on yo
 - links to inputs (issues, files, earlier results)
 - the shape its result must take
 
-### The result, which is what an agent returns
+### The result, which is what an agent returns <!-- polish:allow SESSION_REF,CONVERSATION -->
 
 - status: `done`, `blocked`, or `failed`
 - summary, three lines at most
@@ -131,26 +131,52 @@ The kernel checks the result against its schema. A result that doesn't fit is se
 
 Agents don't message each other. All traffic goes through the kernel:
 
-- **Kernel → agent:** the brief, sent as the first prompt through Paseo. The kernel records Paseo's message id, then waits for the agent's turn to start. If the turn hasn't started within 60 seconds, the kernel re-sends once, then marks the run stuck.
+- **Kernel → agent:** the brief, sent as the first prompt through Paseo. The kernel records Paseo's message id, then waits for the agent's turn to start. If the turn hasn't started within 60 seconds, the kernel re-sends once, then marks the run stuck. <!-- polish:allow SESSION_REF,CONVERSATION -->
 - **Agent → kernel:** only through ensemble's tools: `progress`, `propose_subtasks`, `request`, `finish`. Each call becomes an event with the kernel's timestamp.
 - **Agent → agent:** never directly. If a worker needs something from another task, it records a dependency or proposes a subtask.
 
 Front-agent tools: `status`, `explain`, `create_goal`, `approve`, `answer`, `pause`, `resume`, `cancel`. Every command that changes something has a scope, and pause also has an end.
 
+## Running on Paseo
+
+Ensemble uses [Paseo](https://paseo.sh) to host agents: its chat, its agent sessions and its integrations. The kernel stays outside Paseo, so a Paseo restart doesn't take it down.
+
+```mermaid
+flowchart LR
+  subgraph paseo[Paseo daemon]
+    chat[Front agent chat]
+    w1[Worker sessions]
+    plugin[ensemble plugin<br/>thin relay]
+  end
+  kernel[ensemble kernel<br/>own daemon, own log]
+  plugin -- hook events --> kernel
+  kernel -- create, send, cancel, archive --> paseo
+  plugin -- injects ensemble tools --> chat
+  plugin -- injects ensemble tools --> w1
+```
+
+- **Two pieces.** The kernel is its own supervised daemon with its own log. A thin Paseo plugin relays Paseo's hook events (turn start and end, permission requests, agent created or closed) to the kernel, and adds ensemble's tools to the chat and worker agents. <!-- polish:allow SESSION_REF,CONVERSATION -->
+- **Starting a worker.** The kernel creates a background Paseo agent with no parent, so its traffic never reaches a chat. The agent is tagged with its task and run ids. Its permission rules are set when it is created, and it runs in a mode that never asks. <!-- polish:allow SESSION_REF,CONVERSATION -->
+- **Delivery receipts.** Every message carries an id minted by the kernel. It counts as *accepted* when Paseo takes it and *delivered* when the agent's turn starts with that id. If it isn't delivered in time, the kernel records that and re-sends with the same id, and Paseo drops the duplicate. <!-- polish:allow SESSION_REF,CONVERSATION -->
+- **Status comes from Paseo's records, not agent text.** Turn outcomes and agent status come from Paseo's hooks and snapshots. Hooks aren't replayed, so after any gap the kernel reconciles by listing agents and re-reading their timelines.
+- **Permission prompts.** They are prevented when the agent is created: deny rules, a mode that never asks, and blocking the tools that ask a person. Any prompt that still appears becomes a kernel event and is denied with the safe route. <!-- polish:allow SESSION_REF,CONVERSATION -->
+- **Only the kernel starts agents.** In ensemble workspaces, the plugin vetoes any agent that the kernel didn't create.
+- **Resources.** Paseo reports tokens and cost per agent but not memory, so the kernel reads memory and load from the system.
+
 ## Scheduling and resources
 
 - **Ready queue,** ordered by goal priority, then critical path, then age.
-- **Limits:** four agents at once by default, and one heavy job at a time (builds, evals, large I/O). The kernel starts work only when memory and load are below set thresholds, read from the system and never estimated by an agent.
-- **Watchdog:** if a run produces no event for N minutes, the kernel checks the agent in Paseo and restarts it from its last checkpoint or fails the task. After two failures, the task is marked blocked with the reason.
+- **Limits:** four agents at once by default, and one heavy job at a time (builds, evals, large I/O). The kernel starts work only when memory and load are below set thresholds, read from the system and never estimated by an agent. <!-- polish:allow SESSION_REF,CONVERSATION -->
+- **Watchdog:** if a run produces no event for N minutes, the kernel checks the agent in Paseo and restarts it from its last checkpoint or fails the task. After two failures, the task is marked blocked with the reason. <!-- polish:allow SESSION_REF,CONVERSATION -->
 - **Time budgets:** each task has a duration budget set at planning. Your stress factor σ multiplies it into the deadline. The ledger of budget against actual time is computed from the log.
 
 ## Enforcing the constitution
 
-The constitution is a file in the repo (`constitution.yaml`). Each article states its rule in plain words and names the tier that enforces it:
+The constitution is a file in the repo (proposed: `constitution.yaml`). Each article states its rule in plain words and names the tier that enforces it:
 
 | Tier | Enforced by | Examples |
 |---|---|---|
-| **1. Kernel** | State machine and scheduler | No work starts without an approved plan. Every stop has a scope and an end. Waiting on you doesn't count against an agent. One heavy job at a time. |
+| **1. Kernel** | State machine and scheduler | No work starts without an approved plan. Every stop has a scope and an end. Waiting on you doesn't count against an agent. One heavy job at a time. | <!-- polish:allow SESSION_REF,CONVERSATION -->
 | **2. Tool hooks** | Rules generated for each run, checked before each tool call | No destructive commands. Edits only inside the worktree and owned files. No secrets on command lines. |
 | **3. Output checks** | Schema and format validators | The result has the required shape. Claims link to evidence. Messages to you stay short. |
 | **4. Reviewer** | A fresh-context agent checking named articles | Is the change in scope? Is it proportionate? |
@@ -164,13 +190,13 @@ Agents can send you only two kinds of request:
 - **Identity:** a one-tap proof that it's you, for example to approve a root step or a secret.
 - **Decision:** a choice only you can make. It comes with the options, a recommended default, what it blocks, and the cost of waiting.
 
-Any other request is rejected back to the agent as "find an automated route or report blocked". Requests are grouped so they reach you in batches, not one by one. You answer in chat or on GitHub.
+Any other request is rejected back to the agent as "find an automated route or report blocked". Requests are grouped so they reach you in batches, not one by one. You answer in chat or on GitHub. <!-- polish:allow SESSION_REF,CONVERSATION -->
 
-*You said you'd add more on this. Batching times, defaults on timeout, and the identity mechanism are open.*
+*Not designed yet: batching times, defaults when a decision times out, and the identity mechanism.*
 
 ## Safety
 
-- Workers run as Paseo agents with deny-first hooks generated for each run. A blocked action returns the safe route, so the agent never sits on a prompt.
+- Workers run as Paseo agents with deny-first hooks generated for each run. A blocked action returns the safe route, so the agent never sits on a prompt. <!-- polish:allow SESSION_REF,CONVERSATION -->
 - Every writing worker gets its own git worktree and branch. Nothing merges to `main` except through the merge queue, after the review and tests pass.
 - Secrets never appear in briefs, results, events or git.
 
@@ -210,6 +236,6 @@ Each step ships with tests on a synthetic project before the next one starts. En
 ## Decisions needed from you
 
 1. **Where the git store lives.** Recommended: an `ensemble/` folder on a separate branch of each project repo, so it travels with the project and stays out of `main`'s history.
-2. **Kernel host.** Recommended: its own small daemon that talks to Paseo, so a Paseo restart doesn't take it down. The alternative is a Paseo plugin. *Pending the Paseo integration research.*
+2. **Kernel host.** Recommended: its own daemon plus a thin Paseo plugin, as described under "Running on Paseo". The alternative is a Paseo plugin alone, but a plugin can't cancel or kill agents through its API, isn't restarted if it crashes, and goes down with Paseo.
 3. **Requests on GitHub.** Recommended: Discussions for decisions, comments on the goal for everything else.
-4. **Your involvement:** the details you said you'd add.
+4. **Your involvement:** batching, timeout defaults and the identity mechanism, which are still to be designed.
