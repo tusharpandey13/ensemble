@@ -10,7 +10,8 @@ The previous attempt was an ad-hoc orchestration built from long-lived chat agen
 |---|---|
 | A one-word "stop" froze a manager agent, and it then refused the owner's relayed intent ("need owner go") | The control plane was an LLM reading prose rules. Stop had no scope and no end. |
 | The lead said "ops is already doing it" when no agent was running | Status was something an agent remembered or claimed, not something derived from state |
-| A message took 31 minutes to deliver while the receiving agent showed as idle | Delivery depended on agent turn boundaries in a chat host, with no receipt |
+| A "31-minute message delay" was filed as evidence and a new rule was proposed for it | There was no delay. The sender sent at 15:56 but stamped the message "15:25", a time the model made up from a stale clock reading. The host delivered it at once. The receiver logged the stamp as fact, and the sender filed it as evidence. Timestamps and facts were written by models, not taken from logs. |
+| Periodic "sweep" wakes arrived up to 26 minutes late | A manager agent built a 5-minute polling loop on a wake service with a per-agent hourly cap. The service deferred the wakes in 10-minute steps, as designed. An LLM did timer work that belongs in code. |
 | Agent traffic and permission prompts showed up in the owner's chat | The owner's chat doubled as the message bus |
 | Permission prompts were left waiting, and the owner became the approval body | Workers ran in an interactive permission mode |
 | A worker was killed at the memory cap and nobody noticed | No admission control and no watchdog in code |
@@ -105,11 +106,18 @@ The constitution is a versioned file. Changes go through a PR that the owner app
 - The MVP slice is: kernel, event log, task state machine, one executor (Claude Code headless with deny-first hooks), GitHub mirror for issues and PRs, and a front agent with MCP tools. One heavy lane, with 3-5 concurrent agents.
 - The first real workload is a coding goal, not live operations.
 
-## 9. Open questions
+## 9. Decided (owner, 16-Dec)
 
-- Where the chat frontend lives.
-- What the source of truth is: a local log with GitHub as a projection, or GitHub itself.
-- How executors are hosted: direct headless sessions or Paseo agents.
-- Language: TypeScript for the Agent SDK and Paseo plugin ecosystem, or something else.
+- **Chat frontend:** a Paseo chat agent whose tools are the kernel API.
+- **Source of truth:** an event log plus tracked git files (Markdown or SQLite) that represent GitHub objects: issues, PRs and discussions. GitHub is a projection and an input channel.
+- **Executors:** Paseo agents, for Paseo's ergonomics and its integrations with agents. The kernel owns the clock, timers and delivery records:
+  - Every send and turn start is a kernel event, stamped by the kernel and linked to Paseo's message id and delivery status.
+  - Agents never write timestamps, and they never poll or set their own wakes.
+  - Permission prompts become kernel events that are auto-denied with a safe route. They never reach the owner.
+
+## 10. Open questions
+
+- Language
+: TypeScript for the Agent SDK and Paseo plugin ecosystem, or something else.
 - How identity proofs and human decisions work in detail (the owner will expand on this).
 - How ensemble relates to existing task and agent-host tooling.
