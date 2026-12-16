@@ -31,7 +31,7 @@ flowchart LR
   workers -- results via ensemble tools --> kernel
   kernel -- generates --> git[(State repo)]
   kernel -- generates --> gh[GitHub issues and PRs]
-  gh -- your answers only --> kernel
+  gh -- your comments --> kernel
 ```
 
 ## Failures this design rules out
@@ -269,14 +269,14 @@ An agent can affect the world through the kernel's decisions, the system underne
 
 - Workers can't write the kernel's state, their own gate config or another worker's worktree.
 - Secrets never appear in briefs, results, events or git. Command lines are redacted before they're logged.
-- Anything that comes in from GitHub is untrusted. Only your account's typed answers to open owner steps are accepted.
+- Anything that comes in from GitHub is untrusted. Only comments from your own account are read, and other people's comments are ignored. <!-- polish:allow SESSION_REF,CONVERSATION -->
 
 ## The record
 
 - **The kernel's append-only log is the one truth.**
 - **The state repo is generated from it.** Goals, tasks, PRs and owner steps are written there as Markdown files, readable offline and versioned. It's one repo for all goals, because goals often span several project repos. <!-- polish:allow SESSION_REF,CONVERSATION -->
 - **GitHub is generated from the same log.** Issues, sub-issues, PR links and status are updated one way.
-- **Input from GitHub** is limited to your account's answers to open owner steps.
+- **Your comments on GitHub are input.** A comment from your account on any ensemble issue or PR is handled like a chat message about that goal, task or change: a fresh run of the front agent's small model turns it into one typed command (answer, feedback, pause, resume, cancel). The kernel checks for new comments every minute, since the host takes no webhooks, and replies on the same issue with what it understood. Nobody else's comments are read.
 - **Nothing is edited by hand,** so there's no two-way sync to reconcile.
 
 ## When something fails
@@ -339,15 +339,18 @@ Each step ships with tests before the next one starts.
 | 1 | Kernel (Rust): log, all lifecycles, scheduler, clock, admission, CLI; and the Paseo adapter and plugin | Synthetic goals run end to end with real agents; every state and event pair is tested; a kill-and-restart replays to the same state |
 | 2 | Permissions, owner steps, `job`, shedding | No prompt ever reaches you; a refused tap is impossible; a memory kill is retried, not counted |
 | 3 | Planner, reviewer, supervisor | Recorded past incidents get sensible decisions that the kernel checks and carries out |
-| 4 | State repo and GitHub projection | Issues and PRs reflect the log, and your answer on GitHub becomes an event |
+| 4 | State repo and GitHub projection | Issues and PRs reflect the log, and your comment on an issue becomes a command, and the kernel replies with what it understood |
 | 5 | Front agent, sittings, phone notices | You create a goal, change a rule and complete a sitting from your phone. A leak test raises an alarm. |
 | 6 | First real coding goal | Done-checks pass with no owner step beyond the plan |
 | 7 | Home-server operations | The walk-through runs for real |
 
+## Decided (16-Dec)
+
+1. **The record:** the kernel log is the one truth. The state repo and GitHub are generated from it one way. Your comments on ensemble's issues and PRs are input, as described under "The record".
+2. **State repo:** one private repo for all goals.
+3. **Decision timeouts:** an unanswered decision carries over to the next sitting. Only the supervisor can take the recommended default, and only for a reversible step.
+
 ## Decisions needed from you
 
-1. **The record.** Recommended: the kernel log is the one truth, and the state repo and GitHub are generated from it. Input comes only through chat and your answers on GitHub. A two-way mirror would need sync-conflict handling; one-way generation avoids it.
-2. **Where the state repo lives.** Recommended: one private repo for all goals, since goals span several project repos.
-3. **Kernel host.** Recommended: Rust kernel plus a TypeScript adapter and plugin, as above.
-4. **Decision timeouts.** What happens when you don't answer a decision by the end of a sitting? Recommended: it carries over to the next sitting. Only the supervisor can take the recommended default, and only for a reversible step.
-5. **Step 0 harness.** The remaining tests need host changes that only you can approve: a worker OS user, its gate config, and a test runner outside agent sessions that may write agent settings and use bypass mode on test agents. Recommended: approve these as one reviewed root step.
+1. **Kernel host.** Recommended: Rust kernel plus a TypeScript adapter and plugin, as above.
+2. **Step 0 harness.** The remaining tests need host changes: a worker OS user, its gate config, and a test runner outside agent sessions that may write agent settings and use bypass mode on test agents. Before anything is prepared as a step, you get the exact changes to read.
