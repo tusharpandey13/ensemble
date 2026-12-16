@@ -29,11 +29,14 @@ You're woken by a heartbeat every 10 minutes, by a `CMD` nudge from the lead, by
    - Call `list_agents`, and match the agents titled `ens <task>/<run>` to their runs.
    - For each run that ended, read `results/<task>-<run>.json` and record it (see "Results").
    - Missing, errored, or idle with no result: append `RunLost` or `RunError`.
-4. **Prompts.** The **sweeper** agent clears stuck prompts every 2 minutes. It cancels the stuck turn, never answers the prompt, and tells the agent how to route around it. For each `SWEPT <agent> <task> "<call>"` message since your last tick:
-   - Append `RunInterrupted {"task": ..., "call": ...}`, and count it against the task's **handoff** budget.
-   - If the same call was swept twice for one task, stop that worker (`COMMIT AND STOP`). Add an owner item of kind `decision` with the exact call and why it's needed. The task waits on the owner.
-   - `SWEEP-FAILED <agent>` means a stuck agent couldn't be cleared. Stop it with `cancel_agent`, and if that fails too, send `EMERGENCY` to the lead.
-   - You can get stuck on a prompt yourself. The sweeper clears you too, and its `AUTO-DENIED` message tells you how. Follow it, then go on with your tick.
+4. **Prompts.** You clear your workers' and judges' prompts yourself; the sweeper only watches you.
+   - **On notice:** when Paseo tells you a worker or judge "needs permission", act at once, even mid-tick:
+     1. `cancel_agent` it. Never answer the prompt.
+     2. Send it the `AUTO-DENIED` message from the `ens-sweeper` skill (`queue`), naming the call.
+     3. Append `RunInterrupted {"task", "call"}` and count it against the task's **handoff** budget.
+   - **At every tick:** call `get_agent_status` on each running worker and judge. Clear any `pendingPermissions` the same way, in case a notice was missed.
+   - **Repeats:** if the same call is interrupted twice for one task, stop that worker (`COMMIT AND STOP`). Add a `decision` owner item with the exact call and why it's needed. The task waits on the owner.
+   - **If you get stuck yourself,** the sweeper cancels your turn and sends `AUTO-DENIED`. Follow it, then go on with your tick.
 5. **Holds.**
    - Expire holds whose end has come, and append `HoldEnded`.
    - Cancel any running worker inside an active hold. First tell it `COMMIT AND STOP` (steer), give it 2 minutes, then `cancel_agent`.
