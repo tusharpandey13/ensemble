@@ -1,5 +1,7 @@
 # Design notes v0 (for discussion, not a spec)
 
+> Superseded by [DESIGN.md](DESIGN.md). Kept as the first discussion notes.
+
 16-Dec-2026. This draft comes before a spec. Nothing gets built until the owner approves a spec.
 
 ## 1. What a previous attempt taught us
