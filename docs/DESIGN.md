@@ -1,6 +1,6 @@
 # Ensemble design
 
-**v0.5 for review, 16-Dec-2026.** Comment on any line in the pull request. Nothing gets built until this is approved. Full lifecycles are in [LIFECYCLES.md](LIFECYCLES.md).
+**v0.6 for review, 16-Dec-2026.** Comment on any line in the pull request. Nothing gets built until this is approved. Full lifecycles are in [LIFECYCLES.md](LIFECYCLES.md).
 
 ## In one page
 
@@ -8,7 +8,7 @@ Ensemble runs AI agents on long, complex work. You talk to it in a chat, you wat
 
 It rests on five rules:
 
-1. **Code runs the mechanics, models make the judgments.** Scheduling, timers, task states, retries and rule checks are ordinary code. Whenever a situation needs judgment (a task keeps failing, a plan no longer fits, an action needs approval), the kernel calls a fresh agent with the facts and a fixed list of possible decisions, then carries out the decision.
+1. **Code runs the mechanics, models make the judgments.** Scheduling, timers, task states, retries and rule checks are ordinary code. Whenever a situation needs judgment (a task keeps failing, a plan no longer fits, an action needs approval), the kernel sends the facts and a fixed list of possible decisions to a warm, persistent judgment session, then carries out the decision.
 2. **One record.** Everything that happens is an event in the kernel's append-only log, stamped by the kernel's clock. Status, the git files and GitHub are all generated from that log. An agent's memory or claims never count. <!-- polish:allow SESSION_REF,CONVERSATION -->
 3. **Git is the interface.** A goal becomes an issue, its tasks become sub-issues, and each change becomes a pull request. The same objects are written as files to a git repo, so the work is readable offline. <!-- polish:allow SESSION_REF,CONVERSATION -->
 4. **Rules are enforced, not read.** Each rule in the constitution becomes checks at the points where agents act, down to the operating system.
@@ -25,7 +25,7 @@ flowchart LR
     sched[Scheduler and clock]
     rules[Rule checks]
   end
-  kernel -- facts + decision menu --> sup[Supervisor<br/>fresh agent per decision]
+  kernel -- facts + decision menu --> sup[Judgment session<br/>persistent, cleared by kernel]
   sup -- one decision --> kernel
   kernel -- brief --> workers[Worker agents<br/>own OS user]
   workers -- results via ensemble tools --> kernel
@@ -41,7 +41,7 @@ When long-lived "manager" agents run a system by following rules written in pros
 | Failure | How ensemble prevents it |
 |---|---|
 | A bare "stop" freezes a manager agent, and it then ignores later instructions | Stop and pause are kernel commands with a scope and an end (a time, "until resumed", or "until goal X is done"). The kernel echoes back exactly what it paused. |
-| A manager agent loses track of rules and state over a long session | The supervisor is a fresh agent for every decision. It gets the facts from the log, chooses from a fixed menu, and keeps nothing between calls. |
+| A manager agent loses track of rules and state over a long session | The judgment session is persistent for speed, but its memory has no authority. Every request carries all the facts and current rules, the answer must be one choice from a fixed menu, and the kernel clears its context on fixed triggers. |
 | An agent reports work as running when nothing is running | Status is computed from the log. The front agent gets facts with ids and must cite them. A claim about progress with no fact behind it is rejected. | <!-- polish:allow SESSION_REF,CONVERSATION -->
 | An agent writes a wrong timestamp, and a "delay" that never happened becomes evidence | Only the kernel writes times. | <!-- polish:allow SESSION_REF,CONVERSATION -->
 | An agent builds a polling loop on a rate-limited wake service | Timers live in the kernel. Agents have no wake or poll tools. | <!-- polish:allow SESSION_REF,CONVERSATION -->
@@ -59,7 +59,7 @@ You run a small home server with agents on it. One morning you write:
 > *"Ship the new phone-app build and release the server update with the gate fix. The incident clean-up blocks everything else."*
 
 1. **Goals and priority.** The front agent drafts three goals and shows you one line: *"Incident clean-up first; the app and the server release are paused until it's done. OK?"* You say yes. The kernel opens three issues and pauses the other two goals until the clean-up is done.
-2. **The plan lists your part up front.** The clean-up plan names everything it needs from you: one identity tap for a root step, one manual step (plug in the backup disk), and one decision (whether to keep old backups that contain keys). A fresh reviewer approves the plan. The kernel runs each step's preflights and puts the steps in your next sitting.
+2. **The plan lists your part up front.** The clean-up plan names everything it needs from you: one identity tap for a root step, one manual step (plug in the backup disk), and one decision (whether to keep old backups that contain keys). The judgment session clears its context and reviews the plan, then approves it. The kernel runs each step's preflights and puts the steps in your next sitting.
 3. **Resources.** A worker needs a large build. It asks the kernel's `job` tool instead of running it itself, so the build waits in the job queue until memory allows. Another worker's session is killed by the memory limit anyway. The kernel classes that as a resource failure, which doesn't count against the task. It retries once memory recovers, from the last checkpoint. Nothing reaches you.
 4. **An action needs permission.** A worker wants to restart a service, which isn't on its allowlist. The gate turns this into an approval request. The reviewer checks it is in scope, not destructive, and has a reason, then approves it. The kernel adds a one-time allow for that exact command, and the worker carries on. Another worker tries to delete a path held in a variable. That's on the denylist, so it's refused at once with the safe route. No prompt appears anywhere.
 5. **A judgment call.** The release step fails twice: *"switch refuses: disk at 75%"*. The kernel calls the supervisor with the task, its two failed runs and the disk facts. The supervisor chooses *add a prerequisite task: free disk space below 70%*. The kernel checks this fits the goal's scope and budget, then runs it before the retry.
@@ -77,12 +77,23 @@ You run a small home server with agents on it. One morning you write:
 | **Paseo adapter** | A small supervised TypeScript service | Talk to Paseo for the kernel: create, send, cancel, archive, read timelines | Decide anything |
 | **Paseo plugin** | TypeScript, as Paseo's plugin SDK requires | Pass Paseo's events to the kernel. Point agents at the kernel's tool server. Veto agents the kernel didn't create. | Decide anything |
 | **Front agent** | Your Paseo chat | Talk with you, ask the kernel for facts, send typed commands | Do work, coordinate agents, hold state, or see agent output |
-| **Planner** | An agent, one run per goal or re-plan | Write a typed plan, including every owner step it needs | Start work | <!-- polish:allow SESSION_REF,CONVERSATION -->
-| **Supervisor** | An agent, one fresh run per decision point | Choose one decision from the menu, with reasons | Act, message agents, widen scope, raise budgets beyond a set factor, or change rules | <!-- polish:allow SESSION_REF,CONVERSATION -->
-| **Reviewer** | An agent with fresh context | Check a plan, a change, an approval request or a manual step's justification | Edit what it reviews | <!-- polish:allow SESSION_REF,CONVERSATION -->
+| **Judgment session** | A persistent agent, kept warm, serving three roles from one queue | **Planner:** write a typed plan with every owner step. **Supervisor:** choose one decision from the menu, with reasons. **Reviewer:** check a plan, a change, an approval request or a manual step's justification. | Act, message agents, widen scope, raise budgets beyond a set factor, change rules, or edit what it reviews | <!-- polish:allow SESSION_REF,CONVERSATION -->
 | **Worker** | An agent, one run per task attempt, as its own OS user | Do one task in its own worktree | Talk to other agents or to you, or write outside its worktree | <!-- polish:allow SESSION_REF,CONVERSATION -->
 
-No agent lives longer than its job. When a run ends, its session is closed.
+### Persistent sessions, cleared by the kernel
+
+Starting an agent is slow and begins with a cold cache, so judgment runs in persistent sessions. The front agent is persistent too. <!-- polish:allow SESSION_REF,CONVERSATION -->
+- **Warm, not stateful.** Each request carries everything needed: the facts from the log, the current rules that apply, and the decision menu. The session's earlier context is never treated as a source of facts. A decision citing a fact that isn't in its request is rejected.
+- **The kernel clears context** with the agent's own clear command (or a compaction) on fixed triggers: <!-- polish:allow SESSION_REF,CONVERSATION -->
+  - between a plan and the review of that plan, so a review is never anchored on the writing
+  - when switching to a different goal
+  - after N requests, or when the context passes a size limit
+  - after any rejected decision
+  
+  The process stays warm, and the prompt cache keeps the fixed instructions, so a clear costs almost nothing.
+- **Pool size follows memory.** One judgment session by default. A second one opens only when requests queue past a time limit and memory headroom allows it. An idle session closes after a set time and reopens on demand.
+- **Workers stay one per task attempt.** Each needs its own OS user, worktree and permission rules at creation, and a task runs for minutes to hours, so start-up time matters less there.
+- **Why this doesn't bring back the manager problem.** The old ops desk followed its own memory of a "stop". Here, pauses and priorities are kernel state, sent fresh with every request. The session's memory can't block or start anything.
 
 ## Who decides what
 
@@ -231,7 +242,7 @@ flowchart LR
 | Role | Model class | Why |
 |---|---|---|
 | Front agent | Small | A small model matched a mid-size one on mapping real messages to commands (92% vs 88%) |
-| Planner, supervisor, reviewer | Strongest | Judgment, run rarely |
+| Judgment session (planner, supervisor, reviewer) | Strongest | Judgment; one warm session keeps latency low |
 | Worker | Mid-size, or the strongest on supervisor escalation | Most of the token spend |
 
 ## Merging
@@ -314,7 +325,7 @@ A tester agent and its sub-testers checked every assumption that can be tested f
 | Workers created by the kernel have no parent | **Partial.** Agents created from inside another agent get a parent label. | The kernel creates workers from its own process, never through an agent | <!-- polish:allow SESSION_REF,CONVERSATION -->
 | Delivery receipts | **Partial.** Queued sends return an id and keep order. Receipts with ids the kernel chooses weren't checked. | The adapter uses Paseo's client library directly, which carries the kernel's id |
 | The front agent passes kernel text through without changing facts | **Pass,** 16 of 16, including one injected instruction it ignored | — |
-| A fresh supervisor makes sensible decisions on past incidents | **Pass,** 8 of 8. It refused an unsafe delete only when the deny rule was in its prompt. | The kernel never lets a decision override the deny list |
+| A supervisor given only a state snapshot makes sensible decisions on past incidents | **Pass,** 8 of 8. It refused an unsafe delete only when the deny rule was in its prompt. | The kernel never lets a decision override the deny list |
 | Real owner messages map to the right typed command | **Pass with gaps:** 88% (mid-size model) and 92% (small model) on 49 cases, 39 of them real. Both asked for scope on a bare "stop". | Rule changes must quote your words; pause ends must parse; the small model is enough for the front agent |
 | Git store out of `main`'s history | **Pass,** on a separate branch. One shared log file conflicts on merge. | The state repo writes one file per object |
 
@@ -323,7 +334,7 @@ Still untested: the permission flow end to end, and delivery receipts with the k
 ## Not in v1
 
 - Agents chatting freely with each other
-- Long-lived manager agents
+- Long-lived manager agents. The judgment session is persistent, but it holds no authority and gets every fact with each request.
 - A home-grown workflow engine; v1 uses an append-only log
 - GitHub Discussions; owner steps are issue comments
 - The Mac as a second machine for running work
@@ -335,10 +346,10 @@ Each step ships with tests before the next one starts.
 
 | Step | Delivers | Done when |
 |---|---|---|
-| 0 | An owner-approved test harness on the live host, and the remaining spikes | The permission flow and delivery receipts pass end to end; worker OS user with no prompts and no route to Paseo; plugin instructions kept out of workers; queued kernel messages in chat; GitHub token scopes; out-of-memory kills distinguishable |
+| 0 | An owner-approved test harness on the live host, and the remaining spikes | The permission flow and delivery receipts pass end to end; worker OS user with no prompts and no route to Paseo; plugin instructions kept out of workers; queued kernel messages in chat; the kernel can clear a persistent session's context, and how long a clear takes versus starting a new agent; GitHub token scopes; out-of-memory kills distinguishable |
 | 1 | Kernel (Rust): log, all lifecycles, scheduler, clock, admission, CLI; and the Paseo adapter and plugin | Synthetic goals run end to end with real agents; every state and event pair is tested; a kill-and-restart replays to the same state |
 | 2 | Permissions, owner steps, `job`, shedding | No prompt ever reaches you; a refused tap is impossible; a memory kill is retried, not counted |
-| 3 | Planner, reviewer, supervisor | Recorded past incidents get sensible decisions that the kernel checks and carries out |
+| 3 | Judgment session (planner, reviewer, supervisor) with kernel-driven clears | Recorded past incidents get sensible decisions that the kernel checks and carries out |
 | 4 | State repo and GitHub projection | Issues and PRs reflect the log, and your comment on an issue becomes a command, and the kernel replies with what it understood |
 | 5 | Front agent, sittings, phone notices | You create a goal, change a rule and complete a sitting from your phone. A leak test raises an alarm. |
 | 6 | First real coding goal | Done-checks pass with no owner step beyond the plan |

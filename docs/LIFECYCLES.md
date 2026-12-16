@@ -24,7 +24,7 @@ Two moves apply to every live state of a goal or a task. **Pause** (with a scope
 | State | Meaning | Moves |
 |---|---|---|
 | `drafting` | Planner is writing it | plan returned and schema-valid → `in-review`; schema fails twice → supervisor |
-| `in-review` | Fresh-context reviewer checks it | approved → `approved`; rejected → `drafting` (at most twice) |
+| `in-review` | The judgment session, with its context cleared, reviews it | approved → `approved`; rejected → `drafting` (at most twice) |
 | `approved` | Work runs from it | re-plan → `superseded` |
 | `superseded` | Replaced by a newer plan | — |
 
