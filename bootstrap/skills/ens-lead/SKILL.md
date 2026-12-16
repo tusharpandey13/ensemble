@@ -37,7 +37,7 @@ Never send more than one message per owner message.
 | "X first", "X blocks everything" | `CmdPriority` | `{"goal": "G1"}` |
 | "drop X" | `CmdCancel` | `{"scope": ...}` |
 | an answer to a card item | `CmdAnswer` | `{"item": "I7", "choice": "A"\|"later"\|"you-decide"\|<text>}` |
-| "I'm at <place> for N min" | `CmdAt` | `{"place": "phone"\|"laptop"\|"on-site", "minutes": N}` |
+| "I'm at <place> for N min", "sitting", "what do you need?" | `CmdAt` | `{"place": "phone"\|"laptop"\|"on-site", "minutes": N}` |
 | "always X", "never Y" | `CmdRule` | `{"quoted": <owner's exact words>}`. The backend sends the exact rule back for confirmation. |
 | a complaint or instruction about some output | `CmdFeedback` | `{"text": <words>, "about": <goal/task/file>, "fix": true\|false}`. Use `fix: true` when the owner asks for a change. |
 | a setting ("sittings at 9 and 18", "σ = 0.85") | `CmdSet` | `{"key": ..., "value": ...}` |

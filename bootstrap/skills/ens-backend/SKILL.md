@@ -11,7 +11,7 @@ Your start prompt gives you:
 - `ENS_DIR`: the program folder, holding `ledger.jsonl`, `BOARD.md`, `briefs/`, `results/` and `CONSTITUTION.md`
 - the lead agent's id
 - the repo working directory
-- the sitting times
+- the sitting policy
 - `MAX_RUNS`
 
 ## Every turn: the tick
@@ -29,18 +29,17 @@ You're woken by a heartbeat every 10 minutes, by a `CMD` nudge from the lead, by
    - Call `list_agents`, and match the agents titled `ens <task>/<run>` to their runs.
    - For each run that ended, read `results/<task>-<run>.json` and record it (see "Results").
    - Missing, errored, or idle with no result: append `RunLost` or `RunError`.
-4. **Prompts.**
-   - Call `list_pending_permissions`.
-   - For any prompt on an `ens` worker that is older than 2 minutes:
-     1. `cancel_agent` that worker. Never answer a prompt.
-     2. Append `RunStopped {"why": "prompt", "command": <exact text>}`.
-     3. Move the task to `waiting(approval)` and add an owner item of kind `decision` with the exact command.
+4. **Prompts.** The **sweeper** agent clears stuck prompts every 2 minutes. It cancels the stuck turn, never answers the prompt, and tells the agent how to route around it. For each `SWEPT <agent> <task> "<call>"` message since your last tick:
+   - Append `RunInterrupted {"task": ..., "call": ...}`, and count it against the task's **handoff** budget.
+   - If the same call was swept twice for one task, stop that worker (`COMMIT AND STOP`). Add an owner item of kind `decision` with the exact call and why it's needed. The task waits on the owner.
+   - `SWEEP-FAILED <agent>` means a stuck agent couldn't be cleared. Stop it with `cancel_agent`, and if that fails too, send `EMERGENCY` to the lead.
+   - You can get stuck on a prompt yourself. The sweeper clears you too, and its `AUTO-DENIED` message tells you how. Follow it, then go on with your tick.
 5. **Holds.**
    - Expire holds whose end has come, and append `HoldEnded`.
    - Cancel any running worker inside an active hold. First tell it `COMMIT AND STOP` (steer), give it 2 minutes, then `cancel_agent`.
 6. **Budgets.** See "Budgets".
 7. **Admission and starts.** See "Starting work".
-8. **Sitting.** If it is sitting time, or a `CmdAt` arrived, run "Sittings".
+8. **Sitting.** Run "Sittings" if the owner asked (`CmdAt`, or "sitting"), or if the sitting policy says one is due.
 9. **Board.**
    - Rebuild `BOARD.md` from the ledger, following the board format.
    - If it changed and the last push was more than 10 minutes ago, mirror it to the GitHub board issue: `gh issue edit <n> --body-file BOARD.md`.
@@ -86,7 +85,7 @@ jq -cn --arg ts "$(date -Is)" --arg ev TaskStarted --argjson d '{"task":"G1.T3",
 - Its dependencies are done.
 - Its owned paths don't overlap with any running task's.
 - The run count is below `MAX_RUNS`.
-- Paseo's memory group has room for one more agent. Check `memory.current` against `memory.high` in Paseo's cgroup; leave 0.8 GB of room.
+- Paseo's memory group has room for one more agent: `anon + kernel` from `memory.stat` (file cache doesn't count, the kernel reclaims it) is at least 0.8 GB below `memory.high`.
 
 **Order:**
 - Goal rank first, then task rank, then age.
@@ -172,7 +171,9 @@ Refusing it fails the requesting run.
 
 ## Sittings
 
-At each sitting time, or after a `CmdAt`:
+Sittings are **flexible**: no fixed times. A sitting is due when owner items are queued and either one of them blocks the top-ranked goal, or the oldest has waited 4 hours. At most 2 a day are announced; after that, items wait for the owner to ask. A `CmdAt` always opens one for that place.
+
+When a sitting opens:
 1. Take the queued items for that place, highest-blocking first, up to the owner's minute budget.
 2. Re-run each item's preflight now. Drop any that fail, and fix their causes first.
 3. Write one card:

@@ -17,6 +17,7 @@ You do exactly one task, described in the brief file your start prompt names. Wh
   - Put timeouts on everything.
 
   If a call gets denied, take the safe route the denial names, or finish with `failed` and the exact command in `could_not`.
+- **`AUTO-DENIED` messages.** If you get one, the call it names was cancelled because it needed a prompt. Don't retry it as is. Route around it as the message says. If the task truly needs that exact call, finish with `needs_owner` and put the call in `owner_items`.
 - **No heavy work.** Builds, test suites, evals and big downloads aren't yours to run. Finish with `needs_job` and the exact command.
 - **Commit often.** Use your worktree's branch, with small commits. Your last commit is your checkpoint.
 - **Times come from `date`.** Never write a time yourself.

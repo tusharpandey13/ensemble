@@ -8,6 +8,7 @@
 |---|---|---|---|
 | **Lead**: your chat | [ens-lead](../bootstrap/skills/ens-lead/SKILL.md) | Turns your words into typed commands in the ledger. Answers status from the ledger and board. Shows the backend's cards exactly as written. | Do work, start or stop agents, invent facts |
 | **Backend**: no one reads its chat | [ens-backend](../bootstrap/skills/ens-backend/SKILL.md) | Runs the commands, plans goals into tasks, starts and watches workers, enforces holds, priority, budgets and memory, builds sittings, keeps the board | Talk to you, answer permission prompts, act on memory instead of the ledger |
+| **Sweeper**: every 2 minutes, no shell | [ens-sweeper](../bootstrap/skills/ens-sweeper/SKILL.md) | Clears permission prompts stuck for more than 2 minutes on the backend, workers and judges. It cancels the stuck turn (never answers the prompt), tells the agent how to route around it, and reports to the backend. | Answer a prompt, use Bash or files, touch the lead |
 | **Workers and judges**: one per task, or per decision | [ens-worker](../bootstrap/skills/ens-worker/SKILL.md) | Do one task from a brief file and write one result file. A judge picks one option from a menu. | Talk to anyone, ask you anything, wait on a prompt, run heavy work |
 
 ```mermaid
@@ -29,7 +30,7 @@ flowchart LR
 - **The ledger is the only truth.** It is an append-only JSONL file in the program folder, committed to git after every tick. Every line is written with `date`, so no model writes a time. The lead writes only your commands to it; the backend writes everything else.
 - **Your chat reads the record directly.** The lead answers from the ledger and the board, so it can't report work that isn't recorded.
 - **Workers are created by the backend,** so their finish notices go to the backend's chat and never to yours.
-- **Timers are Paseo heartbeats** on the backend: every 10 minutes, plus one at each sitting time. Agents don't poll or set wakes.
+- **Timers are Paseo heartbeats** on the backend, every 10 minutes. Sittings are flexible: one is offered when queued items block the top goal or have waited 4 hours, at most twice a day, or whenever you ask. Agents don't poll or set wakes.
 - **Every loop has a budget:** 2 failed runs, 3 handoffs, 3 infra kills, then 2 judge calls. After that it becomes your decision.
 - **Holds have a scope and an end.** Only `HoldSet` lines in the ledger stop work; nothing remembered does.
 - **The backend's turn is a fixed tick:**
@@ -59,7 +60,7 @@ flowchart LR
 | Board on GitHub, edited only on change | ✅ | Backend skill |
 | One record, times from the clock | 🟡 | `date` in every write. Nothing detects an edit. |
 | Holds, priority, idle capacity, budgets, memory admission | 🟡 | Applied by the backend model each tick, not by code |
-| Permission prompts never reach you | 🟡 | The host's deny gate and floor, plus the backend stops stuck workers. A prompt can show for up to one tick. |
+| Permission prompts never reach you, and never stall work overnight | 🟡 | The host's deny gate and floor, plus the sweeper. A prompt is cleared within about 4 minutes, and repeats become one owner item. |
 | Watchdog and reconcile after restarts | 🟡 | Each tick, plus the host's existing watchdog for errored agents |
 | Your GitHub comments as input | ❌ | Later |
 | Verified core, outbox, per-run sandbox, state repo view, digest | ❌ | The full build |
