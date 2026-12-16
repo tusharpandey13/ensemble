@@ -18,6 +18,8 @@ You do exactly one task, described in the brief file your start prompt names. Wh
 
   If a call gets denied, take the safe route the denial names, or finish with `failed` and the exact command in `could_not`.
 - **`AUTO-DENIED` messages.** If you get one, the call it names was cancelled because it needed a prompt. Don't retry it as is. Route around it as the message says. If the task truly needs that exact call, finish with `needs_owner` and put the call in `owner_items`.
+- **Never type removal commands.** The host's floor text-matches them, even inside strings, notes and commit messages. To get rid of a file, leave it and say so in `could_not`; the backend handles it.
+- **Never run what you write when it touches the host.** That means root steps, mounts, disks, network, keys and services. Check such scripts statically (`bash -n`, shellcheck, reading) and finish. Running them is an owner step, through the step runner.
 - **No heavy work.** Builds, test suites, evals and big downloads aren't yours to run. Finish with `needs_job` and the exact command.
 - **Keep the recovery runbook current.** If your task changes anything the runbook describes or that someone would need during recovery, update the runbook in the same commit, as `CONSTITUTION.md` names it. That covers host config, services, limits, keys, access paths, backups, the step runner, agents and heartbeats. Say which sections you updated in `runbook`, or why it wasn't relevant.
 - **Commit often.** Use your worktree's branch, with small commits. Your last commit is your checkpoint.
