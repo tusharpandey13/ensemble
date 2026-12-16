@@ -1,6 +1,6 @@
 # Ensemble design
 
-**v0.2 for review, 16-Dec-2026.** Comment on any line in the pull request. Nothing gets built until this is approved.
+**v0.3 for review, 16-Dec-2026.** Comment on any line in the pull request. Nothing gets built until this is approved.
 
 ## In one page
 
@@ -16,16 +16,14 @@ It rests on five rules:
 
 ```mermaid
 flowchart LR
-  you([You]) -- your words --> front[Front agent<br/>conversation only]
-  front -- relay, word for word --> kernel
-  kernel -- cards, written by templates --> you
+  you([You]) -- chat --> front[Front agent<br/>Paseo chat]
+  front -- commands --> kernel
+  kernel -- plain-language text --> front
   subgraph kernel[Kernel: plain code]
     log[(Event log)] --> state[State]
     sched[Scheduler and clock]
     rules[Rule checks]
   end
-  kernel -- your message --> intake[Intake agent<br/>hidden]
-  intake -- typed command --> kernel
   kernel -- brief --> workers[Worker agents<br/>Paseo]
   workers -- results via ensemble tools --> kernel
   kernel <--> git[(Git files)]
@@ -40,10 +38,10 @@ When long-lived "manager" agents run a system by following rules written in pros
 | Failure | How ensemble prevents it |
 |---|---|
 | A bare "stop" freezes a manager agent, and it then ignores later instructions | There are no manager agents. Stop and pause are commands in code, and each has a scope (which work) and an end (until when). |
-| An agent reports work as running when nothing is running | Status is computed from the event log. The front agent never states facts about the work; facts reach you only as cards from the kernel. | <!-- polish:allow SESSION_REF,CONVERSATION -->
+| An agent reports work as running when nothing is running | Status is computed from the event log. The front agent holds no state; it passes on what the kernel tells it. | <!-- polish:allow SESSION_REF,CONVERSATION -->
 | An agent writes a wrong timestamp, and a "delay" that never happened becomes evidence | Only the kernel writes times. Agents never do. | <!-- polish:allow SESSION_REF,CONVERSATION -->
 | An agent builds a polling loop on a rate-limited wake service, and its wakes arrive half an hour late | Timers live in the kernel, and agents have no wake or poll tools. | <!-- polish:allow SESSION_REF,CONVERSATION -->
-| Agent traffic and permission prompts flood the owner's chat, and the chat agent ends up running the system | The front agent only relays and has no other tools. Nothing but kernel cards can enter your chat. Permission prompts go to the kernel, which denies them and gives the safe route. | <!-- polish:allow SESSION_REF,CONVERSATION -->
+| The chat agent ends up running the system, and agent traffic and permission prompts flood the owner's chat | The front agent only talks with you; the kernel runs everything. Workers are created without any way to message the chat, and the plugin drops any chat message that doesn't come from the kernel. Permission prompts go to the kernel, which denies them and gives the safe route. | <!-- polish:allow SESSION_REF,CONVERSATION -->
 | An agent turns vague feedback into a hard rule nobody set | Rules change only through a pull request you approve. | <!-- polish:allow SESSION_REF,CONVERSATION -->
 | Work gets split along chance remarks rather than a design | Plans are typed documents checked against a schema, with tasks, inputs and done-checks. |
 
@@ -51,23 +49,22 @@ When long-lived "manager" agents run a system by following rules written in pros
 
 You write in chat: *"Add an export button to the reports page in app X."*
 
-1. **Goal.** The front agent relays your words to the kernel and says only "Got it." Behind the kernel, the intake agent reads your message and returns a typed command: *new goal*, with done-checks. The kernel shows you the goal as a card. You tap yes, and it opens issue `#12`.
+1. **Goal.** The front agent drafts a goal with done-checks and shows it to you. You say yes. It sends the goal to the kernel, which checks it and opens issue `#12`.
 2. **Plan.** The kernel starts a planner agent with a brief. The planner returns a plan with three tasks, their order, the files each one owns, and a time budget for each. The kernel checks the plan against the schema and the rules, then posts it on `#12` as sub-issues.
 3. **Approval.** The plan needs nothing from you beyond your earlier yes, because the goal already set its scope. Had it needed a new decision, a decision request would have gone to you.
 4. **Work.** The kernel starts worker agents for the tasks whose inputs are ready, each in its own git worktree. Each worker gets a brief and the ensemble tools, and nothing about the other workers.
 5. **A subtask appears.** Worker 2 finds the CSV library is missing and proposes a subtask, "add the dependency". The kernel accepts it because it stays inside the goal's scope and budget. It becomes sub-issue `#15` and runs before worker 2 continues.
 6. **Review.** Each finished task opens a pull request. A reviewer agent with fresh context checks it against the brief and the rules. Tests run as a gate. When everything passes, the kernel's merge queue merges it.
-7. **Done.** When every done-check passes, the kernel closes `#12` and posts a one-line card with the link.
+7. **Done.** When every done-check passes, the kernel closes `#12` and tells you in one line, with the link.
 
-At any point you can ask "what's happening with the export button?". The front agent relays it. The kernel builds a status view from the log, and the card you get back is written from that view alone. You can also read the issue in the GitHub app.
+At any point you can ask "what's happening with the export button?". The kernel answers from the log in plain words, and the front agent passes that on. You can also read the issue in the GitHub app.
 
 ## The parts
 
 | Part | What it is | What it may do | What it may not do |
 |---|---|---|---|
 | **Kernel** | A small TypeScript daemon | Everything stateful: log, state, scheduling, clock, rule checks, starting and stopping agents, GitHub sync | Call a model | <!-- polish:allow SESSION_REF,CONVERSATION -->
-| **Front agent** | Your Paseo chat, on a small model | Talk with you, and relay each message word for word | Use any other tool, read state, state facts about the work, or see tasks, briefs or agent output |
-| **Intake** | An agent, one run per message from you, hidden behind the kernel | Turn your message into one typed command: new goal, answer, question, pause, resume, cancel, or feedback | Act on the command; the kernel checks and runs it | <!-- polish:allow SESSION_REF,CONVERSATION -->
+| **Front agent** | Your Paseo chat | Talk with you. Ask the kernel for status, and send it typed commands | Do work, coordinate agents, hold state, or see agent output |
 | **Planner** | An agent, one run per goal | Turn a goal into a typed plan | Start work | <!-- polish:allow SESSION_REF,CONVERSATION -->
 | **Worker** | An agent, one run per task attempt | Do one task in its own worktree | Talk to other agents or to you, or act outside its owned files | <!-- polish:allow SESSION_REF,CONVERSATION -->
 | **Reviewer** | An agent with fresh context | Check a change against its brief and the rules | Edit the change | <!-- polish:allow SESSION_REF,CONVERSATION -->
@@ -143,21 +140,18 @@ Agents don't message each other. All traffic goes through the kernel:
 
 Your chat is only for talking with you. All of ensemble's complexity stays behind the kernel.
 
-**You → ensemble**
-- The front agent has one tool, `relay`, which hands your message to the kernel word for word. It doesn't plan, create goals, read state or see tasks. It never sees agent output.
-- A fresh intake agent turns your message into one typed command: new goal, answer to a card, question, pause, resume, cancel, or feedback.
-- The kernel checks the command. Pause, resume and cancel need a scope, and pause also needs an end. If the intake isn't sure what you meant, the kernel asks you one short question as a card.
+The front agent's only job is to talk with you. It holds no state, does no work and never coordinates agents.
 
-**Ensemble → you**
-- Only the kernel writes to your chat, as **cards** built from fixed templates in plain words. A card is one of:
-  - a decision or identity request
-  - a goal done or failed
-  - the answer to your question
-  - a safety emergency
-- The Paseo plugin posts cards straight into the chat, so no model rewrites them. You answer a card with a tap or a reply. <!-- polish:allow SESSION_REF,CONVERSATION -->
-- Answers to free-form questions are written by a narrator agent that sees only the kernel's status view for that question, and the kernel posts the result as a card.
+**Its two tools**
+- `status(about)` returns a short plain-language answer, built by the kernel from the log with templates. It never returns raw events, briefs or agent output.
+- `submit(command)` sends one typed command: new goal, answer to a request, pause, resume or cancel. The kernel checks it and refuses anything malformed. For example, a pause without a scope and an end is refused.
 
-**What can never reach your chat:** worker output, agent-to-agent traffic, permission prompts, briefs, internal events and raw ids. Workers are created without Paseo's messaging tools, and the plugin drops any message to your chat that doesn't come from the kernel.
+**What the kernel sends you.** These arrive in the chat as text the kernel wrote from templates, and the front agent shows them as written: <!-- polish:allow SESSION_REF,CONVERSATION -->
+- a decision or identity request
+- a goal done or failed
+- a safety emergency
+
+**What can never reach your chat:** worker output, agent-to-agent traffic, permission prompts, briefs and internal events. Workers are created without Paseo's messaging tools, and the plugin drops any message to your chat that doesn't come from the kernel.
 
 ## Running on Paseo
 
@@ -173,11 +167,11 @@ flowchart LR
   kernel[ensemble kernel<br/>own daemon, own log]
   plugin -- hook events --> kernel
   kernel -- create, send, cancel, archive --> paseo
-  plugin -- relay tool, kernel cards --> chat
+  plugin -- status and submit tools --> chat
   plugin -- worker tools --> w1
 ```
 
-- **Two pieces.** The kernel is its own supervised daemon with its own log. A thin Paseo plugin relays Paseo's hook events (turn start and end, permission requests, agent created or closed) to the kernel. It gives the front agent its single `relay` tool and gives workers their ensemble tools. It also posts kernel cards into your chat. <!-- polish:allow SESSION_REF,CONVERSATION -->
+- **Two pieces.** The kernel is its own supervised daemon with its own log. A thin Paseo plugin relays Paseo's hook events (turn start and end, permission requests, agent created or closed) to the kernel. It gives the front agent its two tools and gives workers theirs. <!-- polish:allow SESSION_REF,CONVERSATION -->
 - **Starting a worker.** The kernel creates a background Paseo agent with no parent, so its traffic never reaches a chat. The agent is tagged with its task and run ids. Its permission rules are set when it is created, and it runs in a mode that never asks. <!-- polish:allow SESSION_REF,CONVERSATION -->
 - **Delivery receipts.** Every message carries an id minted by the kernel. It counts as *accepted* when Paseo takes it and *delivered* when the agent's turn starts with that id. If it isn't delivered in time, the kernel records that and re-sends with the same id, and Paseo drops the duplicate. <!-- polish:allow SESSION_REF,CONVERSATION -->
 - **Status comes from Paseo's records, not agent text.** Turn outcomes and agent status come from Paseo's hooks and snapshots. Hooks aren't replayed, so after any gap the kernel reconciles by listing agents and re-reading their timelines.
@@ -251,7 +245,7 @@ Each step ships with tests on a synthetic project before the next one starts. En
 | 1 | Kernel: event log, state machine, scheduler, clock, CLI | Synthetic goals run end to end with fake agents, and a kill-and-restart replays to the same state |
 | 2 | Paseo workers: brief delivery, delivery check, watchdog, hooks | Real agents finish synthetic tasks, and a killed agent is resumed |
 | 3 | Git store and GitHub bridge | Issues and PRs mirror both ways, and a comment from you becomes an event |
-| 4 | Your chat: front agent, intake, cards | You create a goal, approve it and ask for status in chat. A test proves that no worker message can reach the chat. | <!-- polish:allow SESSION_REF,CONVERSATION -->
+| 4 | Front agent in Paseo chat | You create a goal, approve it and ask for status in chat. A test proves that no worker message can reach the chat. | <!-- polish:allow SESSION_REF,CONVERSATION -->
 | 5 | Constitution checks, tiers 1–4 | Replayed past incidents are caught by the right tier |
 | 6 | First real coding goal | Done-checks pass with no request to you beyond the plan |
 
