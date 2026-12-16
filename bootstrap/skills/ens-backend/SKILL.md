@@ -114,7 +114,7 @@ A worker's result file is JSON:
 
 | `status` | What you do |
 |---|---|
-| `done` | Run the task's done-checks yourself. If they pass, `TaskDone`; if not, count it as a failure. |
+| `done` | Run the task's done-checks yourself. A task that changed recovery-relevant state must have updated the runbook (`runbook` field plus the commit), or the check fails. If they pass, `TaskDone`; if not, count it as a failure. |
 | `needs_owner` | Queue each owner item, after checking its fields (see "Owner items"). The task waits on the owner. |
 | `needs_job` | Submit the job, then the task waits on the job. |
 | `blocked_by` | Add the dependency, or `TaskWaiting(dep)`. |

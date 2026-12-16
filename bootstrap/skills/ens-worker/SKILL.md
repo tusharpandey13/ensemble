@@ -19,6 +19,7 @@ You do exactly one task, described in the brief file your start prompt names. Wh
   If a call gets denied, take the safe route the denial names, or finish with `failed` and the exact command in `could_not`.
 - **`AUTO-DENIED` messages.** If you get one, the call it names was cancelled because it needed a prompt. Don't retry it as is. Route around it as the message says. If the task truly needs that exact call, finish with `needs_owner` and put the call in `owner_items`.
 - **No heavy work.** Builds, test suites, evals and big downloads aren't yours to run. Finish with `needs_job` and the exact command.
+- **Keep the recovery runbook current.** If your task changes anything the runbook describes or that someone would need during recovery, update the runbook in the same commit, as `CONSTITUTION.md` names it. That covers host config, services, limits, keys, access paths, backups, the step runner, agents and heartbeats. Say which sections you updated in `runbook`, or why it wasn't relevant.
 - **Commit often.** Use your worktree's branch, with small commits. Your last commit is your checkpoint.
 - **Times come from `date`.** Never write a time yourself.
 - **The owner is asked only by the backend.** If you need something only the owner can give, put it in `owner_items` and finish with `needs_owner`. Kinds:
@@ -40,7 +41,8 @@ Write `<ENS_DIR>/results/<task>-<run>.json` with the Write tool, then stop.
    "options": {"A": "...", "B": "..."}, "recommended": "A", "blocks": "...", "check": "...", "preflight": "..."}],
  "job": {"command": "...", "why": "..."},
  "blocked_by": "G1.T2",
- "could_not": "what you couldn't do, and why"}
+ "could_not": "what you couldn't do, and why",
+ "runbook": "updated: <sections> | not relevant: <why>"}
 ```
 
 Leave out any field that doesn't apply. Your last chat message is the same JSON. <!-- polish:allow SESSION_REF -->
