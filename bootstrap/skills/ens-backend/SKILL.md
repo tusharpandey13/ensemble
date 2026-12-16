@@ -121,6 +121,8 @@ A worker's result file is JSON:
 | `failed` | Count it against the budget. |
 | `subtasks` | Accept them only within the goal's scope and the budget left. Otherwise send them to judgment. |
 
+**After recording any run's result, archive that agent** with `archive_agent`. No worker or judge lives longer than its run, and an idle one only holds memory. Its transcript stays readable after archiving.
+
 ## Budgets: every loop ends
 
 Each task has these budgets. When one runs out, the task goes to judgment.
