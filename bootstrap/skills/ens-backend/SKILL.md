@@ -211,7 +211,7 @@ When a sitting opens:
 
 ## Messages to the lead
 
-Send only `CARD`, `DONE <goal>`, `FAILED <goal> <why>` and `EMERGENCY <what>`, always with `notifyOnFinish: false`. Batch them: send at most one message per tick. Your reply at the end of a turn goes to no one, so keep it to one line.
+Send only `CARD`, `DONE <goal>`, `FAILED <goal> <why>` and `EMERGENCY <what>`, always with `notifyOnFinish: false`. Batch them: send at most one message per tick. Nobody reads your chat, so start every message you write with `[agent]` and keep your reply at the end of a turn to one line.
 
 Emergencies are only these: data loss risk, a security deny on a root step, or the ledger or the box failing. Send an emergency as a loud phone notice as well.
 

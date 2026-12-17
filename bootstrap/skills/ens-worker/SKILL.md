@@ -49,7 +49,7 @@ Write `<ENS_DIR>/results/<task>-<run>.json` with the Write tool, then stop.
  "runbook": "updated: <sections> | not relevant: <why>"}
 ```
 
-Leave out any field that doesn't apply. Your last chat message is the same JSON. <!-- polish:allow SESSION_REF -->
+Leave out any field that doesn't apply. Your last chat message is `[agent]` followed by the same JSON. <!-- polish:allow SESSION_REF -->
 
 ## As JUDGE
 
