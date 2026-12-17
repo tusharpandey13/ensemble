@@ -8,7 +8,6 @@
 |---|---|---|---|
 | **Lead**: your chat | [ens-lead](../bootstrap/skills/ens-lead/SKILL.md) | Turns your words into typed commands in the ledger. Answers status from the ledger and board. Shows the backend's cards exactly as written. | Do work, start or stop agents, invent facts |
 | **Backend**: no one reads its chat | [ens-backend](../bootstrap/skills/ens-backend/SKILL.md) | Runs the commands, plans goals into tasks, starts and watches workers, enforces holds, priority, budgets and memory, builds sittings, keeps the board | Talk to you, answer permission prompts, act on memory instead of the ledger |
-| **Sweeper**: every 2 minutes, no shell | [ens-sweeper](../bootstrap/skills/ens-sweeper/SKILL.md) | Clears permission prompts stuck for more than 2 minutes on the backend, workers and judges. It cancels the stuck turn (never answers the prompt), tells the agent how to route around it, and reports to the backend. | Answer a prompt, use Bash or files, touch the lead |
 | **Workers and judges**: one per task, or per decision | [ens-worker](../bootstrap/skills/ens-worker/SKILL.md) | Do one task from a brief file and write one result file. A judge picks one option from a menu. | Talk to anyone, ask you anything, wait on a prompt, run heavy work |
 
 ```mermaid
@@ -60,7 +59,7 @@ flowchart LR
 | Board on GitHub, edited only on change | ✅ | Backend skill |
 | One record, times from the clock | 🟡 | `date` in every write. Nothing detects an edit. |
 | Holds, priority, idle capacity, budgets, memory admission | 🟡 | Applied by the backend model each tick, not by code |
-| Permission prompts never reach you, and never stall work overnight | 🟡 | The host's deny gate and floor, plus the sweeper. A prompt is cleared within about 4 minutes, and repeats become one owner item. |
+| Permission prompts never reach you, and never stall work overnight | 🟡 | The host's deny gate and floor. The backend cancels a worker's stuck turn when Paseo reports it and checks every running worker each tick; repeats become one owner item. The lead clears a stuck backend on your next message, so a stuck backend can wait until then. |
 | Watchdog and reconcile after restarts | 🟡 | Each tick, plus the host's existing watchdog for errored agents |
 | Your GitHub comments as input | ❌ | Later |
 | Verified core, outbox, per-run sandbox, state repo view, digest | ❌ | The full build |

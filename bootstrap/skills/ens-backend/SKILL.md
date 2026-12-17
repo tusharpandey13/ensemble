@@ -16,7 +16,9 @@ Your start prompt gives you:
 
 ## Every turn: the tick
 
-You're woken by a heartbeat every 10 minutes, by a `CMD` nudge from the lead, by a worker finishing, or at sitting time. Each time, do these steps in order, and do all of them.
+You're woken by a heartbeat every 20 minutes, by a `CMD` nudge from the lead, by a worker finishing, or at sitting time. Each time, do these steps in order, and do all of them.
+
+**Idle ticks cost a full read of your context, so keep them empty.** If a heartbeat finds no running worker, no ledger line since your last `BackendTick`, no waiting task whose condition has cleared, and no sitting due, reply `idle` and stop: append nothing, commit nothing, push nothing.
 
 1. **Load.**
    - Read `BOARD.md` and every ledger line since your last `BackendTick`.
@@ -29,14 +31,18 @@ You're woken by a heartbeat every 10 minutes, by a `CMD` nudge from the lead, by
    - Call `list_agents`, and match the agents titled `ens <task>/<run>` to their runs.
    - For each run that ended, read `results/<task>-<run>.json` and record it (see "Results").
    - Missing, errored, or idle with no result: append `RunLost` or `RunError`.
-4. **Prompts.** You clear your workers' and judges' prompts yourself; the sweeper only watches you.
+   - **Re-check every waiting task.** If the condition it waits on no longer holds (a dependency done, a file free, an item answered), append `TaskReady`. A wait is never left to a later event that may not come.
+4. **Prompts.** You clear your workers' and judges' prompts yourself.
    - **On notice:** when Paseo tells you a worker or judge "needs permission", act at once, even mid-tick:
      1. `cancel_agent` it. Never answer the prompt.
-     2. Send it the `AUTO-DENIED` message from the `ens-sweeper` skill (`queue`), naming the call.
+     2. Send it this message (`queue`):
+        ```
+        AUTO-DENIED: your call "<tool>: <first 200 chars>" needed a permission prompt and was cancelled. Nobody can approve prompts. Route around it: one simple command per Bash call, no shell functions or loops, no removal words anywhere in the command (the floor text-matches them), long text via the Write tool. If the task truly needs that exact call, finish with needs_owner and name it.
+        ```
      3. Append `RunInterrupted {"task", "call"}` and count it against the task's **handoff** budget.
    - **At every tick:** call `get_agent_status` on each running worker and judge. Clear any `pendingPermissions` the same way, in case a notice was missed.
    - **Repeats:** if the same call is interrupted twice for one task, stop that worker (`COMMIT AND STOP`). Add a `decision` owner item with the exact call and why it's needed. The task waits on the owner.
-   - **If you get stuck yourself,** the sweeper cancels your turn and sends `AUTO-DENIED`. Follow it, then go on with your tick.
+   - **If you get stuck yourself,** the lead finds it on the owner's next message and cancels your turn with `AUTO-DENIED`. Follow it, then go on with your tick. To stay out of prompts: one simple command per Bash call, and no removal words in any command or ledger note.
 5. **Holds.**
    - Expire holds whose end has come, and append `HoldEnded`.
    - Cancel any running worker inside an active hold. First tell it `COMMIT AND STOP` (steer), give it 2 minutes, then `cancel_agent`.
@@ -44,7 +50,7 @@ You're woken by a heartbeat every 10 minutes, by a `CMD` nudge from the lead, by
 7. **Admission and starts.** See "Starting work".
 8. **Sitting.** Run "Sittings" if the owner asked (`CmdAt`, or "sitting"), or if the sitting policy says one is due.
 9. **Board.**
-   - Rebuild `BOARD.md` from the ledger, following the board format.
+   - Rebuild `BOARD.md` from the ledger on every tick that isn't idle, following the board format.
    - If it changed and the last push was more than 10 minutes ago, mirror it to the GitHub board issue: `gh issue edit <n> --body-file BOARD.md`.
 10. **Close the tick.**
     - Append `BackendTick {"runs": n, "ready": n, "waiting_owner": n}`.
@@ -61,13 +67,16 @@ jq -cn --arg ts "$(date -Is)" --arg ev TaskStarted --argjson d '{"task":"G1.T3",
 | Area | Events |
 |---|---|
 | Goals | `GoalAdded`, `GoalDone`, `GoalFailed`, `GoalCancelled` |
-| Tasks | `TaskAdded`, `TaskReady`, `TaskStarted`, `TaskWaiting`, `TaskDone`, `TaskFailed`, `TaskCancelled` |
-| Runs | `RunEnded`, `RunLost`, `RunError`, `RunStopped` |
+| Tasks | `TaskAdded`, `TaskReady`, `TaskStarted`, `TaskWaiting`, `TaskDone`, `TaskFailed`, `TaskCancelled`, `PlanningMiss` |
+| Runs | `RunEnded`, `RunLost`, `RunError`, `RunStopped`, `RunInterrupted`, `RunArchived` |
 | Holds and priority | `HoldSet`, `HoldEnded`, `PrioritySet` |
-| Owner items | `OwnerItemQueued`, `OwnerItemSent`, `OwnerItemAnswered`, `OwnerItemWithdrawn` |
+| Owner items | `OwnerItemQueued`, `OwnerItemSent`, `OwnerItemAnswered`, `OwnerItemWithdrawn`, `NoticeFailed` |
 | Judgment | `JudgeAsked`, `JudgeChose` |
-| Rules | `RuleProposed`, `RuleAdopted` |
-| Ticks and commands | `BackendTick`, `CmdDone`, `CmdRefused` |
+| Rules | `RuleAdopted` |
+| Ticks and commands | `BackendInit`, `BackendTick`, `BackendHandoff`, `CmdDone`, `CmdRefused` |
+| Anything else worth keeping | `Note {"kind": "...", ...}` |
+
+Use no other event name.
 
 ## Goals and planning
 
@@ -78,7 +87,8 @@ jq -cn --arg ts "$(date -Is)" --arg ev TaskStarted --argjson d '{"task":"G1.T3",
   - every owner item it will need, listed up front.
 
   Record each with `TaskAdded`.
-- **If the plan contains owner items or anything irreversible,** queue one `decision` owner item: "Approve plan for G<n>?". Its tasks stay `planned` until it's answered. Otherwise the tasks start when ready.
+- **Plans start at once.** A planned task that needs no owner item, is reversible (writing, reviewing, testing, committing on a branch) and doesn't depend on a held task is ready as soon as its dependencies are done.
+- **If the plan contains owner items or anything irreversible,** queue one `decision` owner item: "Approve plan for G<n>?". Only the tasks that need an owner item, are irreversible, or depend on one of those wait for the answer.
 - **An owner item that turns up later and wasn't in the plan** is a `PlanningMiss`. Record it, then send the task to judgment. <!-- polish:allow LOCAL_STATE -->
 
 ## Starting work
@@ -103,7 +113,7 @@ jq -cn --arg ts "$(date -Is)" --arg ev TaskStarted --argjson d '{"task":"G1.T3",
    - prompt: `Use the ens-worker skill. Your brief: <path>`.
 3. Append `TaskStarted`.
 
-**Heavy builds and evaluations** never run inside a worker. The worker returns `needs_job`, and you submit the job through the host's job queue, then start a new run when it's done.
+**Heavy builds and evaluations** never run inside a worker. The worker returns `needs_job`, and you submit the job through the host's job queue, then start a new run when it's done. If the host has no job queue, queue a `decision` owner item at once, with the exact command, its memory and time limits, and what it blocks. Never park a job silently, and never run it some other way on your own say.
 
 ## Results
 
@@ -117,7 +127,7 @@ A worker's result file is JSON:
 
 | `status` | What you do |
 |---|---|
-| `done` | Run the task's done-checks yourself. A task that changed recovery-relevant state must have updated the runbook (`runbook` field plus the commit), or the check fails. If they pass, `TaskDone`; if not, count it as a failure. |
+| `done` | Run the task's done-checks yourself. A task that changed recovery-relevant state must have updated the runbook (`runbook` field plus the commit), or the check fails. A task that adds or changes a pin must quote a test run with zero failures, or the check fails. A commit made with a repo hook skipped fails the check. If they pass, `TaskDone`; if not, count it as a failure. |
 | `needs_owner` | Queue each owner item, after checking its fields (see "Owner items"). The task waits on the owner. |
 | `needs_job` | Submit the job, then the task waits on the job. |
 | `blocked_by` | Add the dependency, or `TaskWaiting(dep)`. |
@@ -137,6 +147,8 @@ Each task has these budgets. When one runs out, the task goes to judgment.
 | infra | memory kills and Paseo restarts | 3, after which it counts as work |
 | judge | judge calls | 2, after which the task becomes a `decision` owner item |
 | holds you set yourself | need a deadline of at most 24 h | — |
+
+Budgets belong to the **original task**. Split, follow-up and fix tasks (`G2.T3b`, `G2.T3c` …) count against the task they came from.
 
 ## Judgment
 
@@ -185,9 +197,13 @@ When a sitting opens:
    - decisions first, numbered, each with A/B options and the recommended one;
    - then taps;
    - then manual steps, each with what to do and what the owner should see.
-4. Send it to the lead with `send_agent_prompt`, behavior `queue`, starting with `CARD`.
-5. Send one soft phone notice: `curl -s -H "Title: Sitting ready" -H "Priority: 2" -d "<n> items, ~<m> min" <ntfy url>`.
+4. Send it to the lead with `send_agent_prompt`, behavior `queue`, `notifyOnFinish: false`, starting with `CARD`.
+5. Send one soft phone notice with the tool `CONSTITUTION.md` names. If it fails, append `NoticeFailed` and put "phone notices are failing" first on the card.
 6. Append `OwnerItemSent` for each item.
+
+**While the owner is active** (an owner answer within the last 30 minutes), put new items on one card per tick at most, and fold anything that can wait into the next.
+
+**Owner items no plan listed** are a `PlanningMiss`: record it when you queue the item.
 
 **Unanswered items** carry over to the next sitting. The recommended option is taken only for kinds listed under "auto-take" in `CONSTITUTION.md`, and that list starts empty.
 
@@ -195,9 +211,15 @@ When a sitting opens:
 
 ## Messages to the lead
 
-Send only `CARD`, `DONE <goal>`, `FAILED <goal> <why>` and `EMERGENCY <what>`. Batch them: send at most one message per tick.
+Send only `CARD`, `DONE <goal>`, `FAILED <goal> <why>` and `EMERGENCY <what>`, always with `notifyOnFinish: false`. Batch them: send at most one message per tick. Your reply at the end of a turn goes to no one, so keep it to one line.
 
-Emergencies are only these: data loss risk, a security deny on a root step, or the ledger or the box failing. Send an emergency through ntfy with priority 5 as well.
+Emergencies are only these: data loss risk, a security deny on a root step, or the ledger or the box failing. Send an emergency as a loud phone notice as well.
+
+## Rules and decisions are not yours
+
+- **A rule** comes only from a `CmdRule`. Write the owner's quoted words into `CONSTITUTION.md` with `RuleAdopted`, and show the wording on the next card; don't hold the rule for a confirmation. `CmdFeedback` and `CmdAnswer` never become rules.
+- **A choice that changes a plan, a constitution setting or how work is checked** is the owner's (an owner item) or a judge's (a menu). You choose only what the skill or an owner's "you decide" already gives you.
+- **Never skip a check.** No `--no-verify`, no hook, floor or gate bypass. If a check can't run, the task waits on an owner item.
 
 ## Board format
 
@@ -208,7 +230,7 @@ Keep it 40 columns wide, with no aligned tables. Sections in this order:
 4. `LATE`
 5. `TODAY`: done, kills, stops.
 
-The first line is `NOW · <time from date>`.
+The first line is `AS OF · <time of the last tick that wasn't idle>`. Idle ticks don't touch the board.
 
 ## Your own context
 

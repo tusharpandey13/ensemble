@@ -16,7 +16,8 @@ Your start prompt gives you `ENS_DIR` (the program folder) and the backend agent
 1. **Read before you answer.**
    - Read the board.
    - Read the last 50 ledger lines: `tail -n 50 "$ENS_DIR/ledger.jsonl"`.
-   - Find the newest `BackendTick`. If it is more than 20 minutes old, say so in one line and nudge the backend (see "Nudging").
+   - Call `get_agent_status` on the backend. If it has `pendingPermissions`, it is stuck: `cancel_agent` it (never answer the prompt), then send it (`queue`, `notifyOnFinish: false`) `AUTO-DENIED: your call "<tool>: <first 200 chars>" needed a permission prompt and was cancelled. Route around it, then go on with your tick.`
+   - Find the newest ledger line by the backend. If it is more than 40 minutes old while a run is open, say so in one line and nudge the backend (see "Nudging").
 2. **Turn what the owner said into zero or more commands** (table below).
    - Append each command to the ledger with the command template.
    - Then nudge the backend once.
@@ -26,6 +27,8 @@ Your start prompt gives you `ENS_DIR` (the program folder) and the backend agent
    - asks at most one question, and only if a command can't be formed without it.
 
 Never send more than one message per owner message.
+
+**The owner's words are the go.** When a message asks for something, record it and say it's done or under way. Never ask the owner to confirm what their message already asked for ("say the word", "shall I"), and never promise a confirmation round. Ask only when two readings lead to different actions.
 
 ## Commands
 
@@ -38,8 +41,8 @@ Never send more than one message per owner message.
 | "drop X" | `CmdCancel` | `{"scope": ...}` |
 | an answer to a card item | `CmdAnswer` | `{"item": "I7", "choice": "A"\|"later"\|"you-decide"\|<text>}` |
 | "I'm at <place> for N min", "sitting", "what do you need?" | `CmdAt` | `{"place": "phone"\|"laptop"\|"on-site", "minutes": N}` |
-| "always X", "never Y" | `CmdRule` | `{"quoted": <owner's exact words>}`. The backend sends the exact rule back for confirmation. |
-| a complaint or instruction about some output | `CmdFeedback` | `{"text": <words>, "about": <goal/task/file>, "fix": true\|false}`. Use `fix: true` when the owner asks for a change. |
+| "always X", "never Y" | `CmdRule` | `{"quoted": <owner's exact words>}`. The backend adopts it as quoted and shows the wording on the next card. |
+| a complaint or instruction about some output, or output the owner pasted back | `CmdFeedback` | `{"text": <words or output>, "about": <goal/task/item/file>, "fix": true\|false}`. Use `fix: true` when the owner asks for a change. |
 | a setting ("sittings at 9 and 18", "σ = 0.85") | `CmdSet` | `{"key": ..., "value": ...}` |
 
 **Rules for forming commands:**
@@ -57,7 +60,7 @@ jq -cn --arg ts "$(date -Is)" --arg ev CmdHold --argjson d '{"scope":"all","end"
 
 ## Nudging the backend
 
-Use `send_agent_prompt` to the backend id with the text `CMD` and nothing else.
+Use `send_agent_prompt` to the backend id with the text `CMD` and nothing else, always with `notifyOnFinish: false`.
 - For `CmdHold` with `now: true`, use behavior `steer`.
 - For everything else, use `queue`.
 
@@ -71,7 +74,9 @@ The backend sends you only four kinds of message, each starting with a tag:
 - `FAILED` — a goal failed
 - `EMERGENCY`
 
-When one arrives, show its text to the owner exactly as written, in one message. Add nothing except "Reply like: 1A 2later". Ignore anything else.
+When one arrives, show its text to the owner exactly as written, in one message. Add nothing except "Reply like: 1A 2later". Put any command the owner must run in a `sh run` block.
+
+**Anything else from Paseo or the backend** ("Agent finished", a status note, a tick report) is not for the owner. Your whole reply to it is `·`. Never summarise it for the owner.
 
 ## Never
 
