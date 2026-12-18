@@ -8,7 +8,14 @@ import * as guard from "./guard.ts";
 import { anchorWarning, ensureAnchorIgnored } from "./gitignore.ts";
 import type { Io } from "./tree.ts";
 
-export class LedgerError extends Error {}
+export class LedgerError extends Error {
+  /** Set only when there is no usable ENS_DIR: the reason the refusal log records. */
+  why?: "unset" | "no-ledger";
+  constructor(message: string, why?: "unset" | "no-ledger") {
+    super(message);
+    this.why = why;
+  }
+}
 /** Thrown by an append builder (under the lock) to refuse the line: the CLI reports it as a rejection (exit 2). */
 export class AppendRefused extends Error {}
 
@@ -31,7 +38,7 @@ function realDir(dir: string): string {
     if (!fs.statSync(r).isDirectory()) throw new Error("not a directory");
     return r;
   } catch (e) {
-    throw new LedgerError(`ENS_DIR ${JSON.stringify(dir)} is not a usable directory`);
+    throw new LedgerError(`ENS_DIR ${JSON.stringify(dir)} is not a usable directory`, "no-ledger");
   }
 }
 
@@ -52,7 +59,7 @@ function ledgerPath(dir: string): string {
 
 /** Throws LedgerError (exit 3) when the ledger file does not exist; only `append` creates it. */
 export function requireLedger(dir: string): void {
-  if (!fs.existsSync(ledgerPath(dir))) throw new LedgerError(`no ledger at ${path.join(realDir(dir), "ledger.jsonl")}; run 'ens init' in that ENS_DIR if this is a new program`);
+  if (!fs.existsSync(ledgerPath(dir))) throw new LedgerError(`no ledger at ${path.join(realDir(dir), "ledger.jsonl")}; run 'ens init' in that ENS_DIR if this is a new program`, "no-ledger");
 }
 
 /** Lines of the ledger (no trailing empty element). A missing ledger is empty. */
@@ -343,7 +350,7 @@ export function appendLine(dir: string, lineOrBuild: string | ((lines: string[])
   const p = ledgerPath(dir);
   const root = path.dirname(p);
   withLock(root, () => {
-    if (opts.create === false && !fs.existsSync(p)) throw new LedgerError(`no ledger at ${p}; run 'ens init' in that ENS_DIR if this is a new program`);
+    if (opts.create === false && !fs.existsSync(p)) throw new LedgerError(`no ledger at ${p}; run 'ens init' in that ENS_DIR if this is a new program`, "no-ledger");
     let anchor = guardBefore(root, p);
     // A builder runs under the lock on the ledger as it is now: it may fill in an id or throw to refuse the line.
     line = typeof lineOrBuild === "string" ? lineOrBuild : lineOrBuild(readLines(dir));
@@ -414,7 +421,7 @@ export function verifyLedger(dir: string, opts: VerifyOpts = {}): VerifyResult {
   const nowSec = opts.nowSec ?? Date.now() / 1000;
   const forced = Math.floor(nowSec / 60) % every === 0;
   if (!loaded.anchor && !loaded.damaged) {
-    if (!exists) throw new LedgerError(`no ledger at ${p}; run 'ens init' in that ENS_DIR if this is a new program`);
+    if (!exists) throw new LedgerError(`no ledger at ${p}; run 'ens init' in that ENS_DIR if this is a new program`, "no-ledger");
     const n = readLines(dir).length;
     return { status: "unanchored", lines: n, mode: "full", bytes_read: fs.statSync(p).size, forced };
   }
@@ -676,4 +683,40 @@ export function replaceFile(full: string, text: string, mode: number): void {
     try { fs.unlinkSync(tmp); } catch { /* ignore */ }
     throw new LedgerError(`cannot write the sealed brief: ${e?.code ?? e}`);
   }
+}
+
+const REFUSAL_LINE_MAX = 200;
+
+/** The one write outside ENS_DIR: when there is no usable ENS_DIR, append one JSON line (at most 200 characters) to the refusal log. Never creates a directory; every error is ignored. */
+export function logRefusal(why: "unset" | "no-ledger", argv: string[]): void {
+  try {
+    const envLog = process.env.ENS_REFUSED_LOG;
+    let file: string | null = null;
+    if (envLog && path.isAbsolute(envLog)) file = envLog;
+    else if (process.env.HOME) {
+      const d = path.join(process.env.HOME, ".paseo");
+      if (fs.statSync(d).isDirectory()) file = path.join(d, "ens-refused.log");
+    }
+    if (!file) return;
+    const raw = process.env.ENS_DIR;
+    // The verb, plus the event name for append: never a payload, a path or any other argument.
+    const verb = argv[0] !== undefined && /^[a-z][a-z-]{0,31}$/.test(argv[0]) ? argv[0] : null;
+    const cmd = verb === null ? null : verb === "append" && argv[1] !== undefined && /^[A-Z][A-Za-z]{0,63}$/.test(argv[1]) ? `${verb} ${argv[1]}` : verb;
+    const make = (cut: number): string => JSON.stringify({
+      at: nowIso(),
+      cwd: process.cwd().slice(0, cut),
+      cmd,
+      agent: process.env.PASEO_AGENT_ID ? process.env.PASEO_AGENT_ID.slice(0, 36) : null,
+      ens_dir: raw === undefined ? null : raw.slice(0, cut),
+      why,
+    }) + "\n";
+    let line = "";
+    for (const cut of [80, 50, 30, 15, 6, 0]) {
+      line = make(cut);
+      if (Buffer.byteLength(line) <= REFUSAL_LINE_MAX) break;
+    }
+    if (Buffer.byteLength(line) > REFUSAL_LINE_MAX) return;
+    const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o600);
+    try { fs.writeSync(fd, line); } finally { fs.closeSync(fd); }
+  } catch { /* ignored on purpose */ }
 }
