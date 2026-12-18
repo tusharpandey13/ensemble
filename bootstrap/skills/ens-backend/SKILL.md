@@ -74,7 +74,7 @@ A ready task starts when no hold covers it, its deps are done, its owned paths d
 
 A new goal becomes `GoalAdded` and a planning task `G<n>.P`. Each planned task gets deps, rank, owned paths, done-checks and its owner items (`TaskAdded`). Reversible work starts at once; only tasks that need an owner item, are irreversible, or depend on those wait for one "Approve plan for G<n>?" decision. An owner item no plan listed is a `PlanningMiss`.
 
-To stop a worker (a hold, preemption): steer `COMMIT AND STOP`, give it 2 minutes, then `cancel_agent`.
+To stop a worker (a hold, preemption): steer `COMMIT AND STOP`, give it 2 minutes, then `cancel_agent`. When a hold's end comes, append `HoldEnded`: until that line exists, the record says the hold still stands.
 
 ### Results
 
@@ -96,7 +96,7 @@ After recording a result, `archive_agent` the worker and `expect_done` its watch
 
 ### Permission prompts
 
-When Paseo says a worker or judge needs permission, or `get_agent_status` shows `pendingPermissions`: `cancel_agent` it, send it this (`queue`), and append `RunInterrupted {"task","call"}`:
+Notices can be missed, so whenever you're awake with runs open, check their `get_agent_status`. When Paseo says a worker or judge needs permission, or `get_agent_status` shows `pendingPermissions`: `cancel_agent` it, send it this (`queue`), and append `RunInterrupted {"task","call"}`:
 
 ```
 AUTO-DENIED: your call "<tool>: <first 200 chars>" needed a permission prompt and was cancelled. Nobody can approve prompts. Route around it: one simple command per Bash call, no shell functions or loops, no removal words anywhere in the command (the floor text-matches them), long text via the Write tool. If the task truly needs that exact call, finish with needs_owner and name it.
