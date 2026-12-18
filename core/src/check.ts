@@ -376,6 +376,7 @@ export function check(state: State, facts: Facts): Anomaly[] {
   if (state.prio.used && facts.prioritizer !== "off") guard("goal-cycle", () => { for (const c of goalCycles(state)) add(enforced ? "error" : "warn", "goal-cycle", c.join(" -> "), "goals serve or block each other in a cycle; no goal can rank through it. Break one serves, wait or dep"); });
   if ((state.prio.used && facts.prioritizer !== "off") || facts.tree) guard("prioritizer", () => prioChecks(state, facts, add));
   if (!facts.pins && needsPins(state)) add("error", "check-failed", "pin-wait", facts.pinsPath ? `a task waits on a pin but the pins file ${facts.pinsPath} is not a readable regular file` : "a task waits on a pin but ens.config.json has no readable pins file");
+  for (const t of state.tamper) add("error", "ledger-tampered", `line:${t.line}`, `${t.kind}: ${t.detail}. Find the cause, recover what was lost, then append TamperAcknowledged {cause, recovered}`);
   for (const n of state.bypass) add("error", "bypass", `line:${n}`, "line without v after the tool took over the ledger");
   for (const b of state.bad) add(b.legacy ? "warn" : "error", "bad-line", `line:${b.line}`, b.reason);
   for (const t of Object.values(state.tasks)) {

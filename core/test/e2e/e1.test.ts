@@ -39,7 +39,7 @@ describe("e1 TaskStarted run data", { skip }, () => {
     const { dir } = setup();
     const r = start(dir, { task_class: "build", model: "claude-sonnet-5-5", effort: "high" });
     assert.equal(r.code, 0, r.err);
-    assert.equal(r.err, "");
+    assert.doesNotMatch(r.err, /warning/);
     const run = JSON.parse(ens(dir, ["state", "--json"]).out).runs["G1.T1/r1"];
     assert.equal(run.agent, AGENT);
     assert.equal(run.task_class, "build");
@@ -140,7 +140,7 @@ describe("e1 RunEnded cost from the transcript", { skip }, () => {
     assert.equal(start(dir).code, 0);
     const r = end(dir, { session: SESSION, agent: AGENT });
     assert.equal(r.code, 0, r.err);
-    assert.equal(r.err, "");
+    assert.doesNotMatch(r.err, /warning/);
     const d = dOf(r);
     assert.equal(d.cost, 1.5);
     assert.equal(d.api_ms, 4000);

@@ -95,6 +95,8 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   BackendTick: B({ runs: "n", ready: "n", waiting_owner: "n" }),
   CmdDone: B({ cmd_ts: "s" }, { applied: "s" }),
   CmdRefused: B({ cmd_ts: "s", why: "s" }),
+  LedgerTampered: B({ kind: "e:shrunk|altered|missing|anchor-damaged", detail: "s", first_bad_line: "n" }),
+  TamperAcknowledged: B({ cause: "s+", recovered: "s+" }), // the lead may write it too (see validateEvent)
   Note: mk("backend", { kind: "s" }, {}, true),
   CmdGoal: L({ text: "s" }, { rank: "n", owner_words: "s+" }),
   CmdHold: L({ scope: "s", end: "at", now: "b" }, { owner_words: "s+" }),
@@ -361,7 +363,7 @@ export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = f
     return `ev: unknown event ${quote(name)}; see the event table in core/SPEC.md`;
   }
   const spec = EVENTS[name];
-  if (spec.side !== side) return `by: ${name} is written by ${spec.side}, not ${quote(by)}`;
+  if (spec.side !== side && name !== "TamperAcknowledged") return `by: ${name} is written by ${spec.side}, not ${quote(by)}`;
   if (!isObj(d)) return "d: must be a JSON object";
   if (has(d, "ts")) return "d.ts: not allowed; the tool stamps the time";
   for (const [f, t] of Object.entries(spec.req)) {
@@ -557,6 +559,7 @@ const HELP_NOTES: { [ev: string]: string } = {
   RunEnded: 'give session (the Claude Code session id) and ens reads cost, api_ms, tokens and lines from the transcript named in ens.config.json "transcripts"; no cost line there: cost_missing. Those fields are set by the tool only. agent, if given, must equal the TaskStarted agent',
   OwnerItemQueued: 'unless ens.config.json sets "prioritizer":"off", class is required and kind "decision" is refused (a warning under the default "warn", a rejection under "enforce"): only what only the owner can give waits on them. A preference takes the recommended default: Note {"kind":"decision","basis":"recommended","choice":"..","why":".."}. With for, the item serves a sub-program (goal = its program goal here)',
   TaskWaiting: 'on may be {"item":"I3","ledger":"<abs ENS_DIR of the ledger that holds the item>"}: a tap queued in the top ledger',
+  TamperAcknowledged: 'the lead or the backend writes it: it clears the ledger-tampered error once the cause is known and the lost lines are recovered or written off',
   Note: 'a default taken: {"kind":"decision","basis":"recommended","choice":"..","why":".."} (no item, no rule); {"kind":"default-taken",...} is accepted too',
 };
 const TYPES = "types: s string, s+ non-empty string, n number, int integer, int+ positive integer, b boolean, o object, any any value, [x] array of x, at ISO time with offset, e:a|b one of a,b, goal G1, task G1.T1, run r1, item I1, milestone M1, agent backend|backend:G1|leader:<name>, rate 1-10, wait typed wait object(s), for {ledger,goal?,task?}, tests {passed,failed}, produces {pin}|{sitting_step}, path a file path without .., sha lowercase sha256, uuid 36-char session id, tokens {in,out,cache_read,cache_write}, lines {added,removed}";

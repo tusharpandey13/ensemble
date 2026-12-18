@@ -11,11 +11,13 @@ import { alarmSet, nextDeadline } from "./src/alarms.ts";
 import { loadTree, neglectOverrides } from "./src/tree.ts";
 import type { Tree } from "./src/tree.ts";
 import { inGoalTree, ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
-import { AppendRefused, LedgerError, appendLine, confined, hashConfined, readCostState, nowIso, prioMode, readConfig, readLines, readOther, readPayload, readPinsFile, requireLedger, statFile, treeIo, writeBoard } from "./src/ledger.ts";
+import { AppendRefused, LedgerError, appendLine, confined, hashConfined, initLedger, readCostState, nowIso, prioMode, readConfig, readLines, readOther, readPayload, readPinsFile, requireLedger, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
 
 const USAGE = `usage:
   ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]
   ens append <Event> --file <path> [--by ...]   (d from a file; or '-' / piped stdin: d from stdin; at most 64 KiB)
+  ens init   (creates the empty ledger and its anchor; only when the ledger is missing)
+  ens verify [--json]   (checks the ledger against .ledger-anchor; exit 4 on a mismatch)
   ens state [--json]
   ens check [--json] [--run-minutes N] [--unsent-minutes N] [--since <ISO time of the previous check>]
   ens board [--write]
@@ -23,7 +25,9 @@ const USAGE = `usage:
   ens focus --agent <leader|backend|backend:Gn>
   ens next-deadline [--json]
   ens append --help | ens append <Event> --help   (events, writers, fields)
-  common: [--dir <path>]   (else $ENS_DIR, else the current directory)`;
+  common: [--dir <path>]   (else $ENS_DIR; there is no fallback to the current directory)`;
+
+const COMMANDS = ["append", "init", "verify", "state", "check", "board", "rank", "next-deadline", "focus"];
 
 class Usage extends Error {}
 
@@ -116,9 +120,25 @@ function main(argv: string[]): number {
     return 0;
   }
   const { pos, opt } = parse(rest, ["dir", "by", "file", "run-minutes", "unsent-minutes", "agent", "since"], ["json", "write"]);
-  const dir = typeof opt.dir === "string" ? opt.dir : process.env.ENS_DIR || ".";
+  if (!COMMANDS.includes(cmd)) throw new Usage(`unknown command ${quote(cmd)}`);
+  const envDir = process.env.ENS_DIR;
+  if (typeof opt.dir !== "string" && !envDir) throw new LedgerError(`ENS_DIR is not set (refusing to use the current directory ${process.cwd()}); set ENS_DIR or pass --dir <path>`);
+  const dir = typeof opt.dir === "string" ? opt.dir : (envDir as string);
 
   switch (cmd) {
+    case "init": {
+      const r = initLedger(dir);
+      out(r.created ? `ens: created ${r.path}` : `ens: ledger already exists at ${r.path}; nothing changed`);
+      return 0;
+    }
+    case "verify": {
+      const v = verifyLedger(dir);
+      if (opt.json) out(JSON.stringify(v));
+      else if (v.status === "ok") out(`ok: ${v.lines} lines match the anchor`);
+      else if (v.status === "unanchored") out(`ok: no anchor yet (${v.lines} lines); the next append seeds it from the ledger as it is`);
+      else out(`TAMPERED ${v.kind}: ${v.detail} (first bad line ${v.first_bad_line || "unknown"})`);
+      return v.status === "tampered" ? 4 : 0;
+    }
     case "append": {
       const fromFile = typeof opt.file === "string";
       if (pos.length < 1 || pos.length > 2) throw new Usage("append takes <Event> and one payload: '<json d>', --file <path>, or '-' for stdin");
@@ -227,16 +247,18 @@ function main(argv: string[]): number {
         return line;
       };
       let line: string;
+      const info = { path: "", n: 0 };
       try {
         line = appendLine(dir, pos[0] === "OwnerItemQueued" || sessionRun ? build : build([]), () => {
           const { state, facts, anomalies } = load(dir);
           writeBoard(dir, board(state, anomalies, facts.now, facts.prioritizer === "enforce", facts.tree, facts.tauHours));
-        });
+        }, { create: false, info });
       } catch (e) {
         if (e instanceof AppendRefused) return reject(e.message);
         throw e;
       }
       out(line);
+      process.stderr.write(`ens: wrote ${info.path} line ${info.n}\n`);
       return 0;
     }
     case "state": {
