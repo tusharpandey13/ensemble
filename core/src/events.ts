@@ -464,9 +464,14 @@ export function eventHelp(name?: string): string | null {
   const fmt = (f: Fields) => Object.entries(f).map(([k, t]) => `${k}:${t}`).join(" ") || "-";
   const one = (n: string) => {
     const s = EVENTS[n];
-    return `${n} (written by ${s.side})\n  required: ${fmt(s.req)}\n  optional: ${fmt(s.opt)} + ${fmt(COMMON_OPT)}${s.anyFields ? " + any other field" : ""}`;
+    return `${n} (written by ${s.side})\n  required: ${fmt(s.req)}\n  optional: ${fmt(s.opt)} + ${fmt(COMMON_OPT)}${s.anyFields ? " + any other field" : ""}${HELP_NOTES[n] ? "\n  note: " + HELP_NOTES[n] : ""}`;
   };
   if (name !== undefined) return has(EVENTS, name) ? one(name) + "\n" + TYPES : null;
   return `usage: ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]\n${Object.keys(EVENTS).map(one).join("\n")}\n${TYPES}`;
 }
+const HELP_NOTES: { [ev: string]: string } = {
+  OwnerItemQueued: 'when you append, class is required and kind "decision" is rejected: only what only the owner can give waits on them. A preference takes the recommended default: Note {"kind":"decision","basis":"recommended","choice":"..","why":".."}. With for, the item serves a sub-program (goal = its program goal here)',
+  TaskWaiting: 'on may be {"item":"I3","ledger":"<abs ENS_DIR of the ledger that holds the item>"}: a tap queued in the top ledger',
+  Note: 'a default taken: {"kind":"decision","basis":"recommended","choice":"..","why":".."} (no item, no rule); {"kind":"default-taken",...} is accepted too',
+};
 const TYPES = "types: s string, s+ non-empty string, n number, int integer, int+ positive integer, b boolean, o object, any any value, [x] array of x, at ISO time with offset, e:a|b one of a,b, goal G1, task G1.T1, run r1, item I1, milestone M1, agent backend|backend:G1|leader:<name>, rate 1-10, wait typed wait object(s), for {ledger,goal?,task?}, tests {passed,failed}, produces {pin}|{sitting_step}";
