@@ -6,7 +6,7 @@
 
 | Agent | Skill | Does | Never |
 |---|---|---|---|
-| **Lead**: your chat | [ens-lead](../bootstrap/skills/ens-lead/SKILL.md) | Turns your words into typed commands in the ledger. Answers status from the ledger and board. Shows the backend's cards exactly as written. | Do work, start or stop agents, invent facts |
+| **Lead**: your chat | [ens-lead](../bootstrap/skills/ens-lead/SKILL.md) | Turns your words into typed commands in the ledger. Answers status from the ledger and board. Shows the backend's cards exactly as written. | Do work, start or stop agents, invent facts, record a decision (the backend is the one decider) |
 | **Backend**: no one reads its chat | [ens-backend](../bootstrap/skills/ens-backend/SKILL.md) | Runs the commands, plans goals into tasks, starts and watches workers, enforces holds, priority, budgets and memory, builds sittings, keeps the board | Talk to you, answer permission prompts, act on memory instead of the ledger |
 | **Workers and judges**: one per task, or per decision | [ens-worker](../bootstrap/skills/ens-worker/SKILL.md) | Do one task from a brief file and write one result file. A judge picks one option from a menu. | Talk to anyone, ask you anything, wait on a prompt, run heavy work |
 
@@ -72,7 +72,7 @@ flowchart LR
    - `CONSTITUTION.md`, with the deny list and an auto-take list that starts empty
    - `briefs/`
    - `results/`
-3. Start the backend with its daily heartbeat, then start the lead chat. Both run on Opus: the backend plans, re-checks waits and decides open items, and the lead reads intent and answers status. Workers run on Sonnet; planning and judging runs on Opus. Switching models is a measured change ([EVOLUTION.md](EVOLUTION.md)).
+3. Start the backend with its daily heartbeat, then start the lead chat. Both run on Opus: the backend plans, re-checks waits and decides open items, and the lead reads intent, investigates and steers, but never records a decision. Workers run on Sonnet; planning and judging runs on Opus. Switching models is a measured change ([EVOLUTION.md](EVOLUTION.md)).
 4. Load the current work as goals and let the backend plan it. The first sitting follows.
 
 About an hour, with no new code.
