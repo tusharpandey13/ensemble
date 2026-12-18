@@ -19,7 +19,7 @@ const USAGE = `usage:
   ens append <Event> --file <path> [--by ...]   (d from a file; or '-' / piped stdin: d from stdin; at most 64 KiB)
   ens seal-brief <task>/<run> --class <c> --model <m> --brief <path> [--skill <path>] [--planted <item> --arm <champion|challenger|none>]
   ens init  (creates the empty ledger and its anchor; only when the ledger is missing)
-  ens verify [--json]   (checks the ledger against .ledger-anchor; exit 4 on a mismatch)
+  ens verify [--json] [--full] [--full-every <minutes>]   (checks the ledger against .ledger-anchor; exit 4 on a mismatch)
   ens state [--json]
   ens check [--json] [--run-minutes N] [--unsent-minutes N] [--since <ISO time of the previous check>]
   ens board [--write]
@@ -121,7 +121,7 @@ function main(argv: string[]): number {
     out(h);
     return 0;
   }
-  const { pos, opt } = parse(rest, ["dir", "by", "file", "run-minutes", "unsent-minutes", "agent", "since", "class", "model", "brief", "skill", "planted", "arm"], ["json", "write"]);
+  const { pos, opt } = parse(rest, ["dir", "by", "file", "run-minutes", "unsent-minutes", "agent", "since", "class", "model", "brief", "skill", "planted", "arm", "full-every"], ["json", "write", "full"]);
   if (!COMMANDS.includes(cmd)) throw new Usage(`unknown command ${quote(cmd)}`);
   const envDir = process.env.ENS_DIR;
   if (typeof opt.dir !== "string" && !envDir) throw new LedgerError(`ENS_DIR is not set (refusing to use the current directory ${process.cwd()}); set ENS_DIR or pass --dir <path>`);
@@ -136,7 +136,10 @@ function main(argv: string[]): number {
       return 0;
     }
     case "verify": {
-      const v = verifyLedger(dir);
+      const fe = typeof opt["full-every"] === "string" ? Number(opt["full-every"]) : undefined;
+      if (fe !== undefined && !(Number.isInteger(fe) && fe >= 1)) throw new Usage("--full-every takes a whole number of minutes, at least 1");
+      const clock = process.env.ENS_NOW; // epoch seconds; tests only
+      const v = verifyLedger(dir, { full: opt.full === true, fullEvery: fe, nowSec: clock !== undefined && clock !== "" && Number.isFinite(Number(clock)) ? Number(clock) : undefined });
       const an = anchorNote(dir);
       if (an) process.stderr.write(`ens: warning: ${an}\n`);
       if (opt.json) out(JSON.stringify(v));

@@ -376,26 +376,54 @@ function guardBefore(root: string, p: string): guard.Anchor {
   return guard.build(p, now, "reanchored");
 }
 
+export type VerifyMode = { mode: "stat" | "full"; bytes_read: number; forced: boolean };
 export type VerifyResult =
-  | { status: "ok"; lines: number }
-  | { status: "unanchored"; lines: number }
-  | { status: "tampered"; kind: guard.Tamper["kind"]; detail: string; first_bad_line: number; alarmed: boolean };
+  | ({ status: "ok"; lines: number } & VerifyMode)
+  | ({ status: "unanchored"; lines: number } & VerifyMode)
+  | ({ status: "tampered"; kind: guard.Tamper["kind"]; detail: string; first_bad_line: number; alarmed: boolean } & VerifyMode);
 
-/** Read-only check of the ledger against its anchor (one streaming pass). A mismatch is logged once to LEDGER-ALARM.log. */
-export function verifyLedger(dir: string): VerifyResult {
+export type VerifyOpts = {
+  /** Always do the full pass. */
+  full?: boolean;
+  /** Force the full pass on the minutes where floor(epoch_seconds / 60) % fullEvery == 0. Default 10. */
+  fullEvery?: number;
+  /** The clock in epoch seconds. Tests only; the CLI reads ENS_NOW. */
+  nowSec?: number;
+};
+
+export const DEFAULT_FULL_EVERY = 10;
+
+/**
+ * Read-only check of the ledger against its anchor. When the file's size and mtime equal what the anchor recorded and this is not a forced
+ * minute, nothing is read (mode "stat"); otherwise one streaming pass (mode "full"). A mismatch is logged once to LEDGER-ALARM.log.
+ */
+export function verifyLedger(dir: string, opts: VerifyOpts = {}): VerifyResult {
   const p = ledgerPath(dir);
   const root = path.dirname(p);
   const loaded = guard.load(root);
   const exists = fs.existsSync(p);
+  const every = opts.fullEvery ?? DEFAULT_FULL_EVERY;
+  const nowSec = opts.nowSec ?? Date.now() / 1000;
+  const forced = Math.floor(nowSec / 60) % every === 0;
   if (!loaded.anchor && !loaded.damaged) {
     if (!exists) throw new LedgerError(`no ledger at ${p}; run 'ens init' in that ENS_DIR if this is a new program`);
-    return { status: "unanchored", lines: readLines(dir).length };
+    const n = readLines(dir).length;
+    return { status: "unanchored", lines: n, mode: "full", bytes_read: fs.statSync(p).size, forced };
   }
-  const t = loaded.damaged ? guard.damagedTamper(loaded) : guard.compare(p, loaded.anchor!);
-  if (!t) return { status: "ok", lines: loaded.anchor!.lines };
+  if (!opts.full && !forced && loaded.anchor) {
+    let st: fs.Stats | null = null;
+    try { st = fs.statSync(p); } catch { /* gone: the full pass reports it */ }
+    if (st && st.size === loaded.anchor.size && st.mtimeMs === loaded.anchor.mtime_ms) {
+      return { status: "ok", lines: loaded.anchor.lines, mode: "stat", bytes_read: 0, forced };
+    }
+  }
+  const stats = { bytes: 0 };
+  const t = loaded.damaged ? guard.damagedTamper(loaded) : guard.compare(p, loaded.anchor!, stats);
+  const m: VerifyMode = { mode: "full", bytes_read: stats.bytes, forced };
+  if (!t) return { status: "ok", lines: loaded.anchor!.lines, ...m };
   let alarmed = false;
   try { alarmed = guard.alarmOnce(root, guard.brokenId(loaded), t, nowIso()); } catch (e: any) { warn(`ledger alarm log not written: ${e?.code ?? e}`); }
-  return { status: "tampered", ...t, alarmed };
+  return { status: "tampered", ...t, alarmed, ...m };
 }
 
 /** `ens init`: create the empty ledger and its anchor, only when the ledger is missing. Returns false when a ledger already exists. */
