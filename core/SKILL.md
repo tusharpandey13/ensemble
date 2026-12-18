@@ -37,6 +37,9 @@ A goal's score rises the longer it goes without an outcome. Nobody writes a scor
 - Owner of a goal: the lead's `CmdGoalOwner` `{"goal","agent":"backend:G3","why"}`, settled by your `GoalOwnerSet` (same fields plus `cmd_ts`); `"agent":"backend"` gives it back. Once a goal has an owner, only its owner writes its task, run and milestone events (`--by backend:G3`); the previous owner may still close out what it started.
 - Review: the lead's `CmdReview` `{"goal","outcome":"next_step|rate_changed|shelved|owner_item","why"}` is settled by your `PriorityReviewed`; `next_step` needs `what` (and `agent`), `owner_item` needs `item`.
 - `check` reports `goal-cycle` when goals serve or block each other in a loop. `ens.config.json` may set `"tau_hours"` (default 12).
+- Alarms (`check`, once a ledger uses the prioritizer): `no-outcome` (a goal has had no `MilestoneReached` for 12 h, 6 h for the top goal; the detail names its wait chain), `top-share` (the top goal got under half of the last 12 h of task starts while it had startable work), `owner-order` (the ranking contradicts the owner's order with no inheritance to explain it), `lowered-under-alarm` (a rate lowered, or a goal held, cancelled or closed without its final milestone, while its alarm was open), `owner-tap` (an owner item that is unprepared, stale, or the only open work of a goal), `program-unreadable`, `program-empty`, `ledger-cycle`, `ledger-depth`, and `wake-rate` (more than 3 wakes an hour for one goal). Answer an alarm with the lead's `CmdReview`; a milestone or a review restarts its window. `ens next-deadline` prints the earliest time an alarm can open or wake again: arm a wake for it.
+- An owner item is only for what only the owner can give: `OwnerItemQueued` needs `class` (`identity`, `root_host`, `secret`, `physical`, `money`, `message_to_people` or `deploy_publish_irreversible`) and is prepared with `place` or `command`, `check` and `minutes`; `kind` `decision` is rejected. A preference takes the recommended default: `Note {"kind":"decision","basis":"recommended","choice":"B","why":"..."}` (no `item`, no `rule`); `Note {"kind":"default-taken",...}` is accepted too. Both show under DECIDED FOR YOU.
+- Programs of programs: a `program` goal reads its sub-ledger read-only (`ens rank` shows its top goal; its neglect is the largest among the sub-ledger's open, unheld goals). A sub-backend queues an owner tap in the top ledger with `for {"ledger","goal","task"}` and `goal` the program goal, and its task waits `{"item":"I3","ledger":"<top ENS_DIR>"}`.
 
 ## Typed waits
 
@@ -66,7 +69,7 @@ Decisions for the owner: only the backend, under a rule, as `Note {"kind":"decis
 
 When `check` reports `dead-wait`, the wait names a task, item or run that does not exist or had already closed before the wait line: it can never clear. Write a new `TaskWaiting` on a real target, or `TaskReady` if the condition already held.
 
-When `check` reports `stalled-goal`, an open goal has no running, ready or waiting task and no open owner item: add or ready a task, queue an owner item, or close the goal.
+When `check` reports `stalled-goal`, an open goal has no running, ready or waiting task (and, in a ledger that has not adopted the prioritizer, no sent owner item): add or ready a task, queue a prepared owner tap, or close the goal.
 
 `state`, `check` and `board` exit 3 when there is no ledger yet; the first `append` creates it.
 

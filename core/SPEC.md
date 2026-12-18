@@ -16,10 +16,13 @@ TypeScript, run directly by Node 24 (type stripping), no dependencies, no build 
 | `src/board.ts` | `board(state, anomalies, now) → string`. Pure. |
 | `src/pins.ts` | `parsePins(text)`. Pure. |
 | `src/priority.ts` | `score(state, now)`, `focus(state, agent, now)`, `goalCycles(state)`. Pure: the prioritizer (see Prioritizer below). |
+| `src/alarms.ts` | `alarmSet(state, now, ctx)`, `nextDeadline(state, now, ctx)`, `wakesLastHour`, `loweredUnderAlarm`. Pure: the alarms of the prioritizer and the clock that arms them. |
+| `src/tree.ts` | `loadTree(state, io, ancestors)`, `neglectOverrides`, `subNeglect`: a program goal's sub-ledgers, read through an injected reader. Pure apart from that reader. |
 | `src/prio-rules.ts` | `prioCheck(by, ev, d, state)`: the append-time rules of the prioritizer that need the ledger as it stands. Pure over the reduced state. |
 | `hooks/ens-turn-header.sh` | The turn-header hook: prints `ens focus --agent <id>`. Ready; not installed by the repo. |
 | `src/ledger.ts` | The only I/O: read lines, locked append, config, pins file, file stats under `ENS_DIR` and the configured roots. |
 | `test/fixtures/score/` | Language-neutral score fixtures: ledger lines, `now`, expected ranking. |
+| `test/fixtures/tree/` | Language-neutral fixtures for programs of programs: a parent ledger, scripted sub-ledgers, expected anomalies and neglect. |
 | `test/unit/` | Per-module tests (`node --test`). |
 | `test/e2e/` | Black-box tests of the CLI against fixture ledgers, including the journeys. |
 | `test/chaos/` | Concurrency, torn writes, stale locks, hostile input. |
@@ -49,6 +52,7 @@ Tests run with `node --test core/test/*/*.test.ts`. The whole suite finishes in 
 | `ens state [--json]` | Reduce the ledger and print the state (JSON with `--json`, else a short summary). | 0; 3 I/O |
 | `ens check [--json] [--run-minutes N] [--unsent-minutes N]` | Print anomalies, one per line (`<severity> <code> <subject> <detail>`), or JSON. | 0 none at `error`; 1 at least one `error`; 3 I/O |
 | `ens rank [--json]` | The prioritizer's ranking of open, unheld goals (table, or JSON `{ranked, held, tau_hours, expedite}`). | 0; 3 I/O |
+| `ens next-deadline [--json]` | The earliest time after now that any alarm of this ledger can open or wake again (clock-armed: whoever runs `check` arms a wake for it). `none` when nothing is pending or the ledger never used the prioritizer. | 0; 3 I/O |
 | `ens focus --agent <id>` | The turn header: at most 6 lines, for `leader` (the lead; alias `lead`), `backend` (the remainder backend) or `backend:<goal>`. Another id is a usage error (exit 2). | 0; 2 usage; 3 I/O |
 | `ens board [--write]` | Render the board. `--write` replaces `$ENS_DIR/BOARD.md` atomically (temp file in the same folder, then rename). | 0; 3 I/O |
 
@@ -100,7 +104,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `MilestoneReached` | `goal`, `milestone`, `evidence` s | `cmd_ts` s |
 | `GoalOwnerSet` | `goal`, `agent` (`backend`, `backend:<goal>` or `leader:<name>`), `why`, `cmd_ts` s | |
 | `PriorityReviewed` | `goal`, `outcome` (`next_step\|rate_changed\|shelved\|owner_item`), `why`, `cmd_ts` s | `what` s, `agent` (as above), `item` |
-| `OwnerItemQueued` | `item`, `kind` (`identity\|decision\|secret\|manual`), `title` s, `place` s, `minutes` n | `goal` s, `task`, `why_you` s, `options` o, `recommended` s, `blocks` s, `check` s, `preflight` s, `command` s |
+| `OwnerItemQueued` | `item`, `kind` (`identity\|decision\|secret\|manual`), `title` s, `place` s, `minutes` n | `goal` s, `task`, `why_you` s, `options` o, `recommended` s, `blocks` s, `check` s, `preflight` s, `command` s, `class` (`identity\|root_host\|secret\|physical\|money\|message_to_people\|deploy_publish_irreversible`), `for` `{ledger, goal?, task?}` |
 | `OwnerItemSent` | `item` | `sitting` s |
 | `OwnerItemAnswered` | `item`, `cmd_ts` s (a line with `v`) | `choice` s, `answer` s, `decided` s (legacy lines only) |
 | `OwnerItemWithdrawn` | `item` | |
@@ -115,6 +119,8 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `Note` | `kind` s | any |
 
 `Note` with `kind` `decision` records a choice the backend made for the owner under a rule: it needs `item`, `choice` and `rule` (the `ts` of a `RuleAdopted` line), and only the backend writes it. It closes the item as `decided`, never as `answered`.
+
+**Owner taps.** Nothing waits on the owner for a preference: it takes the recommended default and the owner overrides it in one word. A default taken is a `Note` `kind` `decision` with `basis` `"recommended"`, a non-empty `choice`, and no `item` and no `rule` (it closes no item); `Note` `kind` `default-taken` is accepted as an alias. Both show under DECIDED FOR YOU for 24 hours. On a line `append` writes, `OwnerItemQueued` needs `class` (the closed set in the table: what only the owner can give), and `kind` `decision` is rejected; an item written before this rule stays readable and is judged by `owner-tap`. With `for` (the sub-program ledger, root-confined, and optionally its goal and task) the item is queued in the top ledger for a sub-program: `goal` must be an open program goal of this ledger and `for.ledger` its `ledger` or a directory inside it.
 
 `OwnerItemAnswered` on a line with `v` is the owner's answer and nothing else: it needs `cmd_ts`, and `append` checks that it names a `CmdAnswer` for that item (or a `CmdFeedback` whose `about` is the item) in the ledger, so every answer traces to the owner's words. `decided` is rejected on such a line: a choice taken without the owner is only a `Note` `kind` `decision`. Legacy lines (no `v`) with `decided` or no `cmd_ts` stay readable.
 
@@ -139,6 +145,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 |---|---|
 | `{"task": "G3.T2"}` | a later `TaskDone` for that task |
 | `{"item": "I23"}` | a later `OwnerItemAnswered` or `OwnerItemWithdrawn` for that item |
+| `{"item": "I23", "ledger": "<abs ENS_DIR>"}` | a cross-ledger item wait: that ledger closed the item (`OwnerItemAnswered` or `OwnerItemWithdrawn`) at or after this wait line's `ts`. The ledger must lie inside ENS_DIR or a configured root. Quiet for `idle-with-work`; `dead-wait` checks it against that ledger (an unreadable ledger is the tree's finding, not a dead wait) |
 | `{"run": "G3.T2/r1"}` | a later end line (`RunEnded`, `RunLost`, `RunError`, `RunStopped`) for that run |
 | `{"at": "<ISO time with offset>"}` | `now` is at or past it |
 | `{"file": "<path relative to ENS_DIR>"}` | the file exists and its mtime is at or after the next whole second following the wait line's `ts` (a file touched in the same second as the wait does not count) |
@@ -180,7 +187,7 @@ Budget: `check` on a live-size ledger (100 000 lines) stays under 2 s of CPU tim
 | `open-run` | error | A run open longer than its `budget_min`, else `--run-minutes` (default 120) |
 | `expired-hold` | warn | A hold whose `end` has passed with no `HoldEnded` |
 | `pending-cmd` | error | A command pending for more than 10 minutes |
-| `stalled-goal` | error | An open goal with no running, ready or waiting task and no sent owner item (an item still queued does not count): nobody can say why it isn't moving. Skipped while a hold with scope `all` or that goal id is set |
+| `stalled-goal` | error | An open goal with no running, ready or waiting task: nobody can say why it isn't moving. Until the ledger uses the prioritizer a sent owner item (not a queued one) also excuses it; afterwards nothing waits on the owner, so it does not. Skipped while a hold with scope `all` or that goal id is set |
 | `unsent-item` | error | An item queued and not sent for more than N minutes (`--unsent-minutes`, default 30) |
 | `idle-with-work` | error | No run is open, and an open goal that is not held has a task with work: `ready`; `added` with all deps done; or `waiting` on something that is not quiet. Quiet waits: a sent or queued item, a later `at`, a `pin`, `file`, `note` or `sitting_step` not yet seen, or a task that is itself quiet. A queued item is quiet here at any age: `unsent-item` reports it once it is older than its limit (30 min); a bare owner wait is not quiet. When the task with work rests on a legacy line (no `v`), the finding is a warning, not an error; nothing new is an error on a legacy ledger |
 | `budget-cap` | error | A task family (tasks joined by `origin`) has more runs than its `cap_runs` plus one per `JudgeChose` in the family. Families without `cap_runs` have no cap |
@@ -188,6 +195,16 @@ Budget: `check` on a live-size ledger (100 000 lines) stays under 2 s of CPU tim
 | `bypass` | error | A JSON object line without `v` after the first line with `v`, whether or not it is event-shaped |
 | `check-failed` | error | An internal failure inside one check; the other checks still run. Reads never exit 3 on ledger content |
 | `goal-cycle` | error | Open goals serve or block each other in a cycle (edges as in Prioritizer below). Reported only once `state.prio.used`, so a ledger that never used the prioritizer sees no new finding |
+| `no-outcome` | error | Alarms (see Alarms below), reported once the ledger uses the prioritizer |
+| `top-share` | error | |
+| `owner-order` | error | |
+| `lowered-under-alarm` | error | |
+| `owner-tap` | error | |
+| `program-unreadable` | error | |
+| `program-empty` | warn | A program goal's sub-ledger has no open, unheld goal |
+| `ledger-cycle` | error | A program goal's ledger is already above it in the tree |
+| `ledger-depth` | error | A tree of more than 3 ledgers; the fourth is not read |
+| `wake-rate` | error | More than 3 wakes an hour for one goal |
 | `bad-line` | error (warn for legacy) | A line that doesn't parse or validate. Legacy: it has no `v`; a line that doesn't parse takes the legacy-ness of the nearest earlier parseable line (the first line counts as not legacy) |
 | `untyped-wait` | warn | A waiting task whose wait is a legacy string, or an `owner` wait with no item wait beside it |
 | `old-item` | warn | An item sent more than 24 hours ago and still open |
@@ -201,7 +218,7 @@ Agents never write scores: `ens` computes them from the ledger and the clock. Ev
 
 The leader of a program is the `lead`, and the lead writes only commands. Each decision of the leader is a `Cmd*` line; the backend writes the event it causes, naming the command by `cmd_ts`, and `append` checks that they agree. Only a command that carries `owner_words` (the owner's own text) can set `owner_rank`, `expedite` or `sub_order`.
 
-- `GoalAdded.kind` is `owner` (default when absent), `internal` (tooling for the agents) or `program` (a sub-program with its own ledger). An `internal` goal must carry `serves`, a non-empty list of distinct open owner or program goals; a `program` goal may carry `serves` too (it then has no rate of its own). `serves` on an owner goal, `owner_rank` on an internal goal, and a goal serving itself are rejected. A `program` goal carries `ledger`, the sub-program's absolute `ENS_DIR` (no `..`), which must lie inside `ENS_DIR` or a configured root; `ledger` on any other goal is rejected. `append` rejects tasks (`TaskAdded` and every later task event) and milestones on a program goal. `owner_rank` is the order the owner stated (lower is first); `append` requires `cmd_ts` naming a `CmdGoal` or `CmdPriority` that carries `owner_words`. Sub-ledgers are not read yet: a program goal ranks like an owner goal.
+- `GoalAdded.kind` is `owner` (default when absent), `internal` (tooling for the agents) or `program` (a sub-program with its own ledger). An `internal` goal must carry `serves`, a non-empty list of distinct open owner or program goals; a `program` goal may carry `serves` too (it then has no rate of its own). `serves` on an owner goal, `owner_rank` on an internal goal, and a goal serving itself are rejected. A `program` goal carries `ledger`, the sub-program's absolute `ENS_DIR` (no `..`), which must lie inside `ENS_DIR` or a configured root; `ledger` on any other goal is rejected. `append` rejects tasks (`TaskAdded` and every later task event) and milestones on a program goal. `owner_rank` is the order the owner stated (lower is first); `append` requires `cmd_ts` naming a `CmdGoal` or `CmdPriority` that carries `owner_words`. A program goal reads its sub-ledger (see Programs of programs).
 - `PrioritySet` with `rate` (1-10), `profile` or `sub_order` settles a `CmdPriority` for the same goal: `cmd_ts` names it and each field must equal the command's. It needs `why` (the evidence), and the goal must be open and have a rate of its own (an internal goal, or a program goal that serves others, has none). `expedite` and `sub_order` need the command to carry `owner_words`; `sub_order` (a list of goal ids inside the sub-program) is for program goals only. `fixed_date` needs `date`, and `date` needs `fixed_date`. A `PrioritySet` with none of `rate`, `profile` and `sub_order` is the old shape and is not checked.
 - `MilestoneSet` names an outcome the owner would recognise (not a task) and the `check` that proves it; ids are `M1`, `M2`, ... per goal. A reached milestone cannot be set again. `MilestoneReached` needs the milestone to exist and not be reached; it is the only progress event (`TaskDone` is never progress). Reaching the last milestone does not close the goal: `GoalDone` is still written.
 - `GoalOwnerSet` settles a `CmdGoalOwner` (same goal and agent). It gives a goal to `backend:<goal>`, or back to `backend` (the remainder backend); a program goal is owned by its sub-program's leader, `leader:<name>`, and only a program goal is. A goal with no line belongs to the remainder backend. `PriorityReviewed` settles a `CmdReview` (same goal and outcome): `next_step` needs `what` (and may name `agent`), `owner_item` needs `item`.
@@ -220,17 +237,48 @@ At `now`, for each open goal not under a hold (a hold on its id or on `all` that
 - Profile and rate are separate: a `PrioritySet` without `rate` keeps the earlier rate; one without `profile` keeps the earlier profile; `standard` clears a `date`.
 - **Owner order** (hard constraint at `append`): a `PrioritySet` rate is rejected when it gives a goal with `owner_rank` a higher base rate than an open owner goal with a smaller `owner_rank` (ranked above it), or a lower one than a goal ranked below it. Equal ranks and goals with no `owner_rank` are not constrained. Inheritance may still lift a goal past the order.
 
-`score(state, now, opts)` takes one reduced ledger. `opts.neglectHours` replaces a goal's neglect with hours the caller computed, which is how a parent can feed it the neglect read from a sub-ledger; the module itself never reads a second ledger.
+`score(state, now, opts)` takes one reduced ledger. `opts.neglectHours` replaces a goal's neglect with hours the caller computed: `neglectOverrides(state, tree, nowMs)` in `src/tree.ts` gives them for the program goals; `score` itself never reads a second ledger.
 
 Fixtures in `test/fixtures/score/*.json` have `ledger` (ledger lines), `now`, optional `tau_hours`, and `expect` (`ranked`: goal, `r`, `r_eff`, optional `via`, within 0.05; `held`; optional `expedite`). A port must pass them.
 
 ### Turn header (`ens focus`)
 
-Leader (at most 6 lines): `PRIORITIES · <dd-Mon HH:MM>`, then one row per goal in rank order: rank, goal, name, `r_eff`, `no outcome <n>h` (no milestone reached, or the last one 12 h or more ago) or `outcome <n>h ago`, `via <goal>` when it inherits, and its owner (`remainder` for the plain backend); the top goal's wait chain (`waits: G3.T2 → G8.T1 → G8`, from its longest-waiting task, following `task` waits) on a second line; `+N more: ens rank` when rows are cut; and `Top goal share of starts, last 12h: <n>%` when any run started in that window. Backend (`backend` or `backend:<goal>`): per owned goal, `YOU OWN <goal> <name> · rank <n> · <r_eff>, rising <x>/h` (`rising` is `r_eff` one hour ahead minus now), `No outcome for <n>h` or `Last outcome <n>h ago`, then `next milestone: "<outcome>"` (or `no milestones set`, `all milestones reached`), and `Blocked: <wait chain>` when a task of the goal waits. Alarms are not part of the header yet.
+Leader (at most 6 lines): `PRIORITIES · <dd-Mon HH:MM>`, then one row per goal in rank order: rank, goal, name, `r_eff`, `no outcome <n>h` (no milestone reached, or the last one 12 h or more ago) or `outcome <n>h ago`, `via <goal>` when it inherits, and its owner (`remainder` for the plain backend); the top goal's wait chain (`waits: G3.T2 → G8.T1 → G8`, from its longest-waiting task, following `task` waits) on a second line; `+N more: ens rank` when rows are cut; and `Top goal share of starts, last 12h: <n>%` when any run started in that window. Backend (`backend` or `backend:<goal>`): per owned goal, `YOU OWN <goal> <name> · rank <n> · <r_eff>, rising <x>/h` (`rising` is `r_eff` one hour ahead minus now), `No outcome for <n>h` or `Last outcome <n>h ago`, then `next milestone: "<outcome>"` (or `no milestones set`, `all milestones reached`), and `Blocked: <wait chain>` when a task of the goal waits. The leader header marks a goal with `ALARM <code>` when it has an open alarm; a program goal is one line with `[prog]`, its top goal and that goal's time since outcome, or `UNREADABLE sub-ledger`.
+
+### Alarms
+
+Pure over one reduced ledger, `now`, and the tree. Reported by `check` only once `state.prio.used`, so a ledger that never used the prioritizer sees none of them. Rows are in order of severity: where one wake must name the worst alarm, it is the first open row.
+
+| Code | Opens when | Wakes |
+|---|---|---|
+| `program-unreadable` | a program goal's sub-ledger cannot be read twice (see below) | the parent leader |
+| `no-outcome` | an open, unheld owner or program goal has had no `MilestoneReached` for 12 h (6 h for the top goal); waiting excuses nothing. The detail carries the goal's wait chain | its owner (the backend, or the sub-leader named by its `GoalOwnerSet`) when it opens; the leader 3 h later unless a `PriorityReviewed` for the goal has come; for the top goal the leader at once |
+| `top-share` | in the 12 h to now the top goal got under 50% of task starts, with at least 4 starts in the window and startable work (a ready task, or an added one with its deps done) on the top goal | the leader |
+| `owner-order` | the ranking puts a goal the owner ranked lower (`owner_rank`) above one ranked higher, and the lower one has no inherited part to excuse it; or a program goal's sub-ledger ranks contradicts its `sub_order` | the leader (the sub-leader of a program goal) |
+| `lowered-under-alarm` | a rate lowered, or a goal held (a `HoldSet` on its id), cancelled, or closed with `GoalDone` before its final milestone, while its `no-outcome` window was open (12 h), or a rate lowered twice in 7 days. Open for 24 h after the event. Computed in this ledger and again in every readable sub-ledger of the tree (subject `<program goal>/<goal>`) | none: it is one line for the owner in the leader's next message |
+| `owner-tap` | an open item written by the tool has no `class`, or no `check`, or neither `place` nor `command`; or it is queued and unsent after 30 min; or sent and unanswered past its `minutes` plus 12 h; or a goal's only open work waits on an open owner item (in this ledger or, by a cross-ledger item wait, in another). One alarm per goal | the item's goal owner to prepare it; the leader for a stale one |
+
+**Edge-triggered, without stored state.** An alarm's wake times come from the ledger alone: it wakes when it opens, and again only after another full window (12 h) with neither a milestone nor a `PriorityReviewed` for the goal; a review restarts the window. So two runs of `check` an hour apart agree on what has already woken. More than 3 wakes in the last hour for one goal is `wake-rate`, an error. A program goal sends at most one wake: only its worst open alarm carries wakes. The opening of an alarm that the ledger does not record (a failed read, a contradicted `sub_order`) is the first run that sees it: it is reported on every run and does not count toward `wake-rate`.
+
+**Clock-armed.** `nextDeadline(state, now)` is the earliest instant after `now` at which an alarm can open or wake again: a goal's window running out, a pending wake, a tap going stale, a start leaving the 12 h share window, a hold ending, a `fixed_date` window opening. `ens next-deadline` prints it; whoever runs `check` arms a wake for it, so a silent ledger still raises its alarms.
+
+**Looking back.** `score(state, now, {asOf: true})` reads the ledger as it stood at `now` (later priority sets, milestones and goals are ignored): the alarm clock uses it to find when `owner-order` opened. `top-share` is measured against the current top goal.
+
+Left out on purpose: the attention half of `top-share` (a coordinator turn counts for a goal when its header listed it first) needs a log of header turns that does not exist; an item's `preflight` is never run, since the core runs no command.
+
+### Programs of programs
+
+A `program` goal reads its sub-ledger (`ledger`, an absolute ENS_DIR inside ENS_DIR or a configured root) read-only: `loadTree` reduces it with an injected reader, once per call, and the sub's own `ens.config.json` supplies its `tau_hours`. Nothing is cached or stored. Only neglect hours cross the boundary: the program goal's neglect is the **maximum** over the sub-ledger's open, unheld owner and program goals (an internal goal has no outcome of its own; a nested program goal brings its own sub-ledger's maximum), so a new goal, a raised rate or a tiny milestone on a minor goal cannot lower it, and a sub-ledger's `expedite` or `fixed_date` does not propagate. A sub-ledger with no such goal gives neglect 0 and the warning `program-empty`. Rates come from the parent: `rate`, `owner_rank`, `expedite`, `fixed_date` and `sub_order` are set on the program goal in the parent ledger.
+
+A sub-ledger is unreadable when it is missing, cannot be read, is a symlink, or lies outside the roots. A failed read is retried once after 1 s; `program-unreadable` opens only when both fail and closes on the next good read; meanwhile the program goal's own clock (since it opened) runs. A ledger already above it in the tree is `ledger-cycle` and a ledger that would be the fourth is `ledger-depth`; neither is read.
+
+An owner tap for a sub-program is queued in the top ledger (`OwnerItemQueued` with `goal` and `for`, appended by the sub-backend) and sent and answered there. The sub-task waits `{"item","ledger":<top ENS_DIR>}`; `check` of the sub-ledger reads the top ledger (a root-confined read) and reports `cleared-wait` once the item is closed. `owner-tap` for a stale item is computed in the top ledger; "the goal's only open work is the tap" in the ledger of the waiting task.
+
+`ens rank` and `ens focus` show a program goal as one line: `[prog]` marker, its top goal and that goal's time since outcome, `ALARM <code>` for the leader header, and its owner.
 
 ## Board
 
-At most 40 columns, plain text, sections in order: `AS OF · <dd-Mon HH:MM>`, `CHECK` (error count and the first three error lines, or `clean`), `GOALS` (one line per open goal: `<goal> <rate> <hours> <ms|add> <owner> <text>`; rate is `r<n>` from the latest `PrioritySet` with a rate, else `-`; hours run from the latest `MilestoneReached` or `Note {"kind":"milestone-reached","goal":...}` (`ms`), else from `GoalAdded` (`add`); owner is the latest `GoalOwnerSet` agent, else `backend`; read-only), `WAITING ON YOU`, `DECIDED FOR YOU` (items the backend decided under a rule in the last 24 hours, never shown as owner answers), `RUNNING` (task/run, minutes), `WAITING` (task, what it waits on), `HELD`, `LATE`, `TODAY`. Text wider than 40 columns is cut with `…`.
+At most 40 columns, plain text, sections in order: `AS OF · <dd-Mon HH:MM>`, `CHECK` (error count and the first three error lines, or `clean`), `GOALS` (one line per open goal: `<goal> <rate> <hours> <ms|add> <owner> <text>`; rate is `r<n>` from the latest `PrioritySet` with a rate, else `-`; hours run from the latest `MilestoneReached` or `Note {"kind":"milestone-reached","goal":...}` (`ms`), else from `GoalAdded` (`add`); owner is the latest `GoalOwnerSet` agent, else `backend`; a program goal carries `[prog]`; read-only), `WAITING ON YOU` (once the ledger uses the prioritizer, only items that carry a `class`: prepared taps), `DECIDED FOR YOU` (items the backend decided under a rule, and defaults taken, in the last 24 hours, never shown as owner answers), `RUNNING` (task/run, minutes), `WAITING` (task, what it waits on), `HELD`, `LATE`, `TODAY`. Text wider than 40 columns is cut with `…`.
 
 Every accepted `append` rebuilds `BOARD.md` (temp file in `ENS_DIR`, then rename) while still holding the ledger lock, from one read of the ledger, so the board never lags the record. A failed board write prints a warning on stderr and never fails the append: the line is already written. `ens board --write` stays for a manual rebuild.
 
