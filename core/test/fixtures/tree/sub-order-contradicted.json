@@ -1,0 +1,35 @@
+{
+ "description": "The owner said G3 before G2 inside the sub-program; its ranking puts G2 first: owner-order.",
+ "now": "2026-12-20T12:00:00+05:30",
+ "parent": [
+  "{\"ts\":\"2026-12-16T08:00:00+05:30\",\"by\":\"backend\",\"ev\":\"GoalAdded\",\"d\":{\"goal\":\"G1\",\"kind\":\"program\",\"ledger\":\"/w/sub\",\"text\":\"sesame\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T09:00:00+05:30\",\"by\":\"lead\",\"ev\":\"CmdGoalOwner\",\"d\":{\"goal\":\"G1\",\"agent\":\"leader:sesame\",\"why\":\"x\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T09:00:00+05:30\",\"by\":\"backend\",\"ev\":\"GoalOwnerSet\",\"d\":{\"goal\":\"G1\",\"agent\":\"leader:sesame\",\"why\":\"x\",\"cmd_ts\":\"2026-12-16T09:00:00+05:30\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T10:00:00+05:30\",\"by\":\"lead\",\"ev\":\"CmdPriority\",\"d\":{\"goal\":\"G1\",\"rate\":8,\"why\":\"x\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T10:00:00+05:30\",\"by\":\"backend\",\"ev\":\"PrioritySet\",\"d\":{\"goal\":\"G1\",\"rate\":8,\"why\":\"evidence\",\"cmd_ts\":\"2026-12-16T10:00:00+05:30\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T18:00:00+05:30\",\"by\":\"lead\",\"ev\":\"CmdPriority\",\"d\":{\"goal\":\"G1\",\"sub_order\":[\"G3\",\"G2\"],\"owner_words\":\"G3 before G2\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T18:06:00+05:30\",\"by\":\"backend\",\"ev\":\"PrioritySet\",\"d\":{\"goal\":\"G1\",\"sub_order\":[\"G3\",\"G2\"],\"why\":\"owner\",\"cmd_ts\":\"2026-12-16T18:00:00+05:30\"},\"v\":1}"
+ ],
+ "subs": {
+  "/w/sub": {
+   "lines": [
+    "{\"ts\":\"2026-12-18T20:00:00+05:30\",\"by\":\"backend\",\"ev\":\"GoalAdded\",\"d\":{\"goal\":\"G2\",\"text\":\"goal G2\"},\"v\":1}",
+    "{\"ts\":\"2026-12-20T02:00:00+05:30\",\"by\":\"backend\",\"ev\":\"GoalAdded\",\"d\":{\"goal\":\"G3\",\"text\":\"goal G3\"},\"v\":1}",
+    "{\"ts\":\"2026-12-20T10:59:24+05:30\",\"by\":\"backend\",\"ev\":\"MilestoneSet\",\"d\":{\"goal\":\"G2\",\"milestone\":\"M1\",\"outcome\":\"done\",\"check\":\"c\"},\"v\":1}",
+    "{\"ts\":\"2026-12-20T11:00:00+05:30\",\"by\":\"backend\",\"ev\":\"MilestoneReached\",\"d\":{\"goal\":\"G2\",\"milestone\":\"M1\",\"evidence\":\"e\"},\"v\":1}",
+    "{\"ts\":\"2026-12-20T11:29:24+05:30\",\"by\":\"backend\",\"ev\":\"MilestoneSet\",\"d\":{\"goal\":\"G3\",\"milestone\":\"M1\",\"outcome\":\"done\",\"check\":\"c\"},\"v\":1}",
+    "{\"ts\":\"2026-12-20T11:30:00+05:30\",\"by\":\"backend\",\"ev\":\"MilestoneReached\",\"d\":{\"goal\":\"G3\",\"milestone\":\"M1\",\"evidence\":\"e\"},\"v\":1}",
+    "{\"ts\":\"2026-12-20T04:00:00+05:30\",\"by\":\"backend\",\"ev\":\"PrioritySet\",\"d\":{\"goal\":\"G2\",\"rate\":9,\"why\":\"w\",\"cmd_ts\":\"2026-12-20T03:54:00+05:30\"},\"v\":1}"
+   ]
+  }
+ },
+ "check": "parent",
+ "expect": {
+  "codes": [
+   {
+    "code": "owner-order",
+    "subject": "G1"
+   }
+  ]
+ }
+}

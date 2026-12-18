@@ -1,0 +1,33 @@
+{
+ "description": "The owner answers at the top: the sub-ledger's cross-ledger wait now holds, so check calls the still-waiting task out.",
+ "now": "2026-12-20T12:00:00+05:30",
+ "parent": [
+  "{\"ts\":\"2026-12-16T08:00:00+05:30\",\"by\":\"backend\",\"ev\":\"GoalAdded\",\"d\":{\"goal\":\"G1\",\"kind\":\"program\",\"ledger\":\"/w/sub\",\"text\":\"sesame\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T09:00:00+05:30\",\"by\":\"lead\",\"ev\":\"CmdGoalOwner\",\"d\":{\"goal\":\"G1\",\"agent\":\"leader:sesame\",\"why\":\"x\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T09:00:00+05:30\",\"by\":\"backend\",\"ev\":\"GoalOwnerSet\",\"d\":{\"goal\":\"G1\",\"agent\":\"leader:sesame\",\"why\":\"x\",\"cmd_ts\":\"2026-12-16T09:00:00+05:30\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T10:00:00+05:30\",\"by\":\"lead\",\"ev\":\"CmdPriority\",\"d\":{\"goal\":\"G1\",\"rate\":8,\"why\":\"x\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T10:00:00+05:30\",\"by\":\"backend\",\"ev\":\"PrioritySet\",\"d\":{\"goal\":\"G1\",\"rate\":8,\"why\":\"evidence\",\"cmd_ts\":\"2026-12-16T10:00:00+05:30\"},\"v\":1}",
+  "{\"ts\":\"2026-12-20T07:00:00+05:30\",\"by\":\"backend\",\"ev\":\"OwnerItemQueued\",\"d\":{\"item\":\"I1\",\"kind\":\"identity\",\"class\":\"identity\",\"title\":\"login\",\"place\":\"phone\",\"minutes\":2,\"check\":\"ssh ok\",\"goal\":\"G1\",\"for\":{\"ledger\":\"/w/sub\",\"goal\":\"G2\",\"task\":\"G2.T1\"}},\"v\":1}",
+  "{\"ts\":\"2026-12-20T07:06:00+05:30\",\"by\":\"backend\",\"ev\":\"OwnerItemSent\",\"d\":{\"item\":\"I1\"},\"v\":1}",
+  "{\"ts\":\"2026-12-20T09:00:00+05:30\",\"by\":\"lead\",\"ev\":\"CmdAnswer\",\"d\":{\"item\":\"I1\",\"choice\":\"ok\",\"owner_words\":\"done\"},\"v\":1}",
+  "{\"ts\":\"2026-12-20T09:06:00+05:30\",\"by\":\"backend\",\"ev\":\"OwnerItemAnswered\",\"d\":{\"item\":\"I1\",\"cmd_ts\":\"2026-12-20T09:00:00+05:30\",\"choice\":\"ok\"},\"v\":1}"
+ ],
+ "subs": {
+  "/w/sub": {
+   "lines": [
+    "{\"ts\":\"2026-12-20T02:00:00+05:30\",\"by\":\"backend\",\"ev\":\"GoalAdded\",\"d\":{\"goal\":\"G2\",\"text\":\"goal G2\"},\"v\":1}",
+    "{\"ts\":\"2026-12-20T03:00:00+05:30\",\"by\":\"backend\",\"ev\":\"TaskAdded\",\"d\":{\"task\":\"G2.T1\",\"goal\":\"G2\"},\"v\":1}",
+    "{\"ts\":\"2026-12-20T04:00:00+05:30\",\"by\":\"backend\",\"ev\":\"TaskWaiting\",\"d\":{\"task\":\"G2.T1\",\"on\":{\"item\":\"I1\",\"ledger\":\"/w/parent\"}},\"v\":1}"
+   ]
+  }
+ },
+ "check": "/w/sub",
+ "expect": {
+  "codes": [
+   {
+    "code": "cleared-wait",
+    "subject": "G2.T1"
+   }
+  ]
+ }
+}

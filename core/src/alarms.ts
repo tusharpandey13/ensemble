@@ -16,7 +16,8 @@ export const TOP_NO_OUTCOME_H = 6;
 export const LEADER_DELAY_H = 3;
 export const SHARE_WINDOW_H = 12;
 export const SHARE_MIN = 0.5;
-export const SHARE_MIN_STARTS = 2; // under this many starts in the window there is no share to speak of
+const SHARE_LOOKBACK_DAYS = 7;
+export const SHARE_MIN_STARTS = 4; // under this many starts in the window there is no share to speak of
 export const TAP_UNSENT_MIN = 30;
 export const TAP_GRACE_H = 12;
 export const LOWERED_OPEN_H = 24;
@@ -132,24 +133,30 @@ export function alarmSet(state: State, now: string, ctx: Ctx = {}): AlarmSet {
   const top = rk.ranked[0];
   if (top && top.kind !== "program") {
     const starts: number[] = [];
-    const mineAt: boolean[] = [];
     for (const r of Object.values(state.runs)) {
       const ms = parseTs(r.ts);
-      if (ms === null || ms > nowMs || ms < nowMs - 2 * SHARE_WINDOW_H * H) continue;
+      if (ms === null || ms > nowMs || ms < nowMs - SHARE_LOOKBACK_DAYS * 24 * H) continue;
       starts.push(ms);
-      mineAt.push(goalOfTask(state, r.task) === top.goal);
     }
+    starts.sort((x, y) => x - y);
+    const mineMs: number[] = [];
+    for (const r of Object.values(state.runs)) {
+      const ms = parseTs(r.ts);
+      if (ms !== null && ms <= nowMs && ms >= nowMs - SHARE_LOOKBACK_DAYS * 24 * H && goalOfTask(state, r.task) === top.goal) mineMs.push(ms);
+    }
+    mineMs.sort((x, y) => x - y);
+    const upTo = (arr: number[], x: number) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] <= x) lo = m + 1; else hi = m; } return lo; };
     const shareAt = (t: number): { n: number; share: number } => {
-      let n = 0, mine = 0;
-      for (let i = 0; i < starts.length; i++) if (starts[i] > t - SHARE_WINDOW_H * H && starts[i] <= t) { n++; if (mineAt[i]) mine++; }
+      const n = upTo(starts, t) - upTo(starts, t - SHARE_WINDOW_H * H);
+      const mine = upTo(mineMs, t) - upTo(mineMs, t - SHARE_WINDOW_H * H);
       return { n, share: n === 0 ? 1 : mine / n };
     };
     const startable = Object.values(state.tasks).some((t) => t.goal === top.goal && (t.state === "ready" || (t.state === "added" && t.deps.every((d) => state.tasks[d]?.state === "done"))));
     const bad = (t: number) => { const x = shareAt(t); return x.n >= SHARE_MIN_STARTS && x.share < SHARE_MIN; };
-    for (const ms of starts) dl(ms + SHARE_WINDOW_H * H, "a start leaves the top-share window");
+    for (const ms of starts) if (ms > nowMs - SHARE_WINDOW_H * H) dl(ms + SHARE_WINDOW_H * H, "a start leaves the top-share window");
     if (startable && bad(nowMs)) {
       let t = nowMs;
-      for (let i = 0; i < 48 && bad(t - SCAN_STEP); i++) t -= SCAN_STEP;
+      for (let i = 0; i < SHARE_LOOKBACK_DAYS * 96 && bad(t - SCAN_STEP); i++) t -= SCAN_STEP;
       const x = shareAt(nowMs);
       const wakes = leaderRepeats(t, reviewsOf(state, top.goal), nowMs, (ms, why) => dl(ms, `${why} on ${top.goal}`), "top-share wakes again");
       out.push({ code: "top-share", goal: top.goal, subject: top.goal, detail: `top goal ${top.goal} got ${Math.round(x.share * 100)}% of the last ${x.n} task starts in ${SHARE_WINDOW_H}h (limit ${SHARE_MIN * 100}%) while it had startable work`, openedMs: t, wakes: wakes.map((w) => mkWake(now, w)) });
@@ -321,6 +328,15 @@ function ownerTaps(state: State, now: string, ctx: Ctx, out: Alarm[], dl: (ms: n
   const nowMs = parseTs(now) ?? 0;
   const ownerOf = (g: string | undefined) => (g ? state.prio.owners[g]?.agent ?? "backend" : "backend");
   const itemGoal = (it: State["items"][string]) => it.goal ?? (it.task ? goalOfTask(state, it.task) ?? undefined : undefined);
+  // One alarm per goal (or per item with no goal): a batch of taps is one wake, not one per item.
+  const byKey: { [k: string]: { goal: string; reasons: string[]; openedMs: number; who: Set<string>; first: number } } = Object.create(null);
+  const note = (key: string, goal: string, reason: string, openedMs: number, who: string) => {
+    const x = (byKey[key] ??= { goal, reasons: [], openedMs, who: new Set(), first: openedMs });
+    x.reasons.push(reason);
+    x.who.add(who);
+    x.openedMs = Math.max(x.openedMs, openedMs);
+    x.first = Math.min(x.first, openedMs);
+  };
   for (const it of Object.values(state.items)) {
     if (!openItem(it.state) || !it.v) continue; // a legacy item is not judged by rules it was written before
     const at = parseTs(it.ts);
@@ -343,10 +359,7 @@ function ownerTaps(state: State, now: string, ctx: Ctx, out: Alarm[], dl: (ms: n
       }
     }
     if (reasons.length === 0) continue;
-    const reviews = g ? reviewsOf(state, g) : [];
-    const sc = schedule(openedMs - TAP_GRACE_H * H, TAP_GRACE_H, reviews, nowMs, (fire) => [{ ms: fire, who }]);
-    if (sc.next !== null) dl(sc.next, `owner-tap wakes again on ${it.id}`);
-    out.push({ code: "owner-tap", goal: g ?? "", subject: it.id, detail: `${it.id} ${str(it.title ?? "", 50)}: ${reasons.join("; ")}`, openedMs, wakes: sc.wakes.map((w) => mkWake(now, w)) });
+    note(g ?? it.id, g ?? "", `${it.id} ${str(it.title ?? "", 40)}: ${reasons.join("; ")}`, openedMs, who);
   }
   // A goal whose only open work is a tap.
   const byGoal: { [g: string]: { open: number; tapped: number; since: number } } = Object.create(null);
@@ -361,9 +374,14 @@ function ownerTaps(state: State, now: string, ctx: Ctx, out: Alarm[], dl: (ms: n
   for (const [g, x] of Object.entries(byGoal)) {
     const goal = state.goals[g];
     if (!goal || goal.state !== "open" || isHeld(state, g, nowMs) || x.open === 0 || x.tapped !== x.open) continue;
-    const reviews = reviewsOf(state, g);
-    const sc = schedule(x.since - TAP_GRACE_H * H, TAP_GRACE_H, reviews, nowMs, (fire) => [{ ms: fire, who: ownerOf(g) }]);
-    out.push({ code: "owner-tap", goal: g, subject: g, detail: `${g}'s only open work is waiting on an owner tap; route around it or take the default`, openedMs: x.since, wakes: sc.wakes.map((w) => mkWake(now, w)) });
+    note(g, g, `its only open work is waiting on an owner tap; route around it or take the default`, x.since, ownerOf(g));
+  }
+  for (const [key, x] of Object.entries(byKey)) {
+    const reviews = x.goal ? reviewsOf(state, x.goal) : [];
+    const who = [...x.who];
+    const sc = schedule(x.first - TAP_GRACE_H * H, TAP_GRACE_H, reviews, nowMs, (fire) => who.map((w) => ({ ms: fire, who: w })));
+    if (sc.next !== null) dl(sc.next, `owner-tap wakes again on ${key}`);
+    out.push({ code: "owner-tap", goal: x.goal, subject: key, detail: str(x.reasons.slice(0, 4).join(" | ") + (x.reasons.length > 4 ? ` | +${x.reasons.length - 4} more` : ""), 400), openedMs: x.first, wakes: sc.wakes.map((w) => mkWake(now, w)) });
   }
 }
 
@@ -372,6 +390,7 @@ function ownerTaps(state: State, now: string, ctx: Ctx, out: Alarm[], dl: (ms: n
 /** The earliest time after `now` that any alarm of this ledger can open or wake again. Whoever runs `check` arms a wake for it. */
 export function nextDeadline(state: State, now: string, ctx: Ctx = {}): { at: string | null; why: string | null } {
   const nowMs = parseTs(now) ?? 0;
+  if (!state.prio.used) return { at: null, why: null }; // alarms are off in a ledger that never used the prioritizer
   const set = alarmSet(state, now, ctx);
   const all = [...set.deadlines];
   for (const h of Object.values(state.holds)) { const e = parseTs(h.end); if (e !== null && e > nowMs) all.push({ ms: e, why: `hold on ${h.scope} ends` }); }
