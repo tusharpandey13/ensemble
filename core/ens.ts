@@ -1,6 +1,6 @@
 // ens CLI: argument parsing, exit codes, nothing else.
 import { isatty } from "node:tty";
-import { itemIdsSeen, nextItemId, buildLine, crossCheck, endCheck, runDataRules, CODE_ONLY, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, parseTs, quote, validateEvent, ownerItemRules, waitFilePaths, waitLedgers, waitPins } from "./src/events.ts";
+import { TASK_CLASSES, itemIdsSeen, nextItemId, buildLine, crossCheck, endCheck, runDataRules, CODE_ONLY, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, parseTs, quote, validateEvent, ownerItemRules, waitFilePaths, waitLedgers, waitPins } from "./src/events.ts";
 import { reduce } from "./src/reduce.ts";
 import type { State } from "./src/reduce.ts";
 import { check, filesToStat, needsPins } from "./src/check.ts";
@@ -11,12 +11,14 @@ import { alarmSet, nextDeadline } from "./src/alarms.ts";
 import { loadTree, neglectOverrides } from "./src/tree.ts";
 import type { Tree } from "./src/tree.ts";
 import { inGoalTree, ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
-import { AppendRefused, LedgerError, appendLine, confined, hashConfined, initLedger, readCostState, nowIso, prioMode, readConfig, readLines, readOther, readPayload, readPinsFile, requireLedger, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
+import { AppendRefused, LedgerError, appendLine, confined, hashConfined, initLedger, readActiveText, readCostState, readFloors, nowIso, prioMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
+import { ARMS, AlreadySealed, MARKER, RE_PLANTED_ITEM, decide, fill, findSeal, insertion, parseActive, runOk, scopesActive, seals, sha256, startSealCheck, taskOk } from "./src/seal.ts";
 
 const USAGE = `usage:
   ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]
   ens append <Event> --file <path> [--by ...]   (d from a file; or '-' / piped stdin: d from stdin; at most 64 KiB)
-  ens init   (creates the empty ledger and its anchor; only when the ledger is missing)
+  ens seal-brief <task>/<run> --class <c> --model <m> --brief <path> [--skill <path>] [--planted <item> --arm <champion|challenger|none>]
+  ens init  (creates the empty ledger and its anchor; only when the ledger is missing)
   ens verify [--json]   (checks the ledger against .ledger-anchor; exit 4 on a mismatch)
   ens state [--json]
   ens check [--json] [--run-minutes N] [--unsent-minutes N] [--since <ISO time of the previous check>]
@@ -27,7 +29,7 @@ const USAGE = `usage:
   ens append --help | ens append <Event> --help   (events, writers, fields)
   common: [--dir <path>]   (else $ENS_DIR; there is no fallback to the current directory)`;
 
-const COMMANDS = ["append", "init", "verify", "state", "check", "board", "rank", "next-deadline", "focus"];
+const COMMANDS = ["append", "seal-brief", "init", "verify", "state", "check", "board", "rank", "next-deadline", "focus"];
 
 class Usage extends Error {}
 
@@ -119,7 +121,7 @@ function main(argv: string[]): number {
     out(h);
     return 0;
   }
-  const { pos, opt } = parse(rest, ["dir", "by", "file", "run-minutes", "unsent-minutes", "agent", "since"], ["json", "write"]);
+  const { pos, opt } = parse(rest, ["dir", "by", "file", "run-minutes", "unsent-minutes", "agent", "since", "class", "model", "brief", "skill", "planted", "arm"], ["json", "write"]);
   if (!COMMANDS.includes(cmd)) throw new Usage(`unknown command ${quote(cmd)}`);
   const envDir = process.env.ENS_DIR;
   if (typeof opt.dir !== "string" && !envDir) throw new LedgerError(`ENS_DIR is not set (refusing to use the current directory ${process.cwd()}); set ENS_DIR or pass --dir <path>`);
@@ -159,6 +161,8 @@ function main(argv: string[]): number {
       let ids: ReturnType<typeof legacyIds> | undefined;
       // OwnerItemQueued without d.item: the tool allocates the id under the lock; validate the rest with a stand-in.
       const allocate = pos[0] === "OwnerItemQueued" && isObj(d) && !Object.prototype.hasOwnProperty.call(d, "item");
+      if (pos[0] === "BriefSealed") return reject("BriefSealed: written only by 'ens seal-brief'");
+      if (pos[0] === "TaskStarted" && isObj(d)) for (const f of CODE_ONLY.TaskStarted) if (Object.hasOwn(d, f)) return reject(`d.${f}: not allowed; the tool sets it (a caller cannot give it)`);
       const err = validateEvent(by, pos[0], allocate ? { ...(d as object), item: "I0" } : d, false, () => (ids ??= legacyIds(readLines(dir))));
       if (err) return reject(err);
       if (!isObj(d)) return reject("d: must be a JSON object");
@@ -196,6 +200,11 @@ function main(argv: string[]): number {
           if (e instanceof AppendRefused) return reject(e.message);
           throw e;
         }
+      }
+      if (pos[0] === "TaskStarted") {
+        const r = startSealCheck(d, seals(readLines(dir)), parseActive(readActiveText(dir)), mode === "enforce");
+        if ("error" in r) return reject(r.error);
+        Object.assign(d, r.copy);
       }
       const cross = crossCheck(pos[0], d, readLines(dir));
       if (cross) return reject(cross);
@@ -261,6 +270,7 @@ function main(argv: string[]): number {
       process.stderr.write(`ens: wrote ${info.path} line ${info.n}\n`);
       return 0;
     }
+    case "seal-brief": return sealBrief(dir, pos, opt);
     case "state": {
       const { state } = load(dir);
       out(opt.json ? JSON.stringify(state) : summary(state));
@@ -336,6 +346,70 @@ function main(argv: string[]): number {
     }
     default:
       throw new Usage(`unknown command ${quote(cmd)}`);
+  }
+}
+
+/** ens seal-brief <task>/<run> --class c --model m --brief <path> [--planted <item> --arm <a>] [--skill <path>]: prints "sealed", never the arm. */
+function sealBrief(dir: string, pos: string[], opt: { [k: string]: string | true }): number {
+  const need = (k: string) => { const v = opt[k]; if (typeof v !== "string" || v === "") throw new Usage(`seal-brief needs --${k}`); return v; };
+  if (pos.length !== 1) throw new Usage("seal-brief takes one <task>/<run>, like G1.T1/r1");
+  const cls = need("class"), model = need("model"), briefPath = need("brief");
+  const planted = typeof opt.planted === "string" ? opt.planted : undefined;
+  const arm = typeof opt.arm === "string" ? opt.arm : undefined;
+  if ((planted === undefined) !== (arm === undefined)) throw new Usage("--planted <item> and --arm <champion|challenger|none> go together");
+  if (planted !== undefined && !RE_PLANTED_ITEM.test(planted)) return reject(`--planted: must match ${RE_PLANTED_ITEM}`);
+  if (arm !== undefined && !ARMS.includes(arm)) return reject(`--arm: must be one of ${ARMS.join("|")}`);
+  if (!TASK_CLASSES.includes(cls)) return reject(`--class: must be one of ${TASK_CLASSES.join("|")}`);
+  const by = typeof opt.by === "string" ? opt.by : "backend";
+  const slash = pos[0].lastIndexOf("/");
+  const task = slash < 0 ? "" : pos[0].slice(0, slash), run = slash < 0 ? "" : pos[0].slice(slash + 1);
+  if (!taskOk(task, planted !== undefined) || !runOk(run)) return reject(`<task>/<run>: must look like G3.T2/r1 (or EVP.<name>/r1 with --planted), got ${quote(pos[0])}`);
+  const cfg = readConfig(dir);
+  const active = parseActive(readActiveText(dir));
+  if (active.kind === "bad") process.stderr.write("ens: warning: evolve/active.json is unreadable or has an unknown version; sealing as none\n");
+  if (scopesActive(active) && prioMode(cfg) !== "enforce") return reject('a scope is active: ens.config.json must set "prioritizer":"enforce" before sealing');
+  try {
+    let skillHash: string | undefined;
+    if (typeof opt.skill === "string") skillHash = hashConfined(dir, opt.skill, cfg, "skill");
+    sealTarget(dir, briefPath); // confinement and symlink errors, before the lock
+    const done = () => { out("sealed"); return 0; };
+    const prior = findSeal(seals(readLines(dir)), task, run);
+    if (prior && sha256(sealTarget(dir, briefPath).text) === prior.brief_hash) return done();
+    const floors = readFloors(cfg);
+    if (cfg?.floors && floors === null) return reject("config floors: the floors and principles file cannot be read; not sealing");
+    const build = (lines: string[]) => {
+      // Under the ledger lock: the first seal of a task is decided here, so concurrent seals agree on one.
+      const all = seals(lines);
+      const t = sealTarget(dir, briefPath);
+      const again = findSeal(all, task, run);
+      if (again) {
+        if (sha256(t.text) === again.brief_hash) throw new AlreadySealed();
+        throw new AppendRefused(`${task}/${run} is already sealed with a different brief; use a new run id`);
+      }
+      const c = decide({ all, task, run, cls, model, active, planted: planted !== undefined ? { item: planted, arm: arm! } : undefined });
+      const ins = insertion(c.block, floors);
+      let filled = fill(t.text, ins);
+      // Recovery: an earlier seal rewrote the brief but its append failed. The file already carries this exact block and the ledger has no seal for it: record the seal.
+      const recovered = filled === null && ins !== "" && !t.text.includes(MARKER) && t.text.includes(ins);
+      if (recovered) filled = t.text;
+      if (filled === null) throw new AppendRefused(`--brief: must contain ${MARKER} exactly once`);
+      const d: { [k: string]: unknown } = { task, run, model, trait_set: c.trait_set, brief_hash: sha256(filled) };
+      if (c.ch_id !== undefined) d.ch_id = c.ch_id;
+      if (c.rule_version !== undefined) d.rule_version = c.rule_version;
+      if (skillHash !== undefined) d.skill_hash = skillHash;
+      if (planted !== undefined) d.planted = planted;
+      if (c.store_unreadable) d.store_unreadable = true;
+      const line = buildLine(nowIso(), by, "BriefSealed", d);
+      if (lineTooLong(line)) throw new AppendRefused("line: longer than 16 KiB");
+      if (!recovered) replaceFile(t.full, filled, t.mode);
+      return line;
+    };
+    appendLine(dir, build, undefined, { create: false });
+    return done();
+  } catch (e) {
+    if (e instanceof AlreadySealed) { out("sealed"); return 0; }
+    if (e instanceof AppendRefused) return reject(e.message);
+    throw e;
   }
 }
 
