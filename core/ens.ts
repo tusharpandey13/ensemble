@@ -1,6 +1,6 @@
 // ens CLI: argument parsing, exit codes, nothing else.
 import { isatty } from "node:tty";
-import { itemIdsSeen, nextItemId, buildLine, crossCheck, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, parseTs, quote, validateEvent, ownerItemRules, waitFilePaths, waitLedgers, waitPins } from "./src/events.ts";
+import { itemIdsSeen, nextItemId, buildLine, crossCheck, endCheck, runDataRules, CODE_ONLY, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, parseTs, quote, validateEvent, ownerItemRules, waitFilePaths, waitLedgers, waitPins } from "./src/events.ts";
 import { reduce } from "./src/reduce.ts";
 import type { State } from "./src/reduce.ts";
 import { check, filesToStat, needsPins } from "./src/check.ts";
@@ -11,7 +11,7 @@ import { alarmSet, nextDeadline } from "./src/alarms.ts";
 import { loadTree, neglectOverrides } from "./src/tree.ts";
 import type { Tree } from "./src/tree.ts";
 import { inGoalTree, ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
-import { AppendRefused, LedgerError, appendLine, confined, nowIso, prioMode, readConfig, readLines, readOther, readPayload, readPinsFile, requireLedger, statFile, treeIo, writeBoard } from "./src/ledger.ts";
+import { AppendRefused, LedgerError, appendLine, confined, hashConfined, readCostState, nowIso, prioMode, readConfig, readLines, readOther, readPayload, readPinsFile, requireLedger, statFile, treeIo, writeBoard } from "./src/ledger.ts";
 
 const USAGE = `usage:
   ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]
@@ -144,12 +144,15 @@ function main(argv: string[]): number {
       if (!isObj(d)) return reject("d: must be a JSON object");
       const forLedger = isObj(d.for) ? [String(d.for.ledger)] : [];
       const needCfg = waitFilePaths(d.on).some((p) => p.startsWith("/")) || waitPins(d.on).length > 0 || waitLedgers(d.on).length > 0 || forLedger.length > 0;
-      const cfg = needCfg || pos[0] === "OwnerItemQueued" ? readConfig(dir) : null;
+      const sessionRun = pos[0] === "RunEnded" && typeof d.session === "string";
+      const hashedPaths = pos[0] === "TaskStarted" && (typeof d.skill === "string" || typeof d.brief === "string");
+      const cfg = needCfg || pos[0] === "OwnerItemQueued" || sessionRun || hashedPaths ? readConfig(dir) : null;
       const mode = prioMode(cfg);
       if (mode !== "off") {
         const rules: string[] = [];
         const r1 = ownerItemRules(pos[0], d);
         if (r1) rules.push(r1);
+        rules.push(...runDataRules(pos[0], d));
         if (rules.length > 0 && mode === "enforce") return reject(rules[0]);
         for (const rule of rules) process.stderr.write(`ens: warning: ${rule} (the line is written; set "prioritizer":"enforce" in ens.config.json to reject it)\n`);
       }
@@ -160,10 +163,36 @@ function main(argv: string[]): number {
         if (!confined(dir, p, cfg)) return reject(`ledger: ${quote(p)} must lie inside ENS_DIR or a root listed in ENS_DIR/ens.config.json`);
       }
       if (waitPins(d.on).length > 0 && !cfg?.pins) return reject('d.on.pin: needs ENS_DIR/ens.config.json with {"pins":"<abs path of the pins file>"}; the file is missing or has no "pins"');
+      if (hashedPaths) {
+        // The tool computes the hash of each named file; a hash the caller gave must agree.
+        try {
+          for (const k of ["skill", "brief"]) {
+            if (typeof d[k] !== "string") continue;
+            const h = hashConfined(dir, d[k], cfg, k);
+            if (Object.prototype.hasOwnProperty.call(d, `${k}_hash`) && d[`${k}_hash`] !== h) return reject(`d.${k}_hash: does not match the sha256 of ${quote(d[k])} (${h}); leave it out and the tool writes it`);
+            d[`${k}_hash`] = h;
+          }
+        } catch (e) {
+          if (e instanceof AppendRefused) return reject(e.message);
+          throw e;
+        }
+      }
       const cross = crossCheck(pos[0], d, readLines(dir));
       if (cross) return reject(cross);
       const start = startCheck(pos[0], d, readLines(dir));
       if (start) return reject(start);
+      const end = endCheck(pos[0], d, readLines(dir));
+      if (end) return reject(end);
+      if (sessionRun) {
+        // Before the lock: the numbers come from the transcript, never from the caller. A transcript problem never fails the append.
+        for (const f of CODE_ONLY.RunEnded) delete d[f];
+        const nums = readCostState(cfg, String(d.session));
+        if (nums) Object.assign(d, nums);
+        else {
+          d.cost_missing = true;
+          process.stderr.write(`ens: warning: no cost-state line for session ${quote(d.session)} (no transcript root, no file, or no cost line); cost_missing is set\n`);
+        }
+      }
       const need = needsState(by, pos[0], d);
       if (need !== "no") {
         const all = readLines(dir);
@@ -192,13 +221,14 @@ function main(argv: string[]): number {
           if (allocate) item = nextItemId(seen);
           else if (typeof item === "string" && seen.has(item)) throw new AppendRefused(`d.item: ${quote(item)} is already in the ledger; an item id is used once, the next free id is ${nextItemId(seen)} (or leave d.item out and use the id ens prints)`);
         }
+        if (sessionRun && lines.some((raw) => { try { const o = JSON.parse(raw); return o?.ev === "RunEnded" && o?.d?.session === dd.session; } catch { return false; } })) dd.session_shared = true;
         const line = buildLine(nowIso(), by, pos[0], allocate ? { item, ...dd } : dd);
         if (lineTooLong(line)) throw new AppendRefused("line: longer than 16 KiB; shorten the text fields");
         return line;
       };
       let line: string;
       try {
-        line = appendLine(dir, pos[0] === "OwnerItemQueued" ? build : build([]), () => {
+        line = appendLine(dir, pos[0] === "OwnerItemQueued" || sessionRun ? build : build([]), () => {
           const { state, facts, anomalies } = load(dir);
           writeBoard(dir, board(state, anomalies, facts.now, facts.prioritizer === "enforce", facts.tree, facts.tauHours));
         });

@@ -88,13 +88,13 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `GoalCancelled` | `goal` | `cmd_ts` s |
 | `TaskAdded` | `task`, `goal` | `deps` [task], `owned_paths` [s], `rank` n, `state` s, `title` s, `items` [s], `plan` s, `produces` o, `origin` task, `cap_runs` int>0 |
 | `TaskReady` | `task` | |
-| `TaskStarted` | `task`, `run`, `agent` s | `model` s, `budget_min` n, `produces` o |
+| `TaskStarted` | `task`, `run`, `agent` s | `model` s, `budget_min` n, `produces` o, `task_class` (`build\|fix\|research\|review\|mechanical\|other`), `effort` (`low\|medium\|high\|xhigh\|max`), `skill` path, `brief` path, `skill_hash` sha256, `brief_hash` sha256 |
 | `TaskWaiting` | `task`, `on` wait | |
 | `TaskDone` | `task`, `check` s | |
 | `TaskFailed` | `task`, `why` | |
 | `TaskCancelled` | `task` | `cmd_ts` s |
 | `PlanningMiss` | `task` | `item` |
-| `RunEnded` | `task`, `run`, `status` (`done\|needs_owner\|needs_job\|blocked_by\|failed`) | `commit` s, `commits` [s], `verdict` s, `exit` int, `tests` `{passed, failed}` ints, `cost` n |
+| `RunEnded` | `task`, `run`, `status` (`done\|needs_owner\|needs_job\|blocked_by\|failed`) | `commit` s, `commits` [s], `verdict` s, `exit` int, `tests` `{passed, failed}` ints, `cost` n, `agent` s, `session` UUID, `api_ms` n, `tokens` `{in, out, cache_read, cache_write}`, `lines` `{added, removed}`, `cost_missing` b, `session_shared` b |
 | `RunLost`, `RunError`, `RunStopped` | `task`, `run` | |
 | `RunInterrupted` | `task`, `call` s | `run` |
 | `SittingStepDone` | `sitting_step` s | `commit` s |
@@ -170,7 +170,7 @@ Replay every parseable line in order. Lines that don't parse, or legacy lines th
 
 - **Goals:** `open`, `done`, `failed`, `cancelled`.
 - **Tasks:** `added`, `ready`, `running`, `waiting`, `done`, `failed`, `cancelled`, from the last task event; `waiting` keeps its wait and the wait's `ts`. `TaskAdded.state` sets the initial state when given.
-- **Runs:** `task/run`, open from `TaskStarted` until an end line; keeps start `ts`, `agent`, `budget_min`.
+- **Runs:** `task/run`, open from `TaskStarted` until an end line; keeps start `ts`, `agent`, `budget_min`, and the run data: `task_class`, `model`, `effort`, `skill`, `brief`, `skill_hash`, `brief_hash` (from `TaskStarted`), `session`, `cost`, `api_ms`, `tokens`, `lines`, `cost_missing`, `session_shared` (from `RunEnded`). A field the line does not carry is absent, never 0.
 - **Items:** `queued` → `sent` → `answered`, `withdrawn` or `decided` (a decision note, see above).
 - **Holds:** `HoldSet` until `HoldEnded` for the same scope. `end` is an ISO time with offset, like an `at` wait (both `HoldSet.end` and `CmdHold.end`). A hold counts only while now is before its `end`; after that it stops suppressing `idle-with-work` and `stalled-goal`, and `check` reports `expired-hold` (warn) until `HoldEnded` is written.
 - **Commands:** each `Cmd*` line is pending until a `CmdDone` or `CmdRefused` whose `cmd_ts` equals its `ts`. A `CmdDone` or `CmdRefused` with `v` settles exactly one command, the oldest still pending with that `ts`; two commands stamped in the same second need two settlements. A legacy one (no `v`) settles every pending command with that `ts`, as it always did.
@@ -299,6 +299,19 @@ Every accepted `append` rebuilds `BOARD.md` (temp file in `ENS_DIR`, then rename
 ### TaskStarted
 
 On `v` lines `append` rejects `TaskStarted` (exit 2) when the ledger holds no `TaskAdded` for `d.task` (the reason names `d.task` and says to add it first), unless only legacy (non-`v`) lines name the task; and when the same task and run is already open (a `TaskStarted` with no later `RunEnded`, `RunLost`, `RunError` or `RunStopped` for it).
+
+### Run data (E1)
+
+Run data feeds the evolution loop. The tool writes the numbers; a caller cannot.
+
+- **Agent id.** `TaskStarted.agent` and `RunEnded.agent` must be the full Paseo agent id, a 36-char UUID. A short id is a warning under `prioritizer` `warn` (the line is written) and a rejection under `enforce`; `off` skips the rule. `RunEnded.agent`, when given, must equal the `agent` of that run's `TaskStarted`, else the line is rejected in every mode. The reducer exposes `run.agent` from `TaskStarted`.
+- **Run description.** `TaskStarted` takes optional `task_class` (`build`, `fix`, `research`, `review`, `mechanical`, `other`), `model` and `effort` (`low`, `medium`, `high`, `xhigh`, `max`). `arm`, `trait_set`, `ch_id`, `p_arm` and `rule_version` are rejected: the tool will set them in a later change.
+- **Hashes.** `skill` and `brief` are paths of the skill and brief files. `append` computes `skill_hash` and `brief_hash` (sha256 hex) itself and writes them next to the paths. The path is read under the same confinement as `file` waits: inside `ENS_DIR` or a configured root (a relative path is relative to `ENS_DIR`), opened with `O_NOFOLLOW` and without blocking, a regular file of at most 1 MiB. Anything else is rejected (exit 2). A `skill_hash` or `brief_hash` the caller gave must equal the computed one, else the line is rejected. A hash given without its path cannot be checked: warning under `warn`, rejection under `enforce`.
+- **Cost from the session log.** `RunEnded` takes optional `session`, a session id (UUID shape only; it names the log file). With `session`, before the lock, `append` looks for `<root>/<session>.jsonl` in each root of `ens.config.json` `transcripts`, opens it with `O_NOFOLLOW` without blocking, requires a regular file, reads only the last 64 KiB and takes the last line whose `type` is `cost-state`. From it: `cost` = `totalCostUSD`; `api_ms` = `totalAPIDuration`; `tokens` = `{in, out, cache_read, cache_write}`, each the sum over `modelUsage` of `inputTokens`, `outputTokens`, `cacheReadInputTokens` and `cacheCreationInputTokens`; `lines` = `{added, removed}` from `totalLinesAdded` and `totalLinesRemoved`. A value the session log does not hold is absent, never 0.
+- **No cost line.** No transcript root, no file, a symlink or FIFO, or no `cost-state` line in the last 64 KiB: the line is written with `cost_missing: true` and a one-line warning on stderr. A problem with the session log never fails the append.
+- **Shared session.** When an earlier `RunEnded` in the ledger used the same `session`, the new line carries `session_shared: true`: the numbers are the session's totals, so the scorer can tell.
+- **Code-only fields.** `cost`, `api_ms`, `tokens`, `lines`, `cost_missing` and `session_shared` on `RunEnded` are written by the tool only. A caller-given value is rejected under `enforce` and a warning under `warn`; with `session`, the tool then removes the given values and writes its own.
+- **Label.** Whoever spawns a worker sets the Paseo label `ens.task=<task>/<run>`; `ens` never calls Paseo.
 
 ## Append under concurrency
 
