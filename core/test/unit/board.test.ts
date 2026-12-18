@@ -102,3 +102,12 @@ test("GOALS: open goals best first, by name with the id after it, score, hours s
   assert.ok(!out.includes("**closed**"), "a closed goal is not under GOALS");
   assert.match(out, /## TODAY\n\n- goal closed \(G4\) done\n/);
 });
+
+test("GOALS: the name is the title before the first colon, else the whole text", () => {
+  const out = render([
+    L(T(1), "GoalAdded", { goal: "G1", text: "Ens core: replace the running parts with code" }),
+    L(T(1), "GoalAdded", { goal: "G2", text: "No colon here at all" }),
+  ]);
+  assert.match(out, /- \*\*Ens core\*\* \(G1\) · score/);
+  assert.match(out, /- \*\*No colon here at all\*\* \(G2\) · score/);
+});

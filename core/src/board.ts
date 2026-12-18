@@ -18,6 +18,13 @@ function md(s: unknown): string {
   return cut.replace(/[\\`*_{}\[\]<>#|~]/g, "\\$&");
 }
 
+/** A goal's display name: the text before the first ": " when that comes within 60 characters (the title), else the whole text. */
+function goalName(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const i = flat.indexOf(": ");
+  return i > 0 && i <= 60 ? flat.slice(0, i) : flat;
+}
+
 /** `now` is an ISO time with offset; local date and time are read from its own text. */
 function asOf(now: string): string {
   const m = /^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d)/.exec(now);
@@ -54,7 +61,7 @@ export function board(state: State, anomalies: Anomaly[], now: string, enforced 
     const hours = (ts: string) => { const t = parseTs(ts); return t === null ? "?" : String(Math.max(0, Math.floor((nowMs - t) / 3_600_000))); };
     const ms = [state.prio.lastReached[g.id], state.prio.noteReached[g.id]].filter((x): x is string => !!x).sort((a, b) => (parseTs(a) ?? 0) - (parseTs(b) ?? 0)).pop();
     const since = ms ? `${hours(ms)} h since last milestone` : `${hours(g.opened ?? g.ts)} h since added`;
-    const name = g.text ? `**${md(g.text)}** (${md(g.id)})` : `**${md(g.id)}**`;
+    const name = g.text ? `**${md(goalName(g.text))}** (${md(g.id)})` : `**${md(g.id)}**`;
     const sco = sc ? `score ${(Math.round(sc.r_eff * 10) / 10).toFixed(1)}` : "score none (held)";
     return `${name} · ${sco} · ${since} · owner ${md(state.prio.owners[g.id]?.agent ?? "backend")}${g.kind === "program" ? " · program" : ""}`;
   }));
@@ -92,7 +99,7 @@ export function board(state: State, anomalies: Anomaly[], now: string, enforced 
     if ((t.state === "done" || t.state === "failed") && t.ts.slice(0, 10) === day) today.push(`task ${md(t.id)} ${t.state}`);
   }
   for (const g of Object.values(state.goals)) {
-    if (g.state !== "open" && g.ts.slice(0, 10) === day) today.push(`goal ${g.text ? `${md(g.text)} (${md(g.id)})` : md(g.id)} ${g.state}`);
+    if (g.state !== "open" && g.ts.slice(0, 10) === day) today.push(`goal ${g.text ? `${md(goalName(g.text))} (${md(g.id)})` : md(g.id)} ${g.state}`);
   }
   section("TODAY", today);
 
