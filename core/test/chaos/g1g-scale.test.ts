@@ -54,7 +54,18 @@ describe("g1g scale", { skip }, () => {
     const b = JSON.parse(fs.readFileSync(path.join(d, ".ledger-anchor"), "utf8"));
     assert.equal(b.lines, 100002);
     assert.equal(b.size, fs.statSync(ledgerPath(d)).size);
-    const again = cpuOf(d, ["verify"]);
-    assert.equal(again.code, 0);
+    // G1v: the default verify on an unchanged file is the stat path (0 bytes read); --full is the streaming pass.
+    const env = { ...process.env, ENS_DIR: d, ENS_NOW: String(60 * 7) };
+    const jsonOf = (args: string[]) => JSON.parse(spawnSync(ENS, args, { env, cwd: d, encoding: "utf8" }).stdout);
+    const stat = jsonOf(["verify", "--json"]);
+    const full = jsonOf(["verify", "--json", "--full"]);
+    assert.deepEqual([stat.mode, stat.bytes_read], ["stat", 0]);
+    assert.equal(full.mode, "full");
+    assert.ok(full.bytes_read >= fs.statSync(ledgerPath(d)).size - 200, `full pass read ${full.bytes_read} bytes`);
+    const statCpu = cpuOf(d, ["verify"]);
+    const fullCpu = cpuOf(d, ["verify", "--full"]);
+    console.log(`G1v: stat path ${statCpu.cpuMs} ms CPU, ${stat.bytes_read} bytes read; full path ${fullCpu.cpuMs} ms CPU, ${full.bytes_read} bytes read`);
+    assert.equal(statCpu.code, 0);
+    assert.ok(statCpu.cpuMs < fullCpu.cpuMs || statCpu.cpuMs < 150, "the stat path costs less than the full pass");
   });
 });
