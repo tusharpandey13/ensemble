@@ -6,7 +6,7 @@
 
 | Agent | Skill | Does | Never |
 |---|---|---|---|
-| **Lead**: your chat | [ens-lead](../bootstrap/skills/ens-lead/SKILL.md) | Turns your words into typed commands in the ledger. Answers status from the ledger and board. Shows the backend's cards exactly as written. | Do work, start or stop agents, invent facts, record a decision (the backend is the one decider) |
+| **Lead**: your chat | [ens-lead](../bootstrap/skills/ens-lead/SKILL.md) | Turns your words into typed commands in the ledger. Answers from the record, investigates, and steers the backend. Shows the backend's cards exactly as written. | Do work, start or stop agents, invent facts, record a decision (the backend is the one decider) |
 | **Backend**: no one reads its chat | [ens-backend](../bootstrap/skills/ens-backend/SKILL.md) | Runs the commands, plans goals into tasks, starts and watches workers, enforces holds, priority, budgets and memory, builds sittings, keeps the board | Talk to you, answer permission prompts, act on memory instead of the ledger |
 | **Workers and judges**: one per task, or per decision | [ens-worker](../bootstrap/skills/ens-worker/SKILL.md) | Do one task from a brief file and write one result file. A judge picks one option from a menu. | Talk to anyone, ask you anything, wait on a prompt, run heavy work |
 
