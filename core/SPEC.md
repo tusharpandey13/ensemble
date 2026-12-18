@@ -139,6 +139,7 @@ Replay every parseable line in order. Lines that don't parse, or legacy lines th
 | `wait-cycle` | error | Waiting tasks (via `task` waits) or open tasks (via `deps`) form a cycle; subject lists the cycle |
 | `open-run` | error | A run open longer than its `budget_min`, else `--run-minutes` (default 120) |
 | `pending-cmd` | error | A command pending for more than 10 minutes |
+| `stalled-goal` | error | An open goal with no running, ready or waiting task and no open owner item: nobody can say why it isn't moving |
 | `stale-backend` | error | A run is open and the backend's last line is more than 40 minutes old |
 | `bypass` | error | A line without `v` after the first line with `v` |
 | `bad-line` | error (warn for legacy) | A line that doesn't parse or validate |

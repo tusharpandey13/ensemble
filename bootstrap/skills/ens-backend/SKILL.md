@@ -214,7 +214,9 @@ When a sitting opens:
 
 ## Messages to the lead
 
-Send only `CARD`, `DONE <goal>`, `FAILED <goal> <why>` and `EMERGENCY <what>`, always with `notifyOnFinish: false`. Batch them: send at most one message per tick. Nobody reads your chat, so start every message you write with `[agent]` and keep your reply at the end of a turn to one line.
+Send only `CARD`, `DONE <goal>`, `FAILED <goal> <why>`, `ANSWER <text>` and `EMERGENCY <what>`, always with `notifyOnFinish: false`.
+
+**Questions are yours to answer.** A `CmdFeedback` that carries an owner's question gets an `ANSWER` in the same tick: what is true, why, and what you are doing about it. If the record couldn't answer it (a goal with nothing ready and no recorded reason, a wait with no type), fix the record in that tick too, so the board answers it next time. "Not recorded" is never an answer. Batch them: send at most one message per tick. Nobody reads your chat, so start every message you write with `[agent]` and keep your reply at the end of a turn to one line.
 
 Emergencies are only these: data loss risk, a security deny on a root step, or the ledger or the box failing. Send an emergency as a loud phone notice as well.
 

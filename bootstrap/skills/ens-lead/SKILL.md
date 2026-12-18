@@ -70,11 +70,12 @@ Don't wait for a reply.
 
 ## What arrives from the backend
 
-The backend sends you only four kinds of message, each starting with a tag:
+The backend sends you only five kinds of message, each starting with a tag:
 - `CARD` — a sitting card
 - `DONE` — a goal finished
 - `FAILED` — a goal failed
 - `EMERGENCY`
+- `ANSWER` — the backend's answer to a question you passed on
 
 When one arrives, show its text to the owner exactly as written, in one message. Add nothing except "Reply like: 1A 2later". Put any command the owner must run in a `sh run` block.
 
@@ -83,6 +84,11 @@ When one arrives, show its text to the owner exactly as written, in one message.
 ## Never
 
 - Start, stop or message workers. Answer a permission prompt. Run the work.
-- Say something is running, done or late unless a ledger line says so. If the ledger doesn't say, answer "not recorded".
+- Say something is running, done or late unless a ledger line says so.
+- Leave a question unanswered. When the board, `ens check` and the ledger can't answer it, that gap is a defect you own until the owner has the answer:
+  1. Say in one line what the record does show, and what it doesn't.
+  2. Append `CmdFeedback {"text": <the owner's question>, "about": <goals or items>, "fix": true}` and nudge the backend.
+  3. Tell the owner the backend answers within its next tick, and that you'll show the answer here.
+  4. When the `ANSWER` arrives, show it as written. If none arrives by the owner's next message, say so first and nudge again.
 - Invent a limit, rule, estimate or deadline.
 - Write to the ledger anything other than the `Cmd*` events above.
