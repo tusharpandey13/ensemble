@@ -296,7 +296,8 @@ export function reduce(lines: string[]): State {
       case "HoldSet":
         if (typeof d.scope === "string") {
           s.holds[d.scope] = { scope: d.scope, end: str(d.end), ts };
-          if (/^G\d+$/.test(d.scope)) s.prio.shelved.push({ goal: d.scope, ts, line: n, how: "hold" });
+          const hg = /^(?:goal:)?(G\d+)$/.exec(d.scope);
+          if (hg) s.prio.shelved.push({ goal: hg[1], ts, line: n, how: "hold" });
         }
         return;
       case "HoldEnded":
@@ -346,9 +347,9 @@ export function reduce(lines: string[]): State {
   return s;
 }
 
-/** Is the goal held now: a hold on its id or on `all` that has not reached its end. */
+/** Is the goal held now: a hold on its id (`G4` or the platform's spelling `goal:G4`) or on `all` that has not reached its end. */
 export function isHeld(state: State, goal: string, nowMs: number): boolean {
-  for (const scope of [goal, "all"]) {
+  for (const scope of [goal, `goal:${goal}`, "all"]) {
     const h = state.holds[scope];
     if (!h) continue;
     const end = parseTs(h.end);

@@ -162,7 +162,7 @@ function stalledGoals(state: State, nowMs: number, add: (s: Anomaly["severity"],
     if (tg) owned.add(tg);
   }
   for (const g of Object.values(state.goals)) {
-    if (holdActive(state.holds.all, nowMs) || holdActive(state.holds[g.id], nowMs)) continue; // an owner hold stops the work on purpose
+    if (holdActive(state.holds.all, nowMs) || holdActive(state.holds[g.id], nowMs) || holdActive(state.holds[`goal:${g.id}`], nowMs)) continue; // an owner hold stops the work on purpose
     if (g.state === "open" && !moving.has(g.id) && !owned.has(g.id)) {
       add("error", "stalled-goal", g.id, state.prio.used ? "open goal with no running, ready or waiting task" : "open goal with no running, ready or waiting task and no sent owner item");
     }
@@ -258,7 +258,7 @@ function idleWithWork(state: State, nowMs: number, add: Add) {
   const found = new Map<string, boolean>(); // goal -> reported as error
   for (const t of Object.values(state.tasks)) {
     if (!t.goal || found.get(t.goal) === true) continue;
-    if (state.goals[t.goal]?.state !== "open" || holdActive(state.holds[t.goal], nowMs)) continue;
+    if (state.goals[t.goal]?.state !== "open" || holdActive(state.holds[t.goal], nowMs) || holdActive(state.holds[`goal:${t.goal}`], nowMs)) continue;
     // Work that rests only on legacy lines (no v) is a warning: nothing new as errors on a legacy ledger.
     if (hasWork(t.id) && (!t.legacy || !found.has(t.goal))) { found.set(t.goal, !t.legacy); add(t.legacy ? "warn" : "error", "idle-with-work", t.goal, `no run is open, but ${t.id} (${t.state}${t.state === "waiting" ? ` on ${describeWait(t.wait)}` : ""}) has work to do`); }
   }

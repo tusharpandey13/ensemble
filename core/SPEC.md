@@ -226,7 +226,7 @@ The leader of a program is the `lead`, and the lead writes only commands. Each d
 
 ### Score
 
-At `now`, for each open goal not under a hold (a hold on its id or on `all` that has not reached its `end`); done, failed, cancelled and held goals have no score:
+At `now`, for each open goal not under a hold (a hold on its id, written `G4` or `goal:G4`, or on `all` that has not reached its `end`); done, failed, cancelled and held goals have no score:
 
 - **Neglect** `s`: hours since the goal's latest `MilestoneReached`, else since `GoalAdded`. Waiting does not pause it.
 - **Rate** is the latest `PrioritySet.rate`, default 1 when none was set. An internal goal, or a program goal that serves others, has none.
