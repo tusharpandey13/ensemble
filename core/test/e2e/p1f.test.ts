@@ -16,7 +16,7 @@ describe("p1f the prioritizer setting", { skip }, () => {
     const a = append(d, "OwnerItemQueued", { ...q, kind: "decision" });
     assert.equal(a.code, 0, a.err);
     assert.match(a.err, /warning: d\.kind/);
-    const b = append(d, "OwnerItemQueued", q);
+    const b = append(d, "OwnerItemQueued", { ...q, item: "I2" });
     assert.equal(b.code, 0, b.err);
     assert.match(b.err, /warning/);
     const c = append(d, "OwnerItemQueued", q);

@@ -46,13 +46,13 @@ describe("p1g owner item id allocation", { skip }, () => {
     writeLedger(d, [L(10, "OwnerItemWithdrawn", { item: "I5" }, true)]);
     assert.equal(append(d, "OwnerItemQueued", { ...q, item: "I5" }).code, 2);
     assert.equal(append(d, "OwnerItemQueued", { ...q, item: "I9" }).code, 0);
-    const a = append(d, "OwnerItemAnswered", { item: "I9" });
+    const a = append(d, "OwnerItemWithdrawn", { item: "I9" });
     assert.equal(a.code, 0, a.err);
   });
   it("an event without d.item is still validated: enforce rejects a missing class", () => {
     const d = tmp();
     fs.writeFileSync(path.join(d, "ens.config.json"), JSON.stringify({ prioritizer: "enforce" }));
-    const r = append(d, "OwnerItemQueued", { kind: "identity", title: "t" });
+    const r = append(d, "OwnerItemQueued", { kind: "identity", title: "t", place: "p", minutes: 1 });
     assert.equal(r.code, 2, r.err);
     assert.match(r.err, /d\.class/);
     assert.equal(readLedger(d).length, 0);
