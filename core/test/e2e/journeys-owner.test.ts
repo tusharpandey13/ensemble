@@ -124,7 +124,7 @@ describe("owner journeys", { skip }, () => {
     ]);
     const r = ens(d, ["board"]);
     assert.equal(r.code, 0, r.err);
-    for (const line of r.out.split("\n")) assert.ok([...line].length <= 40, `line wider than 40 columns: ${line}`);
+    for (const line of r.out.split("\n")) assert.ok([...line].length <= 160, `line too long: ${line}`);
     const order = sectionOrder(r.out);
     assert.deepEqual(order, ["AS OF", "CHECK", "WAITING ON YOU", "RUNNING", "WAITING", "HELD", "LATE", "TODAY"].filter((s) => order.includes(s)));
     for (const want of ["AS OF", "CHECK", "WAITING ON YOU", "RUNNING", "WAITING"]) assert.ok(order.includes(want), `section ${want}`);

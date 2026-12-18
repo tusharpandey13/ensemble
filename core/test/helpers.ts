@@ -213,14 +213,14 @@ export function stateJson(dir: string): any {
 
 /** Board section heading lines, found by regex on the trimmed line. */
 export const HEADINGS: Record<string, RegExp> = {
-  "AS OF": /^AS OF\b/,
-  CHECK: /^CHECK\b/,
-  "WAITING ON YOU": /^WAITING ON YOU\b/,
-  RUNNING: /^RUNNING\b/,
-  WAITING: /^WAITING(?! ON YOU)\b/,
-  HELD: /^HELD\b/,
-  LATE: /^LATE\b/,
-  TODAY: /^TODAY\b/,
+  "AS OF": /^As of\b/,
+  CHECK: /^## CHECK\b/,
+  "WAITING ON YOU": /^## WAITING ON YOU\b/,
+  RUNNING: /^## RUNNING\b/,
+  WAITING: /^## WAITING(?! ON YOU)\b/,
+  HELD: /^## HELD\b/,
+  LATE: /^## LATE\b/,
+  TODAY: /^## TODAY\b/,
 };
 export function sections(board: string): Record<string, string> {
   const lines = board.split("\n");

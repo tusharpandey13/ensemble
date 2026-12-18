@@ -21,7 +21,7 @@ describe("p1b owner tap and defaults", { skip }, () => {
     assert.equal(append(d, "Note", { kind: "decision", basis: "recommended", choice: "B", why: "cheaper" }).code, 0);
     assert.equal(append(d, "Note", { kind: "default-taken", choice: "C" }).code, 0);
     const b = fs.readFileSync(path.join(d, "BOARD.md"), "utf8");
-    assert.match(b, /DECIDED FOR YOU\n {2}default: B/);
+    assert.match(b, /## DECIDED FOR YOU\n\n- default taken: B/);
   });
 });
 
