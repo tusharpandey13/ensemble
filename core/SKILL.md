@@ -54,6 +54,6 @@ When `check` reports `stalled-goal`, an open goal has no running, ready or waiti
 ```
 ens append TaskStarted '{"task":"G3.T2","run":"r1","agent":"w1","budget_min":45}'
 ens append TaskWaiting '{"task":"G3.T3","on":[{"task":"G3.T2"},{"item":"I23"}]}'
-ens append CmdHold '{"scope":"G3","end":"tomorrow","now":true}' --by lead
+ens append CmdHold '{"scope":"G3","end":"2026-12-19T09:00:00+05:30","now":true}' --by lead
 ens check --json
 ```
