@@ -1,0 +1,15 @@
+{"ts":"2026-12-01T09:00:00+05:30","by":"backend","ev":"BackendInit","d":{}}
+{"ts":"2026-12-01T09:01:00+05:30","by":"lead","ev":"CmdGoal","d":{"text":"synthetic goal one"}}
+{"ts":"2026-12-01T09:02:00+05:30","by":"backend","ev":"GoalAdded","d":{"goal":"G1","cmd_ts":"2026-12-01T09:01:00+05:30"}}
+{"ts":"2026-12-01T09:02:10+05:30","by":"backend","ev":"CmdDone","d":{"cmd_ts":"2026-12-01T09:01:00+05:30"}}
+{"ts":"2026-12-01T09:03:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.A","goal":"G1"}}
+{"ts":"2026-12-01T09:04:00+05:30","by":"backend","ev":"TaskStarted","d":{"task":"G1.A","run":"r1","agent":"agent-1"}}
+{"ts":"2026-12-01T09:20:00+05:30","by":"backend","ev":"RunEnded","d":{"task":"G1.A","run":"r1","status":"needs_owner"}}
+{"ts":"2026-12-01T09:21:00+05:30","by":"backend","ev":"OwnerItemQueued","d":{"id":"I1","kind":"decision","title":"pick one","place":"desk","minutes":2}}
+{"ts":"2026-12-01T09:22:00+05:30","by":"backend","ev":"OwnerItemSent","d":{"ids":["I1"]}}
+{"ts":"2026-12-01T09:23:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.A","on":"waiting for the owner answer"}}
+{"ts":"2026-12-01T10:00:00+05:30","by":"backend","ev":"OwnerItemAnswered","d":{"id":"I1","choice":"a"}}
+this line is not json at all
+{"ts":"2026-12-01T10:05:00+05:30","by":"backend","ev":"TaskReady","d":{"task":"G1.A"}}
+{"ts":"2026-12-01T10:06:00+05:30","by":"backend","ev":"Note","d":{"kind":"legacy","text":"10:06 invented clock time in free text"}}
+{"ts":"2026-12-01T10:07:00+05:30","by":"backend","ev":"GoalAdded","d":{"goal":"G2","unknown_legacy_field":true}}
