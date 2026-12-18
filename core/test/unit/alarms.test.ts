@@ -175,7 +175,8 @@ describe("clock and storms", () => {
 describe("stalled-goal once the prioritizer is in use", () => {
   test("a sent owner item no longer excuses a goal with no work", () => {
     const ls = [goal(0, "G1"), ...rate(0.1, "G1", 5), ...ms(0.2, "G1"), L(1, "OwnerItemQueued", { item: "I1", kind: "identity", title: "t", place: "p", minutes: 1, goal: "G1", class: "identity" }), L(1.1, "OwnerItemSent", { item: "I1" })];
-    assert.ok(check(reduce(ls), { now: at(2) }).some((a) => a.code === "stalled-goal"));
+    assert.ok(check(reduce(ls), { now: at(2), prioritizer: "enforce" }).some((a) => a.code === "stalled-goal"));
+    assert.ok(!check(reduce(ls), { now: at(2) }).some((a) => a.code === "stalled-goal"), "the default (warn) keeps the old rule");
     const legacy = [goal(0, "G1"), L(1, "OwnerItemQueued", { item: "I1", kind: "identity", title: "t", place: "p", minutes: 1, goal: "G1" }), L(1.1, "OwnerItemSent", { item: "I1" })];
     assert.ok(!check(reduce(legacy), { now: at(2) }).some((a) => a.code === "stalled-goal"), "unchanged without the prioritizer");
   });
@@ -209,11 +210,11 @@ describe("append rules (owner tap, default taken)", () => {
     assert.match(validateEvent("backend", "Note", { kind: "decision", basis: "recommended", choice: "B", item: "I1" }) ?? "", /item/);
     assert.match(validateEvent("backend", "Note", { kind: "decision", choice: "B" }) ?? "", /item/, "the old decision note is unchanged");
   });
-  test("the board shows defaults taken under DECIDED FOR YOU, and only prepared taps under WAITING ON YOU", () => {
+  test("the board shows defaults taken under DECIDED FOR YOU, and, under enforce, only taps with a class under WAITING ON YOU", () => {
     const ls = [goal(0, "G1"), ...rate(0.1, "G1", 5),
       L(1, "OwnerItemQueued", { ...q, goal: "G1" }), L(1, "OwnerItemQueued", { ...q, item: "I2", goal: "G1", class: "identity" }),
       L(1.5, "Note", { kind: "decision", basis: "recommended", choice: "option B", why: "cheaper" }), L(1.6, "Note", { kind: "default-taken", choice: "option C" })];
-    const text = board(reduce(ls), [], at(2));
+    const text = board(reduce(ls), [], at(2), true);
     const waiting = text.split("WAITING ON YOU")[1].split("DECIDED FOR YOU")[0];
     assert.match(waiting, /I2/);
     assert.doesNotMatch(waiting, /I1/);

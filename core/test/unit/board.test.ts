@@ -55,7 +55,7 @@ test("every line is at most 40 columns; long text is cut with an ellipsis", () =
   assert.match(out, /x…\n/);
 });
 
-test("GOALS: one line per open goal with rate, hours since milestone, owner", () => {
+test("GOALS: open goals best first with the score, hours since milestone, owner", () => {
   const out = render([
     L(T(1), "GoalAdded", { goal: "G1", text: "alpha" }),
     L(T(1), "GoalAdded", { goal: "G2", text: "beta" }),
@@ -70,6 +70,6 @@ test("GOALS: one line per open goal with rate, hours since milestone, owner", ()
     L(T(9), "GoalOwnerSet", { goal: "G2", agent: "backend:G2", why: "w", cmd_ts: T(9) }),
   ], T(12));
   const rows = out.split("\n").slice(out.split("\n").indexOf("GOALS") + 1).filter((l) => l.startsWith("  ")).slice(0, 3);
-  assert.deepEqual(rows, ["  G1 r8 5h ms backend alpha", "  G2 - 4h ms backend:G2 beta", "  G3 - 11h add backend gamma"]);
+  assert.deepEqual(rows, ["  G1 11.3 5h ms backend alpha", "  G2 1.9 4h ms backend:G2 beta", "  G3 1.9 11h add backend gamma"]);
   assert.ok(!out.includes("closed"));
 });

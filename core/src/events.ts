@@ -312,8 +312,7 @@ function checkType(field: string, type: string, v: unknown): string | null {
 }
 
 /** Validate an event as `append` does. Returns an error message or null. */
-/** `append` is true for a line being written now: it adds the rules that only bind new lines (an owner tap needs a class). */
-export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = false, known?: LegacyLookup, append = false): string | null {
+export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = false, known?: LegacyLookup): string | null {
   lookupCtx = { name: typeof name === "string" ? name : "", known };
   const side = sideOf(by);
   if (side === null) return `by: must be lead, backend or backend:<goal> like backend:G3, got ${quote(by)}`;
@@ -351,11 +350,6 @@ export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = f
   }
   const pe = priorityShape(name, d);
   if (pe) return pe;
-  if (append && !legacy && name === "OwnerItemQueued") {
-    if (d.kind === "decision") return "d.kind: decision is not an owner item; nothing waits on the owner for a preference. Take the recommended default and record it: Note {\"kind\":\"decision\",\"basis\":\"recommended\",\"choice\":...,\"why\":...}";
-    if (!has(d, "class")) return `d.class: required (one of ${OWNER_CLASSES.join("|")}); an owner item is only for what only the owner can give`;
-    if (has(d, "for") && !has(d, "goal")) return "d.goal: an item with for needs goal, the program goal of this ledger it holds up";
-  }
   if (name === "Note" && d.kind === "decision" && d.basis === "recommended") {
     if (typeof d.choice !== "string" || d.choice.trim() === "") return "d.choice: a default-taken decision needs the option taken, a non-empty string";
     if (has(d, "item") || has(d, "rule")) return 'd.basis: "recommended" is a default taken with no owner item and no rule; leave out item and rule';
@@ -369,6 +363,18 @@ export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = f
       return `d.${f}: must not start with a clock time; the tool stamps times`;
     }
   }
+  return null;
+}
+
+/**
+ * Rules that bind only a new owner item (the ledger's `prioritizer` setting decides whether a breach is a warning or a rejection; "off" skips them):
+ * a preference is never an owner item, and an item names its class. Returns a message or null.
+ */
+export function ownerItemRules(name: string, d: Obj): string | null {
+  if (name !== "OwnerItemQueued") return null;
+  if (d.kind === "decision") return "d.kind: decision is not an owner item; nothing waits on the owner for a preference. Take the recommended default and record it: Note {\"kind\":\"decision\",\"basis\":\"recommended\",\"choice\":...,\"why\":...}";
+  if (!has(d, "class")) return `d.class: required (one of ${OWNER_CLASSES.join("|")}); an owner item is only for what only the owner can give`;
+  if (has(d, "for") && !has(d, "goal")) return "d.goal: an item with for needs goal, the program goal of this ledger it holds up";
   return null;
 }
 
@@ -470,7 +476,7 @@ export function eventHelp(name?: string): string | null {
   return `usage: ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]\n${Object.keys(EVENTS).map(one).join("\n")}\n${TYPES}`;
 }
 const HELP_NOTES: { [ev: string]: string } = {
-  OwnerItemQueued: 'when you append, class is required and kind "decision" is rejected: only what only the owner can give waits on them. A preference takes the recommended default: Note {"kind":"decision","basis":"recommended","choice":"..","why":".."}. With for, the item serves a sub-program (goal = its program goal here)',
+  OwnerItemQueued: 'unless the ledger's ens.config.json sets "prioritizer":"off", class is required and kind "decision" is refused (a warning under the default "warn", a rejection under "enforce"): only what only the owner can give waits on them. A preference takes the recommended default: Note {"kind":"decision","basis":"recommended","choice":"..","why":".."}. With for, the item serves a sub-program (goal = its program goal here)',
   TaskWaiting: 'on may be {"item":"I3","ledger":"<abs ENS_DIR of the ledger that holds the item>"}: a tap queued in the top ledger',
   Note: 'a default taken: {"kind":"decision","basis":"recommended","choice":"..","why":".."} (no item, no rule); {"kind":"default-taken",...} is accepted too',
 };

@@ -1,5 +1,5 @@
 // ens CLI: argument parsing, exit codes, nothing else.
-import { buildLine, crossCheck, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, parseTs, quote, validateEvent, waitFilePaths, waitLedgers, waitPins } from "./src/events.ts";
+import { buildLine, crossCheck, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, parseTs, quote, validateEvent, ownerItemRules, waitFilePaths, waitLedgers, waitPins } from "./src/events.ts";
 import { reduce } from "./src/reduce.ts";
 import type { State } from "./src/reduce.ts";
 import { check, filesToStat, needsPins } from "./src/check.ts";
@@ -10,7 +10,7 @@ import { alarmSet, nextDeadline } from "./src/alarms.ts";
 import { loadTree, neglectOverrides } from "./src/tree.ts";
 import type { Tree } from "./src/tree.ts";
 import { ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
-import { LedgerError, appendLine, confined, nowIso, readConfig, readLines, readOther, readPinsFile, requireLedger, statFile, treeIo, writeBoard } from "./src/ledger.ts";
+import { LedgerError, appendLine, confined, nowIso, prioMode, readConfig, readLines, readOther, readPinsFile, requireLedger, statFile, treeIo, writeBoard } from "./src/ledger.ts";
 
 const USAGE = `usage:
   ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]
@@ -86,6 +86,12 @@ const needsOthers = (state: State) =>
   Object.values(state.goals).some((g) => g.kind === "program" && g.state === "open") ||
   Object.values(state.tasks).some((t) => t.state === "waiting" && waitLedgers(t.wait).length > 0);
 
+/** The ledger's prioritizer setting. A config that cannot be read counts as missing here: the setting must never make a command fail. */
+function modeOf(dir: string, cfg: ReturnType<typeof readConfig>) {
+  if (cfg) return prioMode(cfg);
+  try { return prioMode(readConfig(dir)); } catch { return prioMode(null); }
+}
+
 function load(dir: string, runMinutes?: number, unsentMinutes?: number) {
   requireLedger(dir);
   const state = reduce(readLines(dir));
@@ -93,7 +99,7 @@ function load(dir: string, runMinutes?: number, unsentMinutes?: number) {
   const paths = filesToStat(state);
   const cfg = paths.length > 0 || needsPins(state) || state.prio.used || needsOthers(state) ? readConfig(dir) : null;
   for (const p of paths) files[p] = statFile(dir, p, cfg);
-  const facts: Facts = { now: nowIso(), runMinutes, unsentMinutes, files, pins: needsPins(state) ? readPinsFile(cfg) : null, pinsPath: cfg?.pins, tauHours: cfg?.tau_hours, ...otherLedgers(dir, state, cfg) };
+  const facts: Facts = { now: nowIso(), runMinutes, unsentMinutes, files, pins: needsPins(state) ? readPinsFile(cfg) : null, pinsPath: cfg?.pins, tauHours: cfg?.tau_hours, prioritizer: modeOf(dir, cfg), ...otherLedgers(dir, state, cfg) };
   return { state, facts, anomalies: check(state, facts) };
 }
 
@@ -118,12 +124,18 @@ function main(argv: string[]): number {
       try { d = JSON.parse(pos[1]); } catch { return reject(`d: not valid JSON: ${quote(pos[1])}`); }
       if (tooDeep(d)) return reject("d: nested too deeply (at most 32 levels)");
       let ids: ReturnType<typeof legacyIds> | undefined;
-      const err = validateEvent(by, pos[0], d, false, () => (ids ??= legacyIds(readLines(dir))), true);
+      const err = validateEvent(by, pos[0], d, false, () => (ids ??= legacyIds(readLines(dir))));
       if (err) return reject(err);
       if (!isObj(d)) return reject("d: must be a JSON object");
       const forLedger = isObj(d.for) ? [String(d.for.ledger)] : [];
       const needCfg = waitFilePaths(d.on).some((p) => p.startsWith("/")) || waitPins(d.on).length > 0 || waitLedgers(d.on).length > 0 || forLedger.length > 0;
-      const cfg = needCfg ? readConfig(dir) : null;
+      const cfg = needCfg || pos[0] === "OwnerItemQueued" ? readConfig(dir) : null;
+      const mode = prioMode(cfg);
+      if (mode !== "off") {
+        const rule = ownerItemRules(pos[0], d);
+        if (rule && mode === "enforce") return reject(rule);
+        if (rule) process.stderr.write(`ens: warning: ${rule} (the line is written; set "prioritizer":"enforce" in ens.config.json to reject it)\n`);
+      }
       for (const p of waitFilePaths(d.on)) {
         if (!confined(dir, p, cfg)) return reject(`d.on.file: must stay inside ENS_DIR or a root listed in ENS_DIR/ens.config.json, got ${quote(p)}`);
       }
@@ -151,7 +163,7 @@ function main(argv: string[]): number {
       if (lineTooLong(line)) return reject("line: longer than 16 KiB; shorten the text fields");
       appendLine(dir, line, () => {
         const { state, facts, anomalies } = load(dir);
-        writeBoard(dir, board(state, anomalies, facts.now));
+        writeBoard(dir, board(state, anomalies, facts.now, facts.prioritizer === "enforce", facts.tree, facts.tauHours));
       });
       out(line);
       return 0;
@@ -179,7 +191,7 @@ function main(argv: string[]): number {
     }
     case "board": {
       const { state, facts, anomalies } = load(dir);
-      const text = board(state, anomalies, facts.now);
+      const text = board(state, anomalies, facts.now, facts.prioritizer === "enforce", facts.tree, facts.tauHours);
       if (opt.write) writeBoard(dir, text);
       else out(text);
       return 0;
@@ -199,7 +211,7 @@ function main(argv: string[]): number {
       const st = reduce(readLines(dir));
       const cfg = readConfig(dir);
       const o = otherLedgers(dir, st, cfg);
-      const nd = nextDeadline(st, nowIso(), { tauHours: cfg?.tau_hours, tree: o.tree, remote: o.remote });
+      const nd = nextDeadline(st, nowIso(), { tauHours: cfg?.tau_hours, tree: o.tree, remote: o.remote, prioritizer: modeOf(dir, cfg) });
       out(opt.json ? JSON.stringify(nd) : nd.at ? `${nd.at} ${nd.why}` : "none");
       return 0;
     }
@@ -211,7 +223,7 @@ function main(argv: string[]): number {
       const now = nowIso();
       const tree = otherLedgers(dir, st, cfg).tree;
       const alarmOf: { [g: string]: string } = {};
-      if (st.prio.used) for (const a of alarmSet(st, now, { tauHours: cfg?.tau_hours, tree }).alarms) if (a.goal && !alarmOf[a.goal]) alarmOf[a.goal] = a.code;
+      if (st.prio.used) for (const a of alarmSet(st, now, { tauHours: cfg?.tau_hours, tree, prioritizer: modeOf(dir, cfg) }).alarms) if (a.goal && !alarmOf[a.goal]) alarmOf[a.goal] = a.code;
       const lines = focus(st, opt.agent, now, { tauHours: cfg?.tau_hours, neglectHours: tree ? neglectOverrides(st, tree, parseTs(now) ?? 0) : undefined, tree, alarmOf });
       if (!lines) throw new Usage(`--agent must be leader, backend or backend:<goal> like backend:G3, got ${quote(opt.agent)}`);
       out(lines.join("\n"));

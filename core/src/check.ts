@@ -15,6 +15,7 @@ export type Facts = {
   unsentMinutes?: number; // default 30
   pinsPath?: string; // the configured pins file, for the message when it cannot be read
   tauHours?: number; // the prioritizer's neglect time constant from the config
+  prioritizer?: "off" | "warn" | "enforce"; // the ledger's setting; missing = warn. Off: no alarms
   tree?: Tree; // the sub-ledgers of this ledger's program goals, read by the caller
   remote?: { [ledger: string]: State | null }; // ledgers that item waits point at, by ENS_DIR; null when unreadable
 };
@@ -148,14 +149,15 @@ function cycles(state: State): string[][] {
 }
 
 /** An open goal with no running/ready/waiting task and no sent owner item of its own. */
-function stalledGoals(state: State, nowMs: number, add: (s: Anomaly["severity"], c: string, subj: string, d: string) => void) {
+/** `strict`: the ledger enforces the prioritizer, so no sent owner item excuses a goal with no work. */
+function stalledGoals(state: State, nowMs: number, strict: boolean, add: (s: Anomaly["severity"], c: string, subj: string, d: string) => void) {
   const moving = new Set<string>();
   const owned = new Set<string>();
   for (const t of Object.values(state.tasks)) {
     if (t.goal && ["running", "ready", "waiting"].includes(t.state)) moving.add(t.goal);
   }
   for (const it of Object.values(state.items)) {
-    if (state.prio.used) continue; // nothing waits on the owner once the prioritizer is in use: a goal with no work is stalled whatever is sent
+    if (strict) continue; // nothing waits on the owner once the prioritizer is in use: a goal with no work is stalled whatever is sent
     if (it.state !== "sent") continue; // an item not yet on a card is nobody's wait
     if (it.goal) owned.add(it.goal);
     const tg = it.task ? state.tasks[it.task]?.goal : undefined;
@@ -163,8 +165,8 @@ function stalledGoals(state: State, nowMs: number, add: (s: Anomaly["severity"],
   }
   for (const g of Object.values(state.goals)) {
     if (holdActive(state.holds.all, nowMs) || holdActive(state.holds[g.id], nowMs) || holdActive(state.holds[`goal:${g.id}`], nowMs)) continue; // an owner hold stops the work on purpose
-    if (g.state === "open" && !moving.has(g.id) && !owned.has(g.id)) {
-      add("error", "stalled-goal", g.id, state.prio.used ? "open goal with no running, ready or waiting task" : "open goal with no running, ready or waiting task and no sent owner item");
+    if (g.state === "open" && g.kind !== "program" && !moving.has(g.id) && !owned.has(g.id)) { // a program goal holds no tasks: program-unreadable and program-empty cover it
+      add("error", "stalled-goal", g.id, strict ? "open goal with no running, ready or waiting task" : "open goal with no running, ready or waiting task and no sent owner item");
     }
   }
 }
@@ -355,7 +357,8 @@ export function check(state: State, facts: Facts): Anomaly[] {
       add("error", "stale-backend", "backend", last === null ? "a run is open and the backend never wrote" : `a run is open and the backend's last line is ${Math.floor((nowMs - last) / MIN)} min old`);
     }
   }
-  stalledGoals(state, nowMs, add);
+  const enforced = state.prio.used && facts.prioritizer === "enforce";
+  stalledGoals(state, nowMs, enforced, add);
   for (const h of Object.values(state.holds)) {
     const end = parseTs(h.end);
     if (end !== null && nowMs >= end) add("warn", "expired-hold", h.scope, `hold ended ${Math.floor((nowMs - end) / MIN)} min ago and no HoldEnded was written; it no longer suppresses checks`);
@@ -364,8 +367,8 @@ export function check(state: State, facts: Facts): Anomaly[] {
   guard("unsent-item", () => unsentItems(state, nowMs, facts.unsentMinutes ?? 30, add));
   guard("idle-with-work", () => idleWithWork(state, nowMs, add));
   guard("budget-cap", () => budgetCaps(state, add));
-  if (state.prio.used) guard("goal-cycle", () => { for (const c of goalCycles(state)) add("error", "goal-cycle", c.join(" -> "), "goals serve or block each other in a cycle; no goal can rank through it. Break one serves, wait or dep"); });
-  if (state.prio.used || facts.tree) guard("prioritizer", () => prioChecks(state, facts, add));
+  if (state.prio.used && facts.prioritizer !== "off") guard("goal-cycle", () => { for (const c of goalCycles(state)) add(enforced ? "error" : "warn", "goal-cycle", c.join(" -> "), "goals serve or block each other in a cycle; no goal can rank through it. Break one serves, wait or dep"); });
+  if ((state.prio.used && facts.prioritizer !== "off") || facts.tree) guard("prioritizer", () => prioChecks(state, facts, add));
   if (!facts.pins && needsPins(state)) add("error", "check-failed", "pin-wait", facts.pinsPath ? `a task waits on a pin but the pins file ${facts.pinsPath} is not a readable regular file` : "a task waits on a pin but ens.config.json has no readable pins file");
   for (const n of state.bypass) add("error", "bypass", `line:${n}`, "line without v after the tool took over the ledger");
   for (const b of state.bad) add(b.legacy ? "warn" : "error", "bad-line", `line:${b.line}`, b.reason);

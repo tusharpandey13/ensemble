@@ -30,7 +30,7 @@ export type Scored = {
   neglect_h: number; // hours since the last MilestoneReached, else since the goal opened
   last_outcome: string | null; // ts of the last MilestoneReached
   r: number; // rate x (1 + neglect/tau), x5 inside a fixed_date window; 0 for an internal goal
-  r_eff: number; // r plus the r_eff of every goal this one serves or blocks
+  r_eff: number; // the larger of r and the r_eff of every goal this one serves or blocks
   via: string | null; // the goal the inherited part comes from (largest), when there is one
   expedite: boolean;
 };
@@ -184,7 +184,8 @@ export function score(state: State, now: string, opts: Opts = {}): Ranking {
     };
   }
 
-  // r_eff(g) = r(g) + sum of r_eff(h) over the goals h that g serves or blocks. A cycle is cut where it closes.
+  // r_eff(g) = max(r(g), max r_eff(h)) over the goals h that g serves or blocks. A goal ties its biggest dependant and never outranks it
+  // (the older goal wins the tie). `via` names the dependant only when it raised the score above the goal's own r. A cycle is cut where it closes.
   const memo: { [g: string]: { v: number; via: string | null } } = Object.create(null);
   const onStack = new Set<string>();
   const eff = (g: string): { v: number; via: string | null } => {
@@ -192,15 +193,13 @@ export function score(state: State, now: string, opts: Opts = {}): Ranking {
     onStack.add(g);
     let v = base[g].r;
     let via: string | null = null;
-    let best = 0;
     for (const h of e[g] ?? []) {
       if (!base[h] || onStack.has(h)) continue;
       const x = eff(h).v;
-      v += x;
-      if (x > best || (x === best && via !== null && goalNum(h) < goalNum(via))) { best = x; via = h; }
+      if (x > v + 1e-9 || (via !== null && Math.abs(x - v) <= 1e-9 && goalNum(h) < goalNum(via))) { v = Math.max(v, x); via = h; }
     }
     onStack.delete(g);
-    return (memo[g] = { v, via: best > 0 ? via : null });
+    return (memo[g] = { v, via });
   };
 
   const openedMs = (id: string) => parseTs(state.goals[id].opened ?? state.goals[id].ts) ?? 0;
