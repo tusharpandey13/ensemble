@@ -76,7 +76,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   CmdAt: L({ place: "s", minutes: "n" }),
   CmdRule: L({ quoted: "s" }),
   CmdFeedback: L({ text: "s" }, { about: "s", fix: "b" }),
-  CmdSet: L({ key: "s", value: "any" }),
+  CmdSet: L({ key: "s", value: "any", owner_words: "s+" }),
 });
 
 const COMMON_OPT: Fields = { why: "s", note: "s" };
@@ -238,7 +238,7 @@ function checkType(field: string, type: string, v: unknown): string | null {
 }
 
 /** Validate an event as `append` does. Returns an error message or null. */
-export function validateEvent(by: unknown, name: unknown, d: unknown): string | null {
+export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = false): string | null {
   if (by !== "lead" && by !== "backend") return `by: must be lead or backend, got ${quote(by)}`;
   if (typeof name !== "string" || !has(EVENTS, name)) {
     return `ev: unknown event ${quote(name)}; see the event table in core/SPEC.md`;
@@ -267,6 +267,11 @@ export function validateEvent(by: unknown, name: unknown, d: unknown): string | 
       return "d.__proto__: not allowed";
     }
   }
+  if (name === "OwnerItemAnswered" && !legacy) {
+    // An owner answer traces to the owner's words: it names the CmdAnswer it came from. A choice made for the owner is a Note decision.
+    if (has(d, "decided")) return "d.decided: not allowed; a choice taken for the owner is a Note kind=decision, not an answer";
+    if (typeof d.cmd_ts !== "string") return "d.cmd_ts: required (s); an answer names the CmdAnswer (the owner's words) it came from";
+  }
   if (name === "Note" && d.kind === "decision") {
     if (typeof d.item !== "string" || !RE_ITEM.test(d.item)) return `d.item: a decision note needs the item it closes, matching ${RE_ITEM}`;
     if (typeof d.choice !== "string" || d.choice === "") return "d.choice: a decision note needs the option taken, a non-empty string";
@@ -284,7 +289,7 @@ export function validateEvent(by: unknown, name: unknown, d: unknown): string | 
 export function validateLine(o: unknown): string | null {
   if (!isObj(o)) return "line is not a JSON object";
   if (parseTs(o.ts) === null) return `ts: must be an ISO time with offset, got ${quote(o.ts)}`;
-  return validateEvent(o.by, o.ev, o.d);
+  return validateEvent(o.by, o.ev, o.d, !("v" in o));
 }
 
 /** The serialised line `append` writes. Key order is fixed. */
@@ -296,14 +301,18 @@ export function lineTooLong(line: string): boolean {
   return Buffer.byteLength(line, "utf8") > MAX_LINE_BYTES;
 }
 
-/** Checks that need the ledger as it stands (append reads it): a rule must rest on an owner's CmdRule, a decision on a rule. */
+/** Checks that need the ledger as it stands (append reads it): a rule must rest on an owner's CmdRule, an answer on a CmdAnswer or CmdFeedback, a decision on a rule. */
 export function crossCheck(name: string, d: Obj, lines: string[]): string | null {
-  if (name !== "RuleAdopted" && !(name === "Note" && d.kind === "decision")) return null;
+  if (name !== "RuleAdopted" && name !== "OwnerItemAnswered" && !(name === "Note" && d.kind === "decision")) return null;
   const seen: { ts: string; ev: string; d: Obj }[] = [];
   for (const raw of lines) {
     let o: unknown;
     try { o = JSON.parse(raw); } catch { continue; }
     if (isObj(o) && typeof o.ts === "string" && typeof o.ev === "string" && isObj(o.d)) seen.push({ ts: o.ts, ev: o.ev, d: o.d });
+  }
+  if (name === "OwnerItemAnswered") {
+    const cmd = seen.find((x) => x.ts === d.cmd_ts && ((x.ev === "CmdAnswer" && x.d.item === d.item) || (x.ev === "CmdFeedback" && x.d.about === d.item)));
+    return cmd ? null : `d.cmd_ts: names no CmdAnswer (or CmdFeedback about the item) for ${quote(d.item)} in the ledger, got ${quote(d.cmd_ts)}; an answer rests on the owner's words`;
   }
   if (name === "RuleAdopted") {
     const cmd = seen.find((x) => x.ev === "CmdRule" && x.ts === d.cmd_ts);

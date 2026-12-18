@@ -10,7 +10,7 @@ test("accepts valid events", () => {
   ok("backend", "TaskStarted", { task: "G3.T2", run: "r1", agent: "w" });
   ok("backend", "RunEnded", { task: "G3.T2", run: "r1", status: "done", commits: ["a"] });
   ok("backend", "Note", { kind: "x", anything: [1, 2] });
-  ok("lead", "CmdSet", { key: "k", value: null });
+  ok("lead", "CmdSet", { key: "k", value: null, owner_words: "set k" });
   ok("backend", "CmdDone", { cmd_ts: "2026-12-18T10:00:00+05:30" });
 });
 

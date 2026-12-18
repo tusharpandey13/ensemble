@@ -21,7 +21,7 @@ const SHA2 = "b".repeat(64);
 
 test("parsePins reads table rows by step name", () => {
   const p = parsePins(`| Step | Run | Hash |\n|---|---|---|\n| StepOne (a described step) | R1 | \`${SHA1}\` ok |\n| StepOne | R2 | ${SHA2} |\n| bad name | x | ${SHA1} |\n| Short | x | nothex |\nprose ${SHA1}\n`);
-  assert.deepEqual(p.StepOne, [SHA1, SHA2]);
+  assert.deepEqual(p.StepOne, [SHA2]); // the last live row wins
   assert.equal(p.Short, undefined);
   assert.equal(Object.keys(p).length, 1);
 });
@@ -42,7 +42,7 @@ test("pin wait holds when a row exists (no was) or differs from was", () => {
   assert.deepEqual(codes(w({ pin: "StepOne" }), { pins: {} }).filter((c) => c.includes("cleared")), []);
   assert.deepEqual(codes(w({ pin: "StepOne", was: SHA1 }), { pins }).filter((c) => c.includes("cleared")), []);
   assert.deepEqual(codes(w({ pin: "StepOne", was: SHA2 }), { pins }), ["error cleared-wait G1.A"]);
-  assert.deepEqual(codes(w({ pin: "StepOne", was: SHA1 }), { pins: { StepOne: [SHA1, SHA2] } }), ["error cleared-wait G1.A"]);
+  assert.deepEqual(codes(w({ pin: "StepOne", was: SHA1 }), { pins: { StepOne: [SHA2] } }), ["error cleared-wait G1.A"]);
 });
 
 test("a pin wait with no pins file is reported, not silently quiet", () => {
@@ -87,7 +87,7 @@ test("C3: string waits and unlinked owner waits are rejected; a linked owner wai
   const sent = L(T(9, 3), "OwnerItemSent", { item: "I3" });
   const w = [G(), add("G1.A"), item, sent, wait([{ owner: "rerun" }, { item: "I3" }])];
   assert.deepEqual(codes(w), []); // typed, quiet while the item is sent
-  assert.deepEqual(codes([...w, L(T(11), "OwnerItemAnswered", { item: "I3" })]), ["error cleared-wait G1.A", "error idle-with-work G1"]);
+  assert.deepEqual(codes([...w, L(T(11), "OwnerItemAnswered", { item: "I3", cmd_ts: T(10, 50) })]), ["error cleared-wait G1.A", "error idle-with-work G1"]);
   // legacy lines: free text and a bare owner wait stay readable as untyped-wait
   const legacy = JSON.stringify({ ts: T(10), by: "backend", ev: "TaskWaiting", d: { task: "G1.A", on: "text" } });
   assert.ok(codes([G(), add("G1.A"), legacy]).includes("warn untyped-wait G1.A"));
@@ -117,11 +117,11 @@ test("C4 idle-with-work", () => {
   assert.deepEqual(idle([G(), add("G1.A"), ...item, wait({ item: "I1" })]), []);
   // waiting on a task that itself waits on a sent item: quiet
   assert.deepEqual(idle([G(), add("G1.A"), add("G1.B"), ...item, wait({ item: "I1" }, "G1.A"), wait({ task: "G1.A" }, "G1.B")]), []);
-  // waiting on an item not yet sent: work (the owner cannot see it)
-  assert.deepEqual(idle([G(), add("G1.A"), item[0], wait({ item: "I1" })]), ["error idle-with-work G1"]);
-  // an unlinked legacy owner wait is not quiet
+  // waiting on an item not yet sent: quiet here; unsent-item reports it once it is 30 min old
+  assert.deepEqual(idle([G(), add("G1.A"), item[0], wait({ item: "I1" })]), []);
+  // an unlinked legacy owner wait is not quiet (a legacy line: a warning)
   const legacy = JSON.stringify({ ts: T(10), by: "backend", ev: "TaskWaiting", d: { task: "G1.A", on: { owner: "x" } } });
-  assert.deepEqual(idle([G(), add("G1.A"), legacy]), ["error idle-with-work G1"]);
+  assert.deepEqual(idle([G(), add("G1.A"), legacy]), ["warn idle-with-work G1"]);
   // a pin wait that has not cleared is quiet; a held goal is skipped
   assert.deepEqual(idle([G(), add("G1.A"), wait({ pin: "StepOne" })]), []);
   assert.deepEqual(idle([G(), add("G1.A"), L(T(9, 2), "TaskReady", { task: "G1.A" }), L(T(9, 3), "HoldSet", { scope: "G1", end: T(23) })]), []);

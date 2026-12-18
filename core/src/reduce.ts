@@ -12,6 +12,7 @@ export type Task = {
   deps: string[]; owned_paths: string[]; items: string[];
   wait: unknown; waitTs: string | null; waitLine: number; ts: string;
   produces?: Obj; origin?: string; capRuns?: number;
+  legacy?: boolean; // the line that last set the task's state had no v
 };
 export type Run = {
   key: string; task: string; run: string; open: boolean; ts: string;
@@ -68,6 +69,7 @@ export function reduce(lines: string[]): State {
   const s = emptyState();
   let seenV = false;
   let prevLegacy = false; // legacy-ness of the nearest earlier parseable line; an unparseable line inherits it
+  let curLegacy = false; // legacy-ness of the line being applied
   let prevMs: number | null = null;
   let prevTs = "";
 
@@ -83,6 +85,7 @@ export function reduce(lines: string[]): State {
     const t = task(id, ts);
     t.state = state;
     t.ts = ts;
+    t.legacy = curLegacy;
     if (state !== "waiting") { t.wait = null; t.waitTs = null; t.waitLine = 0; }
     return t;
   };
@@ -134,6 +137,7 @@ export function reduce(lines: string[]): State {
       if (!known) return;
     }
 
+    curLegacy = legacy;
     const ts = typeof o.ts === "string" ? o.ts : "";
     const ms = parseTs(ts);
     if (ms !== null) {
@@ -156,8 +160,8 @@ export function reduce(lines: string[]): State {
     switch (ev) {
       case "CmdDone":
       case "CmdRefused":
-        // One settlement closes one command: the oldest still pending with that cmd_ts.
-        for (const c of s.commands) if (c.pending && c.ts === d.cmd_ts) { c.pending = false; break; }
+        // A line with v settles one command, the oldest still pending with that cmd_ts. A legacy line (no v) settles every one with that cmd_ts.
+        for (const c of s.commands) if (c.pending && c.ts === d.cmd_ts) { c.pending = false; if (!curLegacy) break; }
         return;
       case "GoalAdded":
         if (typeof d.goal === "string") s.goals[d.goal] = { id: d.goal, state: "open", text: str(d.text), rank: num(d.rank), ts };
@@ -179,7 +183,7 @@ export function reduce(lines: string[]): State {
         t.goal = str(d.goal); t.title = str(d.title); t.rank = num(d.rank);
         t.deps = strs(d.deps); t.owned_paths = strs(d.owned_paths); t.items = strs(d.items);
         if (isObj(d.produces)) t.produces = d.produces;
-        t.origin = str(d.origin); t.capRuns = num(d.cap_runs);
+        t.origin = str(d.origin); t.capRuns = num(d.cap_runs); t.legacy = curLegacy;
         if (typeof d.state === "string" && TASK_STATES.includes(d.state) && d.state !== "waiting") t.state = d.state;
         return;
       }

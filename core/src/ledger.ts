@@ -86,7 +86,7 @@ export function readConfig(dir: string): Config | null {
   if (Object.hasOwn(o, "roots")) {
     const v = (o as any).roots;
     if (!Array.isArray(v) || !v.every((x) => typeof x === "string" && path.isAbsolute(x))) throw new LedgerError("ens.config.json: roots must be an array of absolute directory paths");
-    cfg.roots = v;
+    cfg.roots = v.map((x: string) => { try { return fs.realpathSync(x); } catch { return x; } }); // a symlinked root works: its real path is the root
   }
   return cfg;
 }
@@ -117,7 +117,7 @@ export function statFile(dir: string, rel: string, cfg: Config | null = null): n
 export function readPinsFile(cfg: Config | null): { [step: string]: string[] } | null {
   if (!cfg?.pins) return null;
   try {
-    const fd = fs.openSync(cfg.pins, fs.constants.O_RDONLY);
+    const fd = fs.openSync(cfg.pins, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK); // never block on a FIFO; fstat then refuses it
     try {
       const st = fs.fstatSync(fd);
       if (!st.isFile() || st.size > 4 * 1024 * 1024) return null;
@@ -135,8 +135,9 @@ export function confined(dir: string, rel: string, cfg: Config | null = null): b
     const full = path.resolve(roots[0], rel);
     let probe = full;
     for (;;) {
-      try { return insideAny(roots, fs.realpathSync(probe)) && (insideAny(roots, full)); } catch (e: any) {
+      try { return insideAny(roots, fs.realpathSync(probe)); } catch (e: any) {
         if (e?.code !== "ENOENT") return false;
+        try { if (fs.lstatSync(probe).isSymbolicLink()) return false; } catch { /* absent: go up */ }
         const up = path.dirname(probe);
         if (up === probe) return false;
         probe = up;
