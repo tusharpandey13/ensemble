@@ -1,5 +1,5 @@
 // reduce(lines) -> State. Pure: no clock, no I/O.
-import { isObj, parseTs, tooDeep, validateLine, EVENTS } from "./events.ts";
+import { isObj, legacyIds, parseTs, tooDeep, validateLine, EVENTS } from "./events.ts";
 import type { Obj } from "./events.ts";
 
 type Dict<T> = { [k: string]: T };
@@ -67,6 +67,7 @@ const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeo
 
 export function reduce(lines: string[]): State {
   const s = emptyState();
+  let legacySet: ReturnType<typeof legacyIds> | undefined;
   let seenV = false;
   let prevLegacy = false; // legacy-ness of the nearest earlier parseable line; an unparseable line inherits it
   let curLegacy = false; // legacy-ness of the line being applied
@@ -130,7 +131,7 @@ export function reduce(lines: string[]): State {
     else if (typeof d.id === "string") itemIds = [d.id];
     else itemIds = strs(d.ids);
 
-    const reason = validateLine(o);
+    const reason = validateLine(o, () => (legacySet ??= legacyIds(lines)));
     if (reason !== null) {
       const known = Object.hasOwn(EVENTS, o.ev);
       s.bad.push({ line: n, reason, legacy });

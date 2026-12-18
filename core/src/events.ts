@@ -198,6 +198,32 @@ export function waitFilePaths(on: unknown): string[] {
   return out;
 }
 
+/** Ids that legacy (no `v`) ledger lines already hold, for ids that fail today's format. Read lazily: only when a format check fails. */
+export type LegacyIds = { item: Set<string>; task: Set<string> };
+export type LegacyLookup = () => LegacyIds;
+
+/** Ids named by legacy lines: items and tasks named by legacy lines (d.item, d.task). */
+export function legacyIds(lines: string[]): LegacyIds {
+  const out: LegacyIds = { item: new Set(), task: new Set() };
+  for (const raw of lines) {
+    let o: unknown;
+    try { o = JSON.parse(raw); } catch { continue; }
+    if (!isObj(o) || "v" in o || !isObj(o.d)) continue;
+    if (typeof o.d.item === "string") out.item.add(o.d.item); // any legacy line naming it: the reducer already tracks it as an item
+    if (typeof o.d.task === "string") out.task.add(o.d.task);
+  }
+  return out;
+}
+
+// Creating fields never take a legacy id: a new item or task must match the format.
+const CREATES = new Set(["OwnerItemQueued.item", "TaskAdded.task"]);
+let lookupCtx: { name: string; known?: LegacyLookup } = { name: "" };
+
+function legacyOk(field: string, kind: "item" | "task", v: unknown): boolean {
+  if (typeof v !== "string" || !lookupCtx.known || CREATES.has(`${lookupCtx.name}.${field}`)) return false;
+  return lookupCtx.known()[kind].has(v);
+}
+
 function checkType(field: string, type: string, v: unknown): string | null {
   const bad = (want: string) => `d.${field}: must be ${want}, got ${quote(v)}`;
   switch (type) {
@@ -209,9 +235,9 @@ function checkType(field: string, type: string, v: unknown): string | null {
     case "[s]": return Array.isArray(v) && v.every((x) => typeof x === "string") ? null : bad("an array of strings");
     case "[task]": return Array.isArray(v) && v.every((x) => typeof x === "string" && RE_TASK.test(x)) ? null : bad(`an array of task ids matching ${RE_TASK}`);
     case "goal": return typeof v === "string" && RE_GOAL.test(v) ? null : bad(`a goal id matching ${RE_GOAL}`);
-    case "task": return typeof v === "string" && RE_TASK.test(v) ? null : bad(`a task id matching ${RE_TASK}`);
+    case "task": return typeof v === "string" && (RE_TASK.test(v) || legacyOk(field, "task", v)) ? null : bad(`a task id matching ${RE_TASK} or an id a legacy line already holds (unknown legacy id)`);
     case "run": return typeof v === "string" && RE_RUN.test(v) ? null : bad(`a run id matching ${RE_RUN}`);
-    case "item": return typeof v === "string" && RE_ITEM.test(v) ? null : bad(`an item id matching ${RE_ITEM}`);
+    case "item": return typeof v === "string" && (RE_ITEM.test(v) || legacyOk(field, "item", v)) ? null : bad(`an item id matching ${RE_ITEM} or an id a legacy line already holds (unknown legacy id)`);
     case "at": return parseTs(v) !== null ? null : bad("an ISO time with offset like 2026-12-18T10:59:37+05:30");
     case "wait": return validateWait(v);
     case "int": return typeof v === "number" && Number.isInteger(v) ? null : bad("an integer");
@@ -238,7 +264,8 @@ function checkType(field: string, type: string, v: unknown): string | null {
 }
 
 /** Validate an event as `append` does. Returns an error message or null. */
-export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = false): string | null {
+export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = false, known?: LegacyLookup): string | null {
+  lookupCtx = { name: typeof name === "string" ? name : "", known };
   if (by !== "lead" && by !== "backend") return `by: must be lead or backend, got ${quote(by)}`;
   if (typeof name !== "string" || !has(EVENTS, name)) {
     return `ev: unknown event ${quote(name)}; see the event table in core/SPEC.md`;
@@ -273,7 +300,7 @@ export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = f
     if (typeof d.cmd_ts !== "string") return "d.cmd_ts: required (s); an answer names the CmdAnswer (the owner's words) it came from";
   }
   if (name === "Note" && d.kind === "decision") {
-    if (typeof d.item !== "string" || !RE_ITEM.test(d.item)) return `d.item: a decision note needs the item it closes, matching ${RE_ITEM}`;
+    if (typeof d.item !== "string" || !(RE_ITEM.test(d.item) || legacyOk("item", "item", d.item))) return `d.item: a decision note needs the item it closes, matching ${RE_ITEM} or an id a legacy line already holds (unknown legacy id)`;
     if (typeof d.choice !== "string" || d.choice === "") return "d.choice: a decision note needs the option taken, a non-empty string";
     if (parseTs(d.rule) === null) return "d.rule: a decision note needs the ts of the RuleAdopted line it acts under";
   }
@@ -286,10 +313,10 @@ export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = f
 }
 
 /** Validate a stored ledger line object (after JSON.parse). */
-export function validateLine(o: unknown): string | null {
+export function validateLine(o: unknown, known?: LegacyLookup): string | null {
   if (!isObj(o)) return "line is not a JSON object";
   if (parseTs(o.ts) === null) return `ts: must be an ISO time with offset, got ${quote(o.ts)}`;
-  return validateEvent(o.by, o.ev, o.d, !("v" in o));
+  return validateEvent(o.by, o.ev, o.d, !("v" in o), "v" in o ? known : undefined); // legacy lines get no leniency: they stay flagged
 }
 
 /** The serialised line `append` writes. Key order is fixed. */

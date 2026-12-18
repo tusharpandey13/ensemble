@@ -1,5 +1,5 @@
 // ens CLI: argument parsing, exit codes, nothing else.
-import { buildLine, crossCheck, isObj, tooDeep, lineTooLong, quote, validateEvent, waitFilePaths, waitPins } from "./src/events.ts";
+import { buildLine, crossCheck, legacyIds, isObj, tooDeep, lineTooLong, quote, validateEvent, waitFilePaths, waitPins } from "./src/events.ts";
 import type { Side } from "./src/events.ts";
 import { reduce } from "./src/reduce.ts";
 import type { State } from "./src/reduce.ts";
@@ -82,7 +82,8 @@ function main(argv: string[]): number {
       let d: unknown;
       try { d = JSON.parse(pos[1]); } catch { return reject(`d: not valid JSON: ${quote(pos[1])}`); }
       if (tooDeep(d)) return reject("d: nested too deeply (at most 32 levels)");
-      const err = validateEvent(by, pos[0], d);
+      let ids: ReturnType<typeof legacyIds> | undefined;
+      const err = validateEvent(by, pos[0], d, false, () => (ids ??= legacyIds(readLines(dir))));
       if (err) return reject(err);
       if (!isObj(d)) return reject("d: must be a JSON object");
       const needCfg = waitFilePaths(d.on).some((p) => p.startsWith("/")) || waitPins(d.on).length > 0;
