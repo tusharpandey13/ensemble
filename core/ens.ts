@@ -146,7 +146,7 @@ function main(argv: string[]): number {
       const needCfg = waitFilePaths(d.on).some((p) => p.startsWith("/")) || waitPins(d.on).length > 0 || waitLedgers(d.on).length > 0 || forLedger.length > 0;
       const sessionRun = pos[0] === "RunEnded" && typeof d.session === "string";
       const hashedPaths = pos[0] === "TaskStarted" && (typeof d.skill === "string" || typeof d.brief === "string");
-      const cfg = needCfg || pos[0] === "OwnerItemQueued" || sessionRun || hashedPaths ? readConfig(dir) : null;
+      const cfg = needCfg || pos[0] === "OwnerItemQueued" || pos[0] === "TaskStarted" || pos[0] === "RunEnded" ? readConfig(dir) : null;
       const mode = prioMode(cfg);
       if (mode !== "off") {
         const rules: string[] = [];
