@@ -72,7 +72,7 @@ describe("A1 backend run lifecycle", { skip }, () => {
   });
 
   it("a lead line is not a backend line for stale-backend", () => {
-    const d = withLedger([task(100, "G1.A"), L(60, "TaskStarted", { task: "G1.A", run: "r1", agent: "agent-1", budget_min: 500 }), LEAD(1, "CmdSet", { key: "k", value: 1 })]);
+    const d = withLedger([task(100, "G1.A"), L(60, "TaskStarted", { task: "G1.A", run: "r1", agent: "agent-1", budget_min: 500 }), LEAD(1, "CmdSet", { key: "k", value: 1, owner_words: "set k" })]);
     assert.ok(codes(check(d)).includes("stale-backend"));
   });
 
@@ -113,7 +113,10 @@ describe("A2 typed waits clear exactly when their condition holds", { skip }, ()
       const d = withLedger([...head, L(200, "OwnerItemQueued", { item: "I2", kind: "manual", title: "t", place: "p", minutes: 1 }), waiting(100, "G1.A", { item: "I2" })]);
       must(d, "OwnerItemSent", { item: "I2" });
       assert.ok(!cleared(d), "sent is not enough");
-      must(d, ev, { item: "I2" });
+      if (ev === "OwnerItemAnswered") {
+        const ans = must(d, "CmdAnswer", { item: "I2", choice: "a", owner_words: "a" }, "lead");
+        must(d, ev, { item: "I2", cmd_ts: ans.ts });
+      } else must(d, ev, { item: "I2" });
       assert.ok(cleared(d), ev);
     }
   });
@@ -188,7 +191,8 @@ describe("A2 typed waits clear exactly when their condition holds", { skip }, ()
     const d = withLedger([...head, L(200, "OwnerItemQueued", { item: "I2", kind: "manual", title: "t", place: "p", minutes: 1 }), waiting(100, "G1.A", [{ task: "G1.B" }, { item: "I2" }])]);
     must(d, "TaskDone", { task: "G1.B", check: "c" });
     assert.ok(!cleared(d), "one of two");
-    must(d, "OwnerItemAnswered", { item: "I2" });
+    const ans = must(d, "CmdAnswer", { item: "I2", choice: "a", owner_words: "a" }, "lead");
+    must(d, "OwnerItemAnswered", { item: "I2", cmd_ts: ans.ts });
     assert.ok(cleared(d), "both");
   });
 

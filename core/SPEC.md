@@ -91,7 +91,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `PrioritySet` | `goal` | `cmd_ts` s |
 | `OwnerItemQueued` | `item`, `kind` (`identity\|decision\|secret\|manual`), `title` s, `place` s, `minutes` n | `goal` s, `task`, `why_you` s, `options` o, `recommended` s, `blocks` s, `check` s, `preflight` s, `command` s |
 | `OwnerItemSent` | `item` | `sitting` s |
-| `OwnerItemAnswered` | `item` | `choice` s, `answer` s, `cmd_ts` s, `decided` s |
+| `OwnerItemAnswered` | `item`, `cmd_ts` s (a line with `v`) | `choice` s, `answer` s, `decided` s (legacy lines only) |
 | `OwnerItemWithdrawn` | `item` | |
 | `NoticeFailed` | | `card` s, `item` |
 | `JudgeAsked` | `task`, `menu` [s] | `brief` s |
@@ -105,6 +105,8 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 
 `Note` with `kind` `decision` records a choice the backend made for the owner under a rule: it needs `item`, `choice` and `rule` (the `ts` of a `RuleAdopted` line), and only the backend writes it. It closes the item as `decided`, never as `answered`.
 
+`OwnerItemAnswered` on a line with `v` is the owner's answer and nothing else: it needs `cmd_ts`, and `append` checks that it names a `CmdAnswer` for that item (or a `CmdFeedback` whose `about` is the item) in the ledger, so every answer traces to the owner's words. `decided` is rejected on such a line: a choice taken without the owner is only a `Note` `kind` `decision`. Legacy lines (no `v`) with `decided` or no `cmd_ts` stay readable.
+
 `produces` is `{"pin":"<STEP>"}` or `{"sitting_step":"<id>"}`: the task says it will produce that pin or sitting step. `origin` names the task a follow-up descends from; `cap_runs` is the run cap of a task family (the root task's value counts).
 | `CmdGoal` (lead) | `text` s | `rank` n |
 | `CmdHold` (lead) | `scope` s, `end` s, `now` b | |
@@ -114,7 +116,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `CmdAt` (lead) | `place` s, `minutes` n | |
 | `CmdRule` (lead) | `quoted` s | |
 | `CmdFeedback` (lead) | `text` s | `about` s, `fix` b |
-| `CmdSet` (lead) | `key` s, `value` any | |
+| `CmdSet` (lead) | `key` s, `value` any, `owner_words` s, non-empty | |
 
 ## Typed waits
 
@@ -128,7 +130,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `{"at": "<ISO time with offset>"}` | `now` is at or past it |
 | `{"file": "<path relative to ENS_DIR>"}` | the file exists and its mtime is at or after the next whole second following the wait line's `ts` (a file touched in the same second as the wait does not count) |
 | `{"note": {"kind": "...", ...}}` | a later `Note` whose fields include every given key with the same value |
-| `{"pin": "<STEP>"}` or `{"pin": "<STEP>", "was": "<sha256>"}` | the pins file has a table row for STEP whose sha256 differs from `was`; without `was`, any row for STEP |
+| `{"pin": "<STEP>"}` or `{"pin": "<STEP>", "was": "<sha256>"}` | the pins file has a live row for STEP whose sha256 differs from `was`; without `was`, any live row for STEP |
 | `{"sitting_step": "<id>"}` | a later `SittingStepDone` with that id |
 | `{"owner": "<what>"}` | a label only. `append` accepts it only inside an array with an `{"item": ...}` wait; that item decides. A bare owner wait on a legacy line never holds and is `warn untyped-wait` |
 
@@ -138,7 +140,7 @@ Waits on free text are rejected by `append`; legacy lines that have them stay re
 
 ### Config
 
-`ENS_DIR/ens.config.json`, missing by default: `{"pins":"/abs/path/PINS.md","roots":["/abs/dir"]}`. Both keys are optional; unknown keys, relative paths or a symlinked config are errors (exit 3). A `pin` wait without a `pins` path is rejected at `append`, naming the config. The pins file is a Markdown table; the first word of a row's first cell is the step name and the first 64-hex word in the row is its sha256. Nothing else is read from the environment.
+`ENS_DIR/ens.config.json`, missing by default: `{"pins":"/abs/path/PINS.md","roots":["/abs/dir"]}`. Both keys are optional; unknown keys, relative paths or a symlinked config are errors (exit 3). A `pin` wait without a `pins` path is rejected at `append`, naming the config. The pins file is a Markdown table; the first word of a row's first cell is the step name and the first 64-hex word in the row is its sha256. A row marked SUPERSEDED, RETIRED or VOID (any case, anywhere in the row) is not live and is skipped; with several live rows for a step the last one in the file is the pin. The pins path must be a regular file (checked with `fstat` after a non-blocking open); a FIFO, directory or other path is an error, `check-failed` `pin-wait` naming the path, never a hang. Roots in the config are resolved with `realpath` when it is loaded, so a symlinked root works whichever way a file is spelled; confinement still checks the real path of the target (a symlink, even a dangling one, that leaves the roots is refused). Nothing else is read from the environment.
 
 ## State (reduce)
 
@@ -148,8 +150,8 @@ Replay every parseable line in order. Lines that don't parse, or legacy lines th
 - **Tasks:** `added`, `ready`, `running`, `waiting`, `done`, `failed`, `cancelled`, from the last task event; `waiting` keeps its wait and the wait's `ts`. `TaskAdded.state` sets the initial state when given.
 - **Runs:** `task/run`, open from `TaskStarted` until an end line; keeps start `ts`, `agent`, `budget_min`.
 - **Items:** `queued` → `sent` → `answered`, `withdrawn` or `decided` (a decision note, see above).
-- **Holds:** `HoldSet` until `HoldEnded` for the same scope. `end` is an ISO time with offset, like an `at` wait (both `HoldSet.end` and `CmdHold.end`).
-- **Commands:** each `Cmd*` line is pending until a `CmdDone` or `CmdRefused` whose `cmd_ts` equals its `ts`. One `CmdDone` or `CmdRefused` settles exactly one command, the oldest still pending with that `ts`; two commands stamped in the same second need two settlements.
+- **Holds:** `HoldSet` until `HoldEnded` for the same scope. `end` is an ISO time with offset, like an `at` wait (both `HoldSet.end` and `CmdHold.end`). A hold counts only while now is before its `end`; after that it stops suppressing `idle-with-work` and `stalled-goal`, and `check` reports `expired-hold` (warn) until `HoldEnded` is written.
+- **Commands:** each `Cmd*` line is pending until a `CmdDone` or `CmdRefused` whose `cmd_ts` equals its `ts`. A `CmdDone` or `CmdRefused` with `v` settles exactly one command, the oldest still pending with that `ts`; two commands stamped in the same second need two settlements. A legacy one (no `v`) settles every pending command with that `ts`, as it always did.
 - **Backend:** `ts` of its last line and of its last `BackendTick`.
 
 ## Anomalies (check)
@@ -160,10 +162,11 @@ Replay every parseable line in order. Lines that don't parse, or legacy lines th
 | `dead-wait` | error | A waiting task has a `task`, `item` or `run` wait whose target is unknown, or was already closed before the wait line, so the wait can never hold. Found by `check` only; `append` does not read the ledger |
 | `wait-cycle` | error | Waiting tasks (via `task` waits, or `pin` and `sitting_step` waits followed to the open task whose `produces` names them) or open tasks (via `deps`) form a cycle; subject lists the cycle. With no `produces` link there is no edge |
 | `open-run` | error | A run open longer than its `budget_min`, else `--run-minutes` (default 120) |
+| `expired-hold` | warn | A hold whose `end` has passed with no `HoldEnded` |
 | `pending-cmd` | error | A command pending for more than 10 minutes |
 | `stalled-goal` | error | An open goal with no running, ready or waiting task and no sent owner item (an item still queued does not count): nobody can say why it isn't moving. Skipped while a hold with scope `all` or that goal id is set |
 | `unsent-item` | error | An item queued and not sent for more than N minutes (`--unsent-minutes`, default 30) |
-| `idle-with-work` | error | No run is open, and an open goal that is not held has a task with work: `ready`; `added` with all deps done; or `waiting` on something that is not quiet. Quiet waits: a sent item, a later `at`, a `pin`, `file`, `note` or `sitting_step` not yet seen, or a task that is itself quiet. A queued (unsent) item or a bare owner wait is not quiet |
+| `idle-with-work` | error | No run is open, and an open goal that is not held has a task with work: `ready`; `added` with all deps done; or `waiting` on something that is not quiet. Quiet waits: a sent or queued item, a later `at`, a `pin`, `file`, `note` or `sitting_step` not yet seen, or a task that is itself quiet. A queued item is quiet here at any age: `unsent-item` reports it once it is older than its limit (30 min); a bare owner wait is not quiet. When the task with work rests on a legacy line (no `v`), the finding is a warning, not an error; nothing new is an error on a legacy ledger |
 | `budget-cap` | error | A task family (tasks joined by `origin`) has more runs than its `cap_runs` plus one per `JudgeChose` in the family. Families without `cap_runs` have no cap |
 | `stale-backend` | error | A run is open and the backend's last line is more than 40 minutes old |
 | `bypass` | error | A JSON object line without `v` after the first line with `v`, whether or not it is event-shaped |

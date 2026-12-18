@@ -41,7 +41,7 @@ test("array waits need all; owner and legacy never hold", () => {
   const done = L(T(11), "TaskDone", { task: "G1.B", check: "x" });
   const pre = [L(T(9), "TaskAdded", { task: "G1.B", goal: "G1" }), L(T(9), "OwnerItemQueued", { item: "I1", kind: "decision", title: "t", place: "p", minutes: 1 }), L(T(9), "OwnerItemSent", { item: "I1" })];
   assert.deepEqual(codes([...pre, wait([{ task: "G1.B" }, { item: "I1" }]), done]), []);
-  assert.deepEqual(codes([...pre, wait([{ task: "G1.B" }, { item: "I1" }]), done, L(T(11, 1), "OwnerItemAnswered", { item: "I1" })]), ["error cleared-wait G1.A"]);
+  assert.deepEqual(codes([...pre, wait([{ task: "G1.B" }, { item: "I1" }]), done, L(T(11, 1), "OwnerItemAnswered", { item: "I1", cmd_ts: T(11) })]), ["error cleared-wait G1.A"]);
   const legacyOwner = JSON.stringify({ ts: T(10), by: "backend", ev: "TaskWaiting", d: { task: "G1.A", on: { owner: "x" } }, v: 1 });
   assert.ok(codes([legacyOwner]).includes("warn untyped-wait G1.A"));
   assert.deepEqual(codes([wait("legacy", T(10))]).filter((c) => c.includes("untyped")), ["warn untyped-wait G1.A"]);
@@ -130,7 +130,7 @@ test("stalled-goal: open goal with nothing moving and no open owner item", () =>
   assert.deepEqual(codes([goal, item({ goal: "G1" }), sent]), []);
   assert.deepEqual(codes([goal, task("added"), item({ task: "G1.A" }), sent]).filter((c) => c.includes("stalled")), []);
   assert.deepEqual(codes([goal, item({ goal: "G1" })]), ["error stalled-goal G1", "error unsent-item I1"]); // queued, never sent: nobody is told
-  assert.deepEqual(codes([goal, item({ goal: "G1" }), L(T(10, 3), "OwnerItemAnswered", { item: "I1" })]), ["error stalled-goal G1"]);
+  assert.deepEqual(codes([goal, item({ goal: "G1" }), L(T(10, 3), "OwnerItemAnswered", { item: "I1", cmd_ts: T(10, 2) })]), ["error stalled-goal G1"]);
   assert.deepEqual(codes([goal, L(T(10, 3), "GoalDone", { goal: "G1" })]), []);
 });
 

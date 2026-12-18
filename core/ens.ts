@@ -65,7 +65,7 @@ function load(dir: string, runMinutes?: number, unsentMinutes?: number) {
   const paths = filesToStat(state);
   const cfg = paths.length > 0 || needsPins(state) ? readConfig(dir) : null;
   for (const p of paths) files[p] = statFile(dir, p, cfg);
-  const facts: Facts = { now: nowIso(), runMinutes, unsentMinutes, files, pins: needsPins(state) ? readPinsFile(cfg) : null };
+  const facts: Facts = { now: nowIso(), runMinutes, unsentMinutes, files, pins: needsPins(state) ? readPinsFile(cfg) : null, pinsPath: cfg?.pins };
   return { state, facts, anomalies: check(state, facts) };
 }
 

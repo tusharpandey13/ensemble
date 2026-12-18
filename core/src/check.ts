@@ -9,6 +9,7 @@ export type Facts = {
   files?: { [path: string]: number | null }; // mtime in ms, null when absent; keyed by the path as written in the wait
   pins?: { [step: string]: string[] } | null; // step -> sha256 of each pins-file row; null/absent: no pins file configured
   unsentMinutes?: number; // default 30
+  pinsPath?: string; // the configured pins file, for the message when it cannot be read
 };
 
 const MIN = 60_000;
@@ -42,7 +43,7 @@ function leafHolds(w: unknown, t: Task, state: State, nowMs: number, facts: Fact
   if (typeof w.pin === "string") {
     const shas = facts.pins?.[w.pin];
     if (!shas || shas.length === 0) return false;
-    return typeof w.was === "string" ? shas.some((x) => x !== w.was) : true;
+    return typeof w.was === "string" ? shas[shas.length - 1] !== w.was : true; // the pins file gives the live row's sha (last)
   }
   if (typeof w.sitting_step === "string") return (state.marks.sittingStepDone[w.sitting_step] ?? 0) > after;
   if (typeof w.at === "string") { const ms = parseTs(w.at); return ms !== null && nowMs >= ms; }
@@ -134,7 +135,7 @@ function cycles(state: State): string[][] {
 }
 
 /** An open goal with no running/ready/waiting task and no sent owner item of its own. */
-function stalledGoals(state: State, add: (s: Anomaly["severity"], c: string, subj: string, d: string) => void) {
+function stalledGoals(state: State, nowMs: number, add: (s: Anomaly["severity"], c: string, subj: string, d: string) => void) {
   const moving = new Set<string>();
   const owned = new Set<string>();
   for (const t of Object.values(state.tasks)) {
@@ -147,12 +148,19 @@ function stalledGoals(state: State, add: (s: Anomaly["severity"], c: string, sub
     if (tg) owned.add(tg);
   }
   for (const g of Object.values(state.goals)) {
-    if (state.holds.all || state.holds[g.id]) continue; // an owner hold stops the work on purpose
+    if (holdActive(state.holds.all, nowMs) || holdActive(state.holds[g.id], nowMs)) continue; // an owner hold stops the work on purpose
     if (g.state === "open" && !moving.has(g.id) && !owned.has(g.id)) {
       add("error", "stalled-goal", g.id, "open goal with no running, ready or waiting task and no sent owner item");
     }
   }
 }
+
+/** A hold counts only while now < its end. */
+const holdActive = (h: { end?: string } | undefined, nowMs: number): boolean => {
+  if (!h) return false;
+  const end = parseTs(h.end);
+  return end === null || nowMs < end;
+};
 
 const oneLine =(s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -193,7 +201,10 @@ function idleWithWork(state: State, nowMs: number, add: Add) {
   // quiet: nobody can do anything until the world changes (a sent item, a later time, a pin, file, note or sitting step, a task that is itself quiet)
   const quietLeaf = (w: unknown): boolean => {
     if (!isObj(w)) return false;
-    if (typeof w.item === "string") return state.items[w.item]?.state === "sent";
+    if (typeof w.item === "string") {
+      const st = state.items[w.item]?.state;
+      return st === "sent" || st === "queued"; // a queued item is the lead's to send: unsent-item reports it once it is older than its limit
+    }
     if (typeof w.at === "string") { const ms = parseTs(w.at); return ms !== null && nowMs < ms; }
     if (typeof w.task === "string") { const x = state.tasks[w.task]; return x !== undefined && !closed.includes(x.state) && !hasWork(x.id); }
     if (typeof w.owner === "string") return false;
@@ -218,12 +229,13 @@ function idleWithWork(state: State, nowMs: number, add: Add) {
     return r;
   };
   if (Object.values(state.runs).some((r) => r.open)) return;
-  if (state.holds.all) return;
-  const found = new Set<string>();
+  if (holdActive(state.holds.all, nowMs)) return;
+  const found = new Map<string, boolean>(); // goal -> reported as error
   for (const t of Object.values(state.tasks)) {
-    if (!t.goal || found.has(t.goal)) continue;
-    if (state.goals[t.goal]?.state !== "open" || state.holds[t.goal]) continue;
-    if (hasWork(t.id)) { found.add(t.goal); add("error", "idle-with-work", t.goal, `no run is open, but ${t.id} (${t.state}${t.state === "waiting" ? ` on ${describeWait(t.wait)}` : ""}) has work to do`); }
+    if (!t.goal || found.get(t.goal) === true) continue;
+    if (state.goals[t.goal]?.state !== "open" || holdActive(state.holds[t.goal], nowMs)) continue;
+    // Work that rests only on legacy lines (no v) is a warning: nothing new as errors on a legacy ledger.
+    if (hasWork(t.id) && (!t.legacy || !found.has(t.goal))) { found.set(t.goal, !t.legacy); add(t.legacy ? "warn" : "error", "idle-with-work", t.goal, `no run is open, but ${t.id} (${t.state}${t.state === "waiting" ? ` on ${describeWait(t.wait)}` : ""}) has work to do`); }
   }
 }
 
@@ -289,12 +301,16 @@ export function check(state: State, facts: Facts): Anomaly[] {
       add("error", "stale-backend", "backend", last === null ? "a run is open and the backend never wrote" : `a run is open and the backend's last line is ${Math.floor((nowMs - last) / MIN)} min old`);
     }
   }
-  stalledGoals(state, add);
+  stalledGoals(state, nowMs, add);
+  for (const h of Object.values(state.holds)) {
+    const end = parseTs(h.end);
+    if (end !== null && nowMs >= end) add("warn", "expired-hold", h.scope, `hold ended ${Math.floor((nowMs - end) / MIN)} min ago and no HoldEnded was written; it no longer suppresses checks`);
+  }
   const guard = (name: string, fn: () => void) => { try { fn(); } catch (e) { add("error", "check-failed", name, String((e as Error)?.message ?? e).slice(0, 100)); } };
   guard("unsent-item", () => unsentItems(state, nowMs, facts.unsentMinutes ?? 30, add));
   guard("idle-with-work", () => idleWithWork(state, nowMs, add));
   guard("budget-cap", () => budgetCaps(state, add));
-  if (!facts.pins && needsPins(state)) add("error", "check-failed", "pin-wait", "a task waits on a pin but ens.config.json has no readable pins file");
+  if (!facts.pins && needsPins(state)) add("error", "check-failed", "pin-wait", facts.pinsPath ? `a task waits on a pin but the pins file ${facts.pinsPath} is not a readable regular file` : "a task waits on a pin but ens.config.json has no readable pins file");
   for (const n of state.bypass) add("error", "bypass", `line:${n}`, "line without v after the tool took over the ledger");
   for (const b of state.bad) add(b.legacy ? "warn" : "error", "bad-line", `line:${b.line}`, b.reason);
   for (const t of Object.values(state.tasks)) {

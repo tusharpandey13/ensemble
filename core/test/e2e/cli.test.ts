@@ -63,7 +63,6 @@ describe("cli basics", { skip }, () => {
       ["PrioritySet", { goal: "G1" }],
       ["OwnerItemQueued", { item: "I1", kind: "manual", title: "t", place: "desk", minutes: 3, goal: "G1", task: "G1.A", why_you: "w", options: { a: 1 }, recommended: "a", blocks: "G1.A", check: "c", preflight: "p", command: "cmd" }],
       ["OwnerItemSent", { item: "I1", sitting: "s" }],
-      ["OwnerItemAnswered", { item: "I1", choice: "a", answer: "b", cmd_ts: "2026-01-01T00:00:00+00:00" }],
       ["OwnerItemWithdrawn", { item: "I1" }],
       ["NoticeFailed", {}],
       ["NoticeFailed", { card: "c" }],
@@ -93,7 +92,7 @@ describe("cli basics", { skip }, () => {
       ["CmdAt", { place: "desk", minutes: 5 }, "lead"],
       ["CmdRule", { quoted: "q" }, "lead"],
       ["CmdFeedback", { text: "t", about: "I1", fix: true }, "lead"],
-      ["CmdSet", { key: "k", value: { any: ["thing"] } }, "lead"],
+      ["CmdSet", { key: "k", value: { any: ["thing"] }, owner_words: "set k" }, "lead"],
     ];
     for (const [ev, body, by] of ok) {
       const r = append(d, ev, body, by);
