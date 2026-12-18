@@ -14,6 +14,7 @@ describe("owner journeys", { skip }, () => {
     assert.ok(!codes(check(d)).includes("pending-cmd"));
     must(d, "GoalAdded", { goal: "G1", cmd_ts: cmd.ts, text: "build the synthetic thing" });
     must(d, "CmdDone", { cmd_ts: cmd.ts });
+    must(d, "TaskAdded", { task: "G1.A", goal: "G1", state: "ready" });
     const r = check(d);
     assert.equal(r.code, 0, r.out);
     assert.ok(!codes(r).includes("pending-cmd"));

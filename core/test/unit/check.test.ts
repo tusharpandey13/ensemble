@@ -12,7 +12,7 @@ const codes = (lines: string[], facts: Partial<Facts> = {}) =>
 const wait = (on: unknown, at = T(10)) => L(at, "TaskWaiting", { task: "G1.A", on });
 
 test("clean ledger has no anomalies", () => {
-  assert.deepEqual(codes([L(T(10), "GoalAdded", { goal: "G1" })]), []);
+  assert.deepEqual(codes([L(T(10), "GoalAdded", { goal: "G1" }), L(T(10, 1), "TaskAdded", { task: "G1.A", goal: "G1" }), L(T(10, 2), "TaskReady", { task: "G1.A" })]), []);
 });
 
 test("cleared-wait for each typed wait", () => {
@@ -113,4 +113,18 @@ test("scale: 100000 lines check quickly", () => {
   const t0 = Date.now();
   check(reduce(lines), { now: T(12) });
   assert.ok(Date.now() - t0 < 2000, `took ${Date.now() - t0} ms`);
+});
+
+test("stalled-goal: open goal with nothing moving and no open owner item", () => {
+  const goal = L(T(10), "GoalAdded", { goal: "G1" });
+  const task = (state: string) => L(T(10, 1), "TaskAdded", { task: "G1.A", goal: "G1", state });
+  assert.deepEqual(codes([goal]), ["error stalled-goal G1"]);
+  assert.deepEqual(codes([goal, task("added")]), ["error stalled-goal G1"]);
+  for (const s of ["running", "ready"]) assert.deepEqual(codes([goal, task(s)]), [], s);
+  assert.deepEqual(codes([goal, task("added"), wait({ task: "G1.B" }, T(10, 2))]), []);
+  const item = (d: object = {}) => L(T(10, 2), "OwnerItemQueued", { item: "I1", kind: "decision", title: "t", place: "p", minutes: 1, ...d });
+  assert.deepEqual(codes([goal, item({ goal: "G1" })]), []);
+  assert.deepEqual(codes([goal, task("added"), item({ task: "G1.A" })]), []);
+  assert.deepEqual(codes([goal, item({ goal: "G1" }), L(T(10, 3), "OwnerItemAnswered", { item: "I1" })]), ["error stalled-goal G1"]);
+  assert.deepEqual(codes([goal, L(T(10, 3), "GoalDone", { goal: "G1" })]), []);
 });

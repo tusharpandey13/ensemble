@@ -67,7 +67,7 @@ describe("heavy chaos", { skip }, () => {
     };
     for (let g = 1; g <= 9; g++) put("GoalAdded", { goal: `G${g}` });
     let t = 0;
-    while (n < target - 10) {
+    while (n < target - 19) {
       const goal = 1 + (t % 9);
       const task = `G${goal}.T${t}`;
       put("TaskAdded", { task, goal: `G${goal}` });
@@ -78,6 +78,7 @@ describe("heavy chaos", { skip }, () => {
       put("Note", { kind: "load", n: t });
       t++;
     }
+    for (let g = 1; g <= 9; g++) put("TaskAdded", { task: `G${g}.Open`, goal: `G${g}`, state: "ready" }); // open goals need a live task
     while (n < target - 1) put("Note", { kind: "load", n });
     put("BackendTick", { runs: 0, ready: 0, waiting_owner: 0 });
     flush();

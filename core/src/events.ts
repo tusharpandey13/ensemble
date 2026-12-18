@@ -78,6 +78,24 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
 
 const COMMON_OPT: Fields = { why: "s", note: "s" };
 
+export const MAX_DEPTH = 32;
+
+/** True when arrays/objects nest deeper than `max`. Iterative, so hostile input cannot exhaust the stack. */
+export function tooDeep(v: unknown, max: number = MAX_DEPTH): boolean {
+  let level: unknown[] = [v];
+  for (let depth = 0; level.length > 0; depth++) {
+    if (depth > max) return true;
+    const next: unknown[] = [];
+    for (const x of level) {
+      if (typeof x !== "object" || x === null) continue;
+      if (Array.isArray(x)) next.push(...x);
+      else next.push(...Object.values(x));
+    }
+    level = next;
+  }
+  return false;
+}
+
 export function isObj(v: unknown): v is Obj {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
