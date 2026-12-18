@@ -32,16 +32,13 @@ function inside(root: string, p: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 
-/** Resolve the ledger path; refuse a ledger that is a symlink leading outside ENS_DIR. */
+/** Resolve the ledger path; refuse a ledger that is a symlink (dangling or not). */
 function ledgerPath(dir: string): string {
   const root = realDir(dir);
   const p = path.join(root, "ledger.jsonl");
-  try {
-    if (!inside(root, fs.realpathSync(p))) throw new LedgerError("ledger.jsonl resolves outside ENS_DIR");
-  } catch (e) {
-    if (e instanceof LedgerError) throw e;
-    // missing file: fine
-  }
+  let st: fs.Stats | null = null;
+  try { st = fs.lstatSync(p); } catch { /* missing file: fine */ }
+  if (st && st.isSymbolicLink()) throw new LedgerError("ledger.jsonl is a symlink; refused (it must be a regular file inside ENS_DIR)");
   return p;
 }
 
@@ -106,17 +103,33 @@ function pidAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (e: any) { return e?.code === "EPERM"; }
 }
 
-function breakIfStale(lock: string): boolean {
+function ownerOf(lock: string): number {
+  try { return Number(fs.readFileSync(path.join(lock, "owner"), "utf8").split(/\s+/)[0]); } catch { return NaN; }
+}
+
+/** True: retry the mkdir now. False: the lock is live (or fresh); wait. Throws on a lock that is not a real directory. */
+export function breakIfStale(lock: string, afterLook: () => void = () => {}): boolean {
   let st: fs.Stats;
-  try { st = fs.statSync(lock); } catch { return true; } // vanished: retry
+  try { st = fs.lstatSync(lock); } catch { return true; } // vanished: retry
+  if (st.isSymbolicLink() || !st.isDirectory()) throw new LedgerError(".ledger.lock is not a real directory; refused (remove it by hand)");
   if (Date.now() - st.mtimeMs < LOCK_STALE_MS) return false;
-  let pid = NaN;
-  try { pid = Number(fs.readFileSync(path.join(lock, "owner"), "utf8").split(/\s+/)[0]); } catch { /* no owner file */ }
+  const pid = ownerOf(lock);
   if (Number.isInteger(pid) && pid > 0 && pidAlive(pid)) return false;
+  afterLook(); // test seam: a rival may act here
   const aside = `${lock}.stale.${process.pid}.${Date.now()}`;
   try {
     fs.renameSync(lock, aside); // atomic: only one breaker wins
   } catch {
+    return true;
+  }
+  // Another breaker may have replaced the stale lock between our look and the rename: check what we took.
+  let moved: fs.Stats | null = null;
+  try { moved = fs.lstatSync(aside); } catch { /* gone */ }
+  if (!moved || !moved.isDirectory() || moved.isSymbolicLink()) throw new LedgerError(".ledger.lock changed type while breaking it; refused");
+  const now = ownerOf(aside);
+  const same = (Number.isNaN(pid) ? Number.isNaN(now) : now === pid) && Date.now() - moved.mtimeMs >= LOCK_STALE_MS;
+  if (!same) {
+    try { fs.renameSync(aside, lock); } catch { /* a newer lock exists; leave the aside folder */ }
     return true;
   }
   try {
@@ -165,7 +178,7 @@ export function appendLine(dir: string, line: string): void {
     try {
       const st = fs.statSync(p);
       if (st.size > 0) {
-        const rfd = fs.openSync(p, "r");
+        const rfd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
         try {
           const b = Buffer.alloc(1);
           fs.readSync(rfd, b, 0, 1, st.size - 1);
@@ -178,7 +191,7 @@ export function appendLine(dir: string, line: string): void {
     const buf = Buffer.from(prefix + line + "\n", "utf8");
     let fd: number;
     try {
-      fd = fs.openSync(p, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT, 0o644);
+      fd = fs.openSync(p, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o644);
     } catch (e: any) {
       throw new LedgerError(`cannot open ledger: ${e?.code ?? e}`);
     }
