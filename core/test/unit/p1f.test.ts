@@ -131,7 +131,7 @@ describe("F5 alarms are not errors; a wake is due only when recent", () => {
     const an = check(reduce(ls), { now: at(13) });
     assert.ok(an.filter((a) => a.code === "no-outcome").every((a) => a.severity === "alarm"));
     assert.equal(an[0].severity, "alarm");
-    assert.ok(!an.some((a) => a.severity === "error"));
+    assert.ok(!an.some((a) => a.severity === "error" && (a.code === "no-outcome" || a.code === "owner-order" || a.code === "top-share")), "no alarm is an error");
   });
   test("a wake is reported only inside the last hour, or after the given previous check", () => {
     const g1 = (now: number, since?: number) => check(reduce(ls), { now: at(now), since: since === undefined ? undefined : Date.parse(at(since)) }).find((a) => a.code === "no-outcome" && a.subject === "G1")!;

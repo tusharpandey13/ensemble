@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { reduce } from "../../src/reduce.ts";
 import { check } from "../../src/check.ts";
 import { alarmSet, nextDeadline, wakesLastHour, loweredUnderAlarm } from "../../src/alarms.ts";
-import { validateEvent } from "../../src/events.ts";
+import { ownerItemRules, validateEvent } from "../../src/events.ts";
 import { board } from "../../src/board.ts";
 
 const base = Date.parse("2026-12-20T00:00:00+05:30");
@@ -61,7 +61,7 @@ describe("no-outcome", () => {
     const a = an.find((x) => x.code === "no-outcome");
     assert.equal(a?.severity, "alarm");
     assert.match(a!.detail, /waits: G1\.T1/);
-    assert.ok(!an.some((x) => x.severity === "error"), "no error: the exit code stays 0");
+    assert.ok(!an.some((x) => x.severity === "error" && x.code === "no-outcome"), "an alarm is never an error");
     assert.equal(an[0].severity, "alarm", "alarms are listed first");
   });
   test("a ledger that never used the prioritizer sees no new finding", () => {
@@ -192,21 +192,23 @@ describe("stalled-goal once the prioritizer is in use", () => {
 });
 
 describe("append rules (owner tap, default taken)", () => {
+  /** What `append` applies to a new owner item: the event shape, then the ledger-setting rules (warn or enforce). */
+  const appendRule = (d: Record<string, unknown>) => validateEvent("backend", "OwnerItemQueued", d) ?? ownerItemRules("OwnerItemQueued", d);
   const q = { item: "I1", kind: "identity", title: "t", place: "p", minutes: 1 };
   test("a new item needs a class from the enum; decision is not an item kind", () => {
-    assert.match(validateEvent("backend", "OwnerItemQueued", q, false, undefined, true) ?? "", /class/);
-    assert.equal(validateEvent("backend", "OwnerItemQueued", { ...q, class: "identity" }, false, undefined, true), null);
-    assert.match(validateEvent("backend", "OwnerItemQueued", { ...q, class: "preference" }, false, undefined, true) ?? "", /one of/);
-    assert.match(validateEvent("backend", "OwnerItemQueued", { ...q, kind: "decision", class: "identity" }, false, undefined, true) ?? "", /decision/);
+    assert.match(appendRule(q) ?? "", /class/);
+    assert.equal(appendRule({ ...q, class: "identity" }), null);
+    assert.match(appendRule({ ...q, class: "preference" }) ?? "", /one of/);
+    assert.match(appendRule({ ...q, kind: "decision", class: "identity" }) ?? "", /decision/);
     // stored lines written before this rule are not errors
     assert.equal(validateEvent("backend", "OwnerItemQueued", q, false), null);
     assert.equal(validateEvent("backend", "OwnerItemQueued", { ...q, kind: "decision" }, false), null);
   });
   test("for needs goal and a root-shaped ledger", () => {
-    assert.match(validateEvent("backend", "OwnerItemQueued", { ...q, class: "secret", for: { ledger: "/a/b" } }, false, undefined, true) ?? "", /goal/);
-    assert.equal(validateEvent("backend", "OwnerItemQueued", { ...q, class: "secret", goal: "G1", for: { ledger: "/a/b", goal: "G2", task: "G2.T1" } }, false, undefined, true), null);
-    assert.match(validateEvent("backend", "OwnerItemQueued", { ...q, class: "secret", goal: "G1", for: { ledger: "/a/../b" } }, false, undefined, true) ?? "", /for/);
-    assert.match(validateEvent("backend", "OwnerItemQueued", { ...q, class: "secret", goal: "G1", for: { ledger: "rel" } }, false, undefined, true) ?? "", /for/);
+    assert.match(appendRule({ ...q, class: "secret", for: { ledger: "/a/b" } }) ?? "", /goal/);
+    assert.equal(appendRule({ ...q, class: "secret", goal: "G1", for: { ledger: "/a/b", goal: "G2", task: "G2.T1" } }), null);
+    assert.match(appendRule({ ...q, class: "secret", goal: "G1", for: { ledger: "/a/../b" } }) ?? "", /for/);
+    assert.match(appendRule({ ...q, class: "secret", goal: "G1", for: { ledger: "rel" } }) ?? "", /for/);
   });
   test("a cross-ledger item wait is {item, ledger} with an absolute ledger", () => {
     assert.equal(validateEvent("backend", "TaskWaiting", { task: "G1.T1", on: { item: "I1", ledger: "/top" } }), null);

@@ -28,7 +28,7 @@ function readTwice(io: Io, dir: string, retry: boolean): { lines?: string[]; err
   let err = "";
   for (let i = 0; i < (retry ? 2 : 1); i++) {
     try { return { lines: io.read(dir) }; } catch (e) { err = String((e as Error)?.message ?? e).slice(0, 120); }
-    if (i === 0) io.sleep(1000);
+    if (retry && i === 0) io.sleep(1000);
   }
   return { error: err };
 }
