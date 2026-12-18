@@ -24,9 +24,9 @@ const msg = (t: string) => JSON.stringify({ type: "assistant", text: t });
 /** An ENS_DIR with a transcripts root, config, and one open run G1.T1/r1. */
 function setup(mode?: string, cfgExtra: object = {}) {
   const dir = tmp("e1"), root = tmp("e1-transcripts");
-  fs.writeFileSync(path.join(dir, "ens.config.json"), JSON.stringify({ transcripts: [root], ...(mode ? { prioritizer: mode } : {}), ...cfgExtra }));
   assert.equal(append(dir, "GoalAdded", { goal: "G1", text: "g" }).code, 0);
   assert.equal(append(dir, "TaskAdded", { task: "G1.T1", goal: "G1" }).code, 0);
+  fs.writeFileSync(path.join(dir, "ens.config.json"), JSON.stringify({ transcripts: [root], ...(mode ? { prioritizer: mode } : {}), ...cfgExtra }));
   return { dir, root };
 }
 const start = (dir: string, extra: object = {}, run = "r1") => append(dir, "TaskStarted", { task: "G1.T1", run, agent: AGENT, ...extra });
