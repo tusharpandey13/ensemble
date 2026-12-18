@@ -14,7 +14,7 @@ const render = (lines: string[], now = T(12)) => {
 test("empty board has all sections in order", () => {
   const out = render([]);
   const heads = out.split("\n").filter((l) => /^[A-Z]/.test(l));
-  assert.deepEqual(heads, ["AS OF · 18-Dec 12:00", "CHECK", "WAITING ON YOU", "RUNNING", "WAITING", "HELD", "LATE", "TODAY"]);
+  assert.deepEqual(heads, ["AS OF · 18-Dec 12:00", "CHECK", "WAITING ON YOU", "DECIDED FOR YOU", "RUNNING", "WAITING", "HELD", "LATE", "TODAY"]);
   assert.match(out, /CHECK\n {2}clean/);
 });
 

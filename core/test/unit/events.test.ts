@@ -61,16 +61,17 @@ test("typed waits", () => {
   assert.equal(w({ at: "2026-12-18T10:59:37+05:30" }), null);
   assert.equal(w({ file: "out/done.txt" }), null);
   assert.equal(w({ note: { kind: "k", a: 1 } }), null);
-  assert.equal(w({ owner: "the owner" }), null);
+  assert.match(w({ owner: "the owner" }) ?? "", /linked to an item/);
+  assert.equal(w([{ owner: "the owner" }, { item: "I1" }]), null);
   assert.equal(w([{ task: "G1.B" }, { item: "I1" }]), null);
   assert.match(w("G1.B") ?? "", /object/);
   assert.match(w([]) ?? "", /empty/);
   assert.match(w({ task: "x" }) ?? "", /on\.task/);
   assert.match(w({ at: "tomorrow" }) ?? "", /on\.at/);
   assert.match(w({ at: "2026-12-18T10:59:37" }) ?? "", /on\.at/);
-  assert.match(w({ file: "../x" }) ?? "", /inside/);
-  assert.match(w({ file: "a/../../x" }) ?? "", /inside/);
-  assert.match(w({ file: "/etc/passwd" }) ?? "", /relative/);
+  assert.match(w({ file: "../x" }) ?? "", /\.\./);
+  assert.match(w({ file: "a/../../x" }) ?? "", /\.\./);
+  assert.equal(w({ file: "/etc/passwd" }), null); // append confines it
   assert.match(w({ note: {} }) ?? "", /kind/);
   assert.match(w({ task: "G1.B", item: "I1" }) ?? "", /exactly one/);
   assert.match(w({ bogus: 1 }) ?? "", /unknown wait/);

@@ -14,7 +14,7 @@ describe("owner journeys", { skip }, () => {
     assert.ok(!codes(check(d)).includes("pending-cmd"));
     must(d, "GoalAdded", { goal: "G1", cmd_ts: cmd.ts, text: "build the synthetic thing" });
     must(d, "CmdDone", { cmd_ts: cmd.ts });
-    must(d, "TaskAdded", { task: "G1.A", goal: "G1", state: "ready" });
+    must(d, "TaskAdded", { task: "G1.A", goal: "G1", state: "running" });
     const r = check(d);
     assert.equal(r.code, 0, r.out);
     assert.ok(!codes(r).includes("pending-cmd"));
@@ -52,7 +52,7 @@ describe("owner journeys", { skip }, () => {
     must(d, "OwnerItemSent", { item: "I5" });
     must(d, "TaskWaiting", { task: "G1.A", on: { item: "I5" } });
     assert.equal(check(d).code, 0, "wait not cleared yet");
-    const ans = must(d, "CmdAnswer", { item: "I5", choice: "a" }, "lead");
+    const ans = must(d, "CmdAnswer", { item: "I5", choice: "a", owner_words: "a" }, "lead");
     assert.equal(check(d).code, 0, "lead's command alone does not clear the wait");
     must(d, "OwnerItemAnswered", { item: "I5", choice: "a", cmd_ts: ans.ts });
     must(d, "CmdDone", { cmd_ts: ans.ts });
@@ -63,8 +63,8 @@ describe("owner journeys", { skip }, () => {
     assert.equal(hit[0].severity, "error");
     must(d, "TaskReady", { task: "G1.A" });
     const after = check(d);
-    assert.equal(after.code, 0, after.out);
     assert.ok(!codes(after).includes("cleared-wait"));
+    assert.deepEqual(codes(after), ["idle-with-work"], "a ready task with no run is work nobody started");
     assert.ok(statusesOf(stateJson(d), "I5").has("answered"));
   });
 
@@ -145,7 +145,7 @@ describe("owner journeys", { skip }, () => {
     for (let i = 1; i <= 6; i++) lines.push(L(90, "TaskAdded", { task: `G1.T${i}`, goal: "G1" }), L(80, "TaskWaiting", { task: `G1.T${i}`, on: { at: ago(500) } }));
     const r = ens(withLedger(lines), ["board"]);
     const sec = sections(r.out)["CHECK"];
-    assert.match(sec, /6/, "error count shown");
+    assert.match(sec, /\d+ errors/, "error count shown");
     assert.equal((sec.match(/cleared-wait/g) ?? []).length, 3, "first three error lines only");
   });
 

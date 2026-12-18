@@ -24,7 +24,7 @@ Ids: goal `G1`, task `G1.T2`, run `r1`, item `I23`.
 
 ## Typed waits
 
-`TaskWaiting.on` is one wait or a non-empty array (all must hold). Strings are rejected.
+`TaskWaiting.on` is one wait or a non-empty array (all must hold). Strings are rejected, and so is an owner wait with no item beside it. A `file` may be an absolute path inside a root listed in `ENS_DIR/ens.config.json` (`{"pins":"/abs/PINS.md","roots":["/abs/dir"]}`); pin waits need that config.
 
 | Wait | Holds when |
 |---|---|
@@ -34,9 +34,17 @@ Ids: goal `G1`, task `G1.T2`, run `r1`, item `I23`.
 | `{"at":"2026-12-18T10:59:37+05:30"}` | now is at or past the time |
 | `{"file":"out/done.txt"}` | the file (inside ENS_DIR) changed in a later whole second than the wait line |
 | `{"note":{"kind":"k"}}` | a later `Note` with those same fields |
-| `{"owner":"what"}` | never; link an owner item (`check` warns `untyped-wait`) |
+| `{"pin":"STEP"}` / `{"pin":"STEP","was":"<sha256>"}` | the pins file has a row for STEP (whose hash differs from `was`) |
+| `{"sitting_step":"id"}` | a later `SittingStepDone` with that id |
+| `{"owner":"what"}` | a label: only inside an array with an `{"item":"I23"}` wait; the item decides |
 
 When `check` reports `cleared-wait`, the wait holds: write `TaskReady` (or `TaskStarted`) for that task.
+
+To let `wait-cycle` see a pin or sitting-step wait, say who produces it: `TaskAdded` or `TaskStarted` may carry `"produces":{"pin":"STEP"}` or `{"sitting_step":"id"}`. Without it the wait has no edge.
+
+New errors from `check`: `unsent-item` (an item queued and not sent within 30 min: send it), `idle-with-work` (no run open while a goal has work: start it), `budget-cap` (a task family past its `cap_runs`: ask a judge, record `JudgeChose`). Optional fields for them: `origin` and `cap_runs` on `TaskAdded`.
+
+Decisions for the owner: only the backend, under a rule, as `Note {"kind":"decision","item":"I1","choice":"A","rule":"<RuleAdopted ts>"}`. A `RuleAdopted` needs `cmd_ts` and `quoted` copied exactly from the owner's `CmdRule`. The lead's `CmdAnswer` carries `owner_words`, the owner's own text. `RunEnded` may carry `exit`, `tests` `{passed,failed}` and `cost`, from parsed logs, never from a free-text summary.
 
 When `check` reports `dead-wait`, the wait names a task, item or run that does not exist or had already closed before the wait line: it can never clear. Write a new `TaskWaiting` on a real target, or `TaskReady` if the condition already held.
 

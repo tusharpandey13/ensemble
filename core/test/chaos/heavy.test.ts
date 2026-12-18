@@ -78,7 +78,7 @@ describe("heavy chaos", { skip }, () => {
       put("Note", { kind: "load", n: t });
       t++;
     }
-    for (let g = 1; g <= 9; g++) put("TaskAdded", { task: `G${g}.Open`, goal: `G${g}`, state: "ready" }); // open goals need a live task
+    for (let g = 1; g <= 9; g++) put("TaskAdded", { task: `G${g}.Open`, goal: `G${g}`, state: "running" }); // open goals need a live task
     while (n < target - 1) put("Note", { kind: "load", n });
     put("BackendTick", { runs: 0, ready: 0, waiting_owner: 0 });
     flush();
