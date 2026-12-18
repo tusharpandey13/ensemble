@@ -111,3 +111,18 @@ test("GOALS: the name is the title before the first colon, else the whole text",
   assert.match(out, /- \*\*Ens core\*\* \(G1\) · score/);
   assert.match(out, /- \*\*No colon here at all\*\* \(G2\) · score/);
 });
+
+test("GOALS: a GoalAdded with no text takes the words of the CmdGoal it settles, even when two share a ts; no CmdGoal shows the id", () => {
+  const out = render([
+    L(T(1), "CmdGoal", { text: "Fix memory: make limits permanent" }, "lead"),
+    L(T(1), "CmdGoal", { text: "Close the incident" }, "lead"),
+    L(T(2), "GoalAdded", { goal: "G1", cmd_ts: T(1), rank: 1 }),
+    L(T(2), "GoalAdded", { goal: "G2", cmd_ts: T(1), rank: 1 }),
+    L(T(2), "GoalAdded", { goal: "G3", rank: 1 }),
+    L(T(2), "GoalAdded", { goal: "G4", cmd_ts: T(1), rank: 1, text: "Own text: wins" }),
+  ]);
+  assert.match(out, /- \*\*Fix memory\*\* \(G1\) · score/);
+  assert.match(out, /- \*\*Close the incident\*\* \(G2\) · score/);
+  assert.match(out, /- \*\*G3\*\* · score/);
+  assert.match(out, /- \*\*Own text\*\* \(G4\) · score/);
+});
