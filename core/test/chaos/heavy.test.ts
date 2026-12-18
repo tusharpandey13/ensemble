@@ -128,6 +128,14 @@ describe("heavy chaos", { skip }, () => {
     }
     console.log(`C7 check: cpu ${r.cpuMs} ms, wall ${r.ms} ms (cpu limit ${limit})`);
     assert.ok(r.cpuMs < limit, `check used ${r.cpuMs} ms CPU (limit ${limit})`);
+    // the prioritizer's readers share the budget: one reduce, then a score
+    for (const args of [["rank"], ["rank", "--json"], ["focus", "--agent", "leader"], ["next-deadline"]]) {
+      let x = cpuOf(d, args);
+      for (let k = 1; k < 3 && x.cpuMs >= limit; k++) { const again = cpuOf(d, args); if (again.cpuMs < x.cpuMs) x = again; }
+      assert.equal(x.code, 0, `${args[0]}: ${x.out.slice(0, 300)}`);
+      console.log(`C7 ${args.join(" ")}: cpu ${x.cpuMs} ms, wall ${x.ms} ms (cpu limit ${limit})`);
+      assert.ok(x.cpuMs < limit, `${args.join(" ")} used ${x.cpuMs} ms CPU (limit ${limit})`);
+    }
     // the other readers cope too, with a looser CPU limit
     for (const args of [["state", "--json"], ["board"]]) {
       const x = cpuOf(d, args);
@@ -141,5 +149,10 @@ describe("heavy chaos", { skip }, () => {
     console.log(`C7 append: cpu ${a.cpuMs} ms, wall ${a.ms} ms`);
     assert.ok(a.cpuMs < limit * 2, `append used ${a.cpuMs} ms CPU`);
     assert.equal(ledgerBytes(d) > 5_000_000, true);
+    // a prioritizer event reads the whole ledger once (it needs the goals and owners): still within budget
+    const m = cpuOf(d, ["append", "MilestoneSet", '{"goal":"G1","milestone":"M1","outcome":"o","check":"c"}']);
+    assert.equal(m.code, 0, m.out);
+    console.log(`C7 append MilestoneSet: cpu ${m.cpuMs} ms, wall ${m.ms} ms`);
+    assert.ok(m.cpuMs < limit * 2, `append MilestoneSet used ${m.cpuMs} ms CPU`);
   });
 });

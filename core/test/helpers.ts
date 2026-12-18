@@ -61,7 +61,7 @@ export function ensAsync(dir: string, args: string[], o: Opts = {}): Promise<Res
 }
 
 /** `ens append <ev> <json d> [--by x]`. `d` may be an object or a raw string. */
-export function append(dir: string, ev: string, d: unknown, by?: "lead" | "backend", o: Opts = {}): Res {
+export function append(dir: string, ev: string, d: unknown, by?: string, o: Opts = {}): Res {
   const raw = typeof d === "string" ? d : JSON.stringify(d);
   return ens(dir, ["append", ev, raw, ...(by ? ["--by", by] : [])], o);
 }
@@ -72,7 +72,7 @@ export function written(r: Res): any {
 }
 
 /** Append and require success; returns the written line. */
-export function must(dir: string, ev: string, d: unknown, by?: "lead" | "backend"): any {
+export function must(dir: string, ev: string, d: unknown, by?: string): any {
   const r = append(dir, ev, d, by);
   if (r.code !== 0) throw new Error(`append ${ev} failed (exit ${r.code}): ${r.err}`);
   return written(r);

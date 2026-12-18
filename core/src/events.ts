@@ -1,6 +1,8 @@
 // Event table, id patterns and validation. Pure: no clock, no disk.
 
-export type Side = "lead" | "backend";
+export type Side = "lead" | "backend" | "leader";
+/** The `--by` value as written: lead, backend, leader, or backend:<goal>. */
+export type By = string;
 export type Obj = { [k: string]: any };
 
 export const RE_GOAL = /^G\d+$/;
@@ -19,16 +21,30 @@ export const FREE_TEXT = ["why", "note", "text", "what"];
 
 // Field types: s n b [s] o any at | goal task run item [task] wait | e:a|b|c
 type Fields = { [k: string]: string };
-type Spec = { side: Side; req: Fields; opt: Fields; anyFields: boolean };
+type Spec = { side: Side; also?: Side[]; req: Fields; opt: Fields; anyFields: boolean };
 
-function mk(side: Side, req: Fields = {}, opt: Fields = {}, anyFields = false): Spec {
-  return { side, req, opt, anyFields };
+function mk(side: Side, req: Fields = {}, opt: Fields = {}, anyFields = false, also?: Side[]): Spec {
+  return { side, also, req, opt, anyFields };
 }
 const B = (req: Fields = {}, opt: Fields = {}) => mk("backend", req, opt);
 const L = (req: Fields = {}, opt: Fields = {}) => mk("lead", req, opt);
+const BL = (req: Fields = {}, opt: Fields = {}) => mk("backend", req, opt, false, ["leader"]); // backend, or the leader
+const LR = (req: Fields = {}, opt: Fields = {}) => mk("leader", req, opt);
+
+export const RE_AGENT = /^backend(:G\d+)?$/;
+export const RE_BY_BACKEND = /^backend:G\d+$/;
+export const RE_MILESTONE = /^M\d+$/;
+export const GOAL_KINDS = ["owner", "internal"];
+
+/** The side a `--by` value belongs to, or null when it is not one. `backend:<goal>` is a backend. */
+export function sideOf(by: unknown): Side | null {
+  if (by === "lead" || by === "backend" || by === "leader") return by;
+  if (typeof by === "string" && RE_BY_BACKEND.test(by)) return "backend";
+  return null;
+}
 
 export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null), {
-  GoalAdded: B({ goal: "goal" }, { cmd_ts: "s", rank: "n", text: "s" }),
+  GoalAdded: B({ goal: "goal" }, { cmd_ts: "s", rank: "n", text: "s", kind: "e:owner|internal", serves: "[goal]", owner_rank: "int+" }),
   GoalDone: B({ goal: "goal" }),
   GoalFailed: B({ goal: "goal", why: "s" }),
   GoalCancelled: B({ goal: "goal" }, { cmd_ts: "s" }),
@@ -49,7 +65,11 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   RunArchived: B({ agents: "[s]" }),
   HoldSet: B({ scope: "s", end: "at" }, { cmd_ts: "s" }),
   HoldEnded: B({ scope: "s" }),
-  PrioritySet: B({ goal: "goal" }, { cmd_ts: "s" }),
+  PrioritySet: BL({ goal: "goal" }, { cmd_ts: "s", rate: "rate", profile: "e:standard|expedite|fixed_date", date: "at" }),
+  MilestoneSet: BL({ goal: "goal", milestone: "milestone", outcome: "s+", check: "s+" }),
+  MilestoneReached: B({ goal: "goal", milestone: "milestone", evidence: "s+" }),
+  GoalOwnerSet: LR({ goal: "goal", agent: "agent", why: "s+" }),
+  PriorityReviewed: LR({ goal: "goal", outcome: "e:next_step|rate_changed|shelved|owner_item", why: "s+" }, { what: "s", agent: "agent", item: "item" }),
   OwnerItemQueued: B(
     { item: "item", kind: "e:identity|decision|secret|manual", title: "s", place: "s", minutes: "n" },
     { goal: "s", task: "task", why_you: "s", options: "o", recommended: "s", blocks: "s", check: "s", preflight: "s", command: "s" },
@@ -71,7 +91,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   CmdHold: L({ scope: "s", end: "at", now: "b" }),
   CmdRelease: L({ scope: "s" }),
   CmdCancel: L({ scope: "s" }),
-  CmdPriority: L({ goal: "goal" }),
+  CmdPriority: L({ goal: "goal" }, { rate: "rate", profile: "e:standard|expedite|fixed_date", date: "at" }),
   CmdAnswer: L({ item: "item", choice: "s", owner_words: "s+" }),
   CmdAt: L({ place: "s", minutes: "n" }),
   CmdRule: L({ quoted: "s" }),
@@ -243,6 +263,10 @@ function checkType(field: string, type: string, v: unknown): string | null {
     case "int": return typeof v === "number" && Number.isInteger(v) ? null : bad("an integer");
     case "int+": return typeof v === "number" && Number.isInteger(v) && v > 0 ? null : bad("a positive integer");
     case "s+": return typeof v === "string" && v.trim() !== "" ? null : bad("a non-empty string");
+    case "rate": return typeof v === "number" && Number.isFinite(v) && v >= 1 && v <= 10 ? null : bad("a rate from 1 to 10");
+    case "milestone": return typeof v === "string" && RE_MILESTONE.test(v) ? null : bad(`a milestone id matching ${RE_MILESTONE}`);
+    case "agent": return typeof v === "string" && RE_AGENT.test(v) ? null : bad(`backend or backend:<goal>, like backend:G3`);
+    case "[goal]": return Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string" && RE_GOAL.test(x)) && new Set(v).size === v.length ? null : bad(`a non-empty array of distinct goal ids matching ${RE_GOAL}`);
     case "sitting": return typeof v === "string" && RE_SITTING.test(v) ? null : bad(`a sitting step id matching ${RE_SITTING}`);
     case "tests": {
       const ok = isObj(v) && Object.keys(v).length === 2 && ["passed", "failed"].every((k) => has(v, k) && Number.isInteger(v[k]) && v[k] >= 0);
@@ -266,12 +290,13 @@ function checkType(field: string, type: string, v: unknown): string | null {
 /** Validate an event as `append` does. Returns an error message or null. */
 export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = false, known?: LegacyLookup): string | null {
   lookupCtx = { name: typeof name === "string" ? name : "", known };
-  if (by !== "lead" && by !== "backend") return `by: must be lead or backend, got ${quote(by)}`;
+  const side = sideOf(by);
+  if (side === null) return `by: must be lead, backend, leader or backend:<goal> like backend:G3, got ${quote(by)}`;
   if (typeof name !== "string" || !has(EVENTS, name)) {
     return `ev: unknown event ${quote(name)}; see the event table in core/SPEC.md`;
   }
   const spec = EVENTS[name];
-  if (spec.side !== by) return `by: ${name} is written by ${spec.side}, not ${by}`;
+  if (spec.side !== side && !spec.also?.includes(side)) return `by: ${name} is written by ${[spec.side, ...(spec.also ?? [])].join(" or ")}, not ${quote(by)}`;
   if (!isObj(d)) return "d: must be a JSON object";
   if (has(d, "ts")) return "d.ts: not allowed; the tool stamps the time";
   for (const [f, t] of Object.entries(spec.req)) {
@@ -299,6 +324,8 @@ export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = f
     if (has(d, "decided")) return "d.decided: not allowed; a choice taken for the owner is a Note kind=decision, not an answer";
     if (typeof d.cmd_ts !== "string") return "d.cmd_ts: required (s); an answer names the CmdAnswer (the owner's words) it came from";
   }
+  const pe = priorityShape(name, d);
+  if (pe) return pe;
   if (name === "Note" && d.kind === "decision") {
     if (typeof d.item !== "string" || !(RE_ITEM.test(d.item) || legacyOk("item", "item", d.item))) return `d.item: a decision note needs the item it closes, matching ${RE_ITEM} or an id a legacy line already holds (unknown legacy id)`;
     if (typeof d.choice !== "string" || d.choice === "") return "d.choice: a decision note needs the option taken, a non-empty string";
@@ -312,6 +339,25 @@ export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = f
   return null;
 }
 
+/** Shape rules of the prioritizer fields that need only the event itself. */
+function priorityShape(name: string, d: Obj): string | null {
+  if (name === "GoalAdded") {
+    if (has(d, "serves") && d.kind !== "internal") return 'd.serves: only an internal goal serves other goals; set "kind":"internal"';
+    if (d.kind === "internal") {
+      if (!has(d, "serves")) return 'd.serves: an internal goal must name the owner goals it serves, like ["G3"]';
+      if (has(d, "owner_rank")) return "d.owner_rank: an internal goal has no owner order; only owner goals take owner_rank";
+      if (Array.isArray(d.serves) && d.serves.includes(d.goal)) return "d.serves: a goal cannot serve itself";
+    }
+  }
+  if (name === "PrioritySet" || name === "CmdPriority") {
+    if (d.profile === "fixed_date" && !has(d, "date")) return 'd.date: required with "profile":"fixed_date" (ISO time with offset)';
+    if (has(d, "date") && d.profile !== "fixed_date") return 'd.date: only with "profile":"fixed_date"';
+    if (name === "PrioritySet" && (has(d, "rate") || has(d, "profile")) && !(typeof d.why === "string" && d.why.trim() !== "")) return "d.why: a rate or profile needs the evidence for it in why";
+    if (name === "PrioritySet" && d.profile === "expedite" && typeof d.cmd_ts !== "string") return 'd.cmd_ts: "profile":"expedite" needs the cmd_ts of the owner\'s CmdPriority ("#n first")';
+  }
+  return null;
+}
+
 /** Validate a stored ledger line object (after JSON.parse). */
 export function validateLine(o: unknown, known?: LegacyLookup): string | null {
   if (!isObj(o)) return "line is not a JSON object";
@@ -320,7 +366,7 @@ export function validateLine(o: unknown, known?: LegacyLookup): string | null {
 }
 
 /** The serialised line `append` writes. Key order is fixed. */
-export function buildLine(ts: string, by: Side, name: string, d: Obj): string {
+export function buildLine(ts: string, by: By, name: string, d: Obj): string {
   return JSON.stringify({ ts, by, ev: name, d, v: 1 });
 }
 

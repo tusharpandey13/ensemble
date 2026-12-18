@@ -1,0 +1,133 @@
+{
+ "name": "expedite-newest-wins",
+ "note": "the newest expedite goes above all; the older one drops back to its previous rate",
+ "now": "2026-12-18T13:40:00+05:30",
+ "ledger": [
+  {
+   "ts": "2026-12-18T01:40:00+05:30",
+   "by": "backend",
+   "ev": "GoalAdded",
+   "d": {
+    "goal": "G1"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:40:01+05:30",
+   "by": "backend",
+   "ev": "GoalAdded",
+   "d": {
+    "goal": "G2"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:40:02+05:30",
+   "by": "backend",
+   "ev": "GoalAdded",
+   "d": {
+    "goal": "G3"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:41:00+05:30",
+   "by": "leader",
+   "ev": "PrioritySet",
+   "d": {
+    "goal": "G1",
+    "rate": 2,
+    "why": "w"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:41:01+05:30",
+   "by": "leader",
+   "ev": "PrioritySet",
+   "d": {
+    "goal": "G2",
+    "rate": 6,
+    "why": "w"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:41:02+05:30",
+   "by": "leader",
+   "ev": "PrioritySet",
+   "d": {
+    "goal": "G3",
+    "rate": 9,
+    "why": "w"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:50:00+05:30",
+   "by": "lead",
+   "ev": "CmdPriority",
+   "d": {
+    "goal": "G1",
+    "profile": "expedite"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:50:05+05:30",
+   "by": "leader",
+   "ev": "PrioritySet",
+   "d": {
+    "goal": "G1",
+    "profile": "expedite",
+    "cmd_ts": "2026-12-18T01:50:00+05:30",
+    "why": "owner said G1 first"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T02:00:00+05:30",
+   "by": "lead",
+   "ev": "CmdPriority",
+   "d": {
+    "goal": "G2",
+    "profile": "expedite"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T02:00:05+05:30",
+   "by": "leader",
+   "ev": "PrioritySet",
+   "d": {
+    "goal": "G2",
+    "profile": "expedite",
+    "rate": 7,
+    "cmd_ts": "2026-12-18T02:00:00+05:30",
+    "why": "owner said G2 first"
+   },
+   "v": 1
+  }
+ ],
+ "expect": {
+  "ranked": [
+   {
+    "goal": "G2",
+    "r": 14,
+    "r_eff": 14
+   },
+   {
+    "goal": "G3",
+    "r": 18,
+    "r_eff": 18
+   },
+   {
+    "goal": "G1",
+    "r": 4,
+    "r_eff": 4
+   }
+  ],
+  "held": [],
+  "expedite": "G2"
+ }
+}

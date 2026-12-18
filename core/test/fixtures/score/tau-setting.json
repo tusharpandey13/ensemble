@@ -1,0 +1,38 @@
+{
+ "name": "tau-setting",
+ "note": "tau is a program setting: 24 h halves the neglect term",
+ "now": "2026-12-18T13:40:00+05:30",
+ "tau_hours": 24,
+ "ledger": [
+  {
+   "ts": "2026-12-18T01:40:00+05:30",
+   "by": "backend",
+   "ev": "GoalAdded",
+   "d": {
+    "goal": "G1"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:41:00+05:30",
+   "by": "leader",
+   "ev": "PrioritySet",
+   "d": {
+    "goal": "G1",
+    "rate": 5,
+    "why": "w"
+   },
+   "v": 1
+  }
+ ],
+ "expect": {
+  "ranked": [
+   {
+    "goal": "G1",
+    "r": 7.5,
+    "r_eff": 7.5
+   }
+  ],
+  "held": []
+ }
+}

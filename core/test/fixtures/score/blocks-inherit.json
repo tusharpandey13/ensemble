@@ -1,0 +1,97 @@
+{
+ "name": "blocks-inherit",
+ "note": "G1's task is what G2's task waits on: G1 inherits G2's rate",
+ "now": "2026-12-18T13:40:00+05:30",
+ "ledger": [
+  {
+   "ts": "2026-12-18T01:40:00+05:30",
+   "by": "backend",
+   "ev": "GoalAdded",
+   "d": {
+    "goal": "G1",
+    "text": "base"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:40:01+05:30",
+   "by": "backend",
+   "ev": "GoalAdded",
+   "d": {
+    "goal": "G2",
+    "text": "waiter"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:41:00+05:30",
+   "by": "leader",
+   "ev": "PrioritySet",
+   "d": {
+    "goal": "G1",
+    "rate": 2,
+    "why": "w"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:41:01+05:30",
+   "by": "leader",
+   "ev": "PrioritySet",
+   "d": {
+    "goal": "G2",
+    "rate": 6,
+    "why": "w"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:42:00+05:30",
+   "by": "backend",
+   "ev": "TaskAdded",
+   "d": {
+    "task": "G1.T1",
+    "goal": "G1"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:42:01+05:30",
+   "by": "backend",
+   "ev": "TaskAdded",
+   "d": {
+    "task": "G2.T1",
+    "goal": "G2"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:43:00+05:30",
+   "by": "backend",
+   "ev": "TaskWaiting",
+   "d": {
+    "task": "G2.T1",
+    "on": {
+     "task": "G1.T1"
+    }
+   },
+   "v": 1
+  }
+ ],
+ "expect": {
+  "ranked": [
+   {
+    "goal": "G1",
+    "r": 4,
+    "r_eff": 16,
+    "via": "G2"
+   },
+   {
+    "goal": "G2",
+    "r": 12,
+    "r_eff": 12
+   }
+  ],
+  "held": []
+ }
+}

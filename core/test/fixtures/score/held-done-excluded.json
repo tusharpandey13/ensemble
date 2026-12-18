@@ -1,0 +1,107 @@
+{
+ "name": "held-done-excluded",
+ "note": "a goal under an unexpired hold, and done or cancelled goals, have no score; an expired hold does not hold",
+ "now": "2026-12-18T13:40:00+05:30",
+ "ledger": [
+  {
+   "ts": "2026-12-18T01:40:00+05:30",
+   "by": "backend",
+   "ev": "GoalAdded",
+   "d": {
+    "goal": "G1"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:40:01+05:30",
+   "by": "backend",
+   "ev": "GoalAdded",
+   "d": {
+    "goal": "G2"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:40:02+05:30",
+   "by": "backend",
+   "ev": "GoalAdded",
+   "d": {
+    "goal": "G3"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:40:03+05:30",
+   "by": "backend",
+   "ev": "GoalAdded",
+   "d": {
+    "goal": "G4"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:40:04+05:30",
+   "by": "backend",
+   "ev": "GoalAdded",
+   "d": {
+    "goal": "G5"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T02:00:00+05:30",
+   "by": "backend",
+   "ev": "GoalDone",
+   "d": {
+    "goal": "G3"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T02:00:01+05:30",
+   "by": "backend",
+   "ev": "GoalCancelled",
+   "d": {
+    "goal": "G4"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T02:01:00+05:30",
+   "by": "backend",
+   "ev": "HoldSet",
+   "d": {
+    "scope": "G1",
+    "end": "2026-12-18T23:00:00+05:30"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T02:01:01+05:30",
+   "by": "backend",
+   "ev": "HoldSet",
+   "d": {
+    "scope": "G2",
+    "end": "2026-12-18T10:00:00+05:30"
+   },
+   "v": 1
+  }
+ ],
+ "expect": {
+  "ranked": [
+   {
+    "goal": "G2",
+    "r": 2.0,
+    "r_eff": 2
+   },
+   {
+    "goal": "G5",
+    "r": 2,
+    "r_eff": 2
+   }
+  ],
+  "held": [
+   "G1"
+  ]
+ }
+}
