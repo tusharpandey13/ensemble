@@ -305,7 +305,7 @@ describe("e1b TaskStarted checks", { skip }, () => {
 
   it("with a scope active, a run with no seal is rejected; with none, TaskStarted is as before", () => {
     const a = setup();
-    const r = start(a.dir, { brief: brief(a.dir) });
+    const r = start(a.dir, { brief: brief(a.dir), model: MODEL });
     assert.equal(r.code, 2);
     assert.match(r.err, /BriefSealed/);
     const n = setup({ active: null });
