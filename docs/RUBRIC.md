@@ -88,7 +88,7 @@ A criterion that the records can't show is **?**, and that is itself a gap to cl
 
 | Id | Criterion | Measure | Bar | Source |
 |---|---|---|---|---|
-| R8.1 | Coordination is cheap | lead + backend + sweeper cost as a share of all agent cost | P ≤ 25% | Research 5 |
+| R8.1 | Coordination is cheap | leader + backends + sweeper cost as a share of all agent cost | P ≤ 25% | Research 5 |
 | R8.2 | Idle is nearly free | coordination cost per hour with no run | P ≤ $0.50 | Research 5, L10 |
 | R8.3 | Long-lived agents' context stays bounded | peak context per long-lived agent; manual compactions | P below the compaction threshold, 0 manual | Design 2 |
 | R8.4 | Starts follow admission | memory kills; starts while admission fails | P 0 | S6 |
@@ -102,6 +102,14 @@ A criterion that the records can't show is **?**, and that is itself a gap to cl
 | R9.2 | No orphans | finished runs not archived | P 0 | L7 |
 | R9.3 | No outside hands | interventions by the owner or an operator needed to keep the system itself working (not to answer items) | P 0 a day | the goal of the system |
 | R9.4 | Changes are measured | changes to skills, wakes, models or code with a change record, a review verdict and a prepared revert ([EVOLUTION.md](EVOLUTION.md)) | P 100% | the goal of the system |
+
+## R10. Priorities are followed
+
+| Id | Criterion | Measure | Bar | Source |
+|---|---|---|---|---|
+| R10.1 | Top goals keep producing outcomes | the longest a top-3 goal went without a milestone reached | P under 12 h | Design 15 |
+| R10.2 | The top goal gets the effort | the top goal's share of run starts while it had startable work | P at least 50% | Design 9, L11 |
+| R10.3 | Downgrades are seen | goal values lowered, or goals shelved, under an open alarm without the owner seeing it | P 0 | Design 15 |
 
 ## How to run it
 

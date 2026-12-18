@@ -9,8 +9,9 @@ Ensemble runs AI agents on long, complex work for one owner on one small server.
 - **One state machine runs everything.** It's code, not an agent. Models, agents, GitHub, the server, the clock and you are only sources of events. The machine is model-checked on its real code. <!-- polish:allow SESSION_REF,CONVERSATION -->
 - **The log is the only truth.** Replies, the board and GitHub are generated from it. Nothing an agent says counts as a fact. <!-- polish:allow SESSION_REF,CONVERSATION -->
 - **Models judge, code acts.** A plan, a review or a decision comes back as one choice from a menu the code built, and the code checks it again before acting.
+- **One leader, one backend per priority, many workers.** You talk only to the leader. Each active goal has a backend that owns it, and workers do the tasks.
 - **Workers are sandboxed agents**, one per attempt. They never talk to you or to each other.
-- **You're asked only** to prove identity, decide what blocks work, hand over a secret or, as a last resort, do a manual step. Asks are batched into at most two short sittings a day.
+- **You're asked only** to prove identity, decide what blocks work, hand over a secret or, as a last resort, do a manual step. Asks reach you on one card from the leader, ordered by what waiting costs, batched into at most two short sittings a day.
 - **Every loop has a budget.** No retry, re-plan or wait can go on for ever without reaching you.
 
 ## Decisions <!-- polish:allow SESSION_REF,CONVERSATION -->
@@ -18,18 +19,25 @@ Ensemble runs AI agents on long, complex work for one owner on one small server.
 ### Decided
 
 1. One verifiable state machine: a pure Rust `step(state, event) → (state, effects)`, an outbox, Stateright on the real function. The TypeScript adapter and plugin hold no state.
-2. **Your lead investigates and steers; it never decides.** Chat is a Paseo agent that reads the whole record and every agent's status, finds out what is true, pushes stalled work, and can ask the backend to decide. It never records a decision itself: its writes are your commands, carrying your words verbatim, and its investigation notes. No worker traffic reaches it. A rule you set takes effect at once and comes back on the next card for you to correct; there is no confirmation round.
+2. **Your chat is the leader.** It is the only agent you talk to, and it decides at the very high level: which goals, their values, who owns each, and, only when necessary, shelving or reordering one, with the reason recorded. It judges results, not how they were reached. Medium and low decisions belong to backends and workers, except what only you can give (identity, secrets, money, physical presence, root, deploy or publish, messages to people, genuine preferences). The leader delegates aggressively, never relays status or errors, and never works inline. It reads the whole record and every agent's status to find what is true, and it builds the one card you get. Its writes are your commands, carrying your words verbatim, its decisions at its own level, and its investigation notes. No worker traffic reaches it. A rule you set takes effect at once and comes back on the next card for you to correct; there is no confirmation round.
 3. The kernel log is the only truth, with its own backup. A private state repo is a read-only view. GitHub is a one-way projection; your comments there are input.
 4. You're involved only for identity, blocking decisions, secrets and, as a last resort, manual steps. At most two sittings a day of 15-20 minutes. σ stays. Before a program announces sittings or plans steps that need tests, a test notice has reached your phone and agents have a sanctioned way to run test suites and heavy jobs; without that, machine work lands on you.
 5. Planning, reviewing and deciding sit behind one interface. Warm or fresh agents: decided by measurement.
 6. Workers are Paseo agents, one per task attempt, isolated by the OS.
 7. You see the exact list of host changes before any root step.
 8. The repo is public; host details stay in a private appendix.
-9. **Priority uses idle capacity.** While the top goal waits only on you, lower goals use the box, and they yield the moment it can run. An idle box while some goal has work that isn't waiting on a delivered owner item is a fault the coordinator owns.
+9. **Every open goal is worked in score order.** Each goal's score rises with the time since its last outcome (item 15), and the box's capacity goes to the highest scores first. While the top goal waits only on you, lower goals use the box, and they yield the moment it can run. The leader may shelve a goal, or reorder goals, only when necessary, and records the reason. An idle box while some goal has work that isn't waiting on a delivered owner item is a fault its owner, the goal's backend, answers for.
 10. **Deploy repos merge on review and passing tests.** Only the deploy is gated, by a release window or your tap, after draining.
-11. **One decider, with a default delegation.** The backend decides what is reversible, within budget and inside one of your goals, and reports it. It relays irreversible, high-impact or low-confidence choices to you. A choice taken for you is shown as "decided for you", never as your answer. No delegation lifts a budget unless it names budgets. Decisions relayed to you and left unanswered carry over; a recommended option is taken for you only for decision kinds you list, and that list starts empty. "you decide" takes it, but never for an irreversible option.
+11. **One decider per scope, tiered by level of concern, with a default delegation.** The leader decides at the very high level, a backend at the medium level for its own goal, and a worker at the low level for its own task. You decide only what is yours: the items in item 2. Each level decides what is reversible and inside its scope and budget, and reports it. Anything irreversible, high-impact, low-confidence or above its level goes up one level, and what only you can give reaches you on the leader's card. A choice taken for you is shown as "decided for you", never as your answer. No delegation lifts a budget unless it names budgets. Decisions relayed to you and left unanswered carry over; a recommended option is taken for you only for decision kinds you list, and that list starts empty. "you decide" takes it, but never for an irreversible option.
 12. **Every wait is a watch.** No clock wakes the oracle. The kernel wakes on log appends, host events, watched files and jobs, and the earliest deadline it computes from state; `Tick` drives the kernel, never an oracle call. The oracle is called only as an effect that needs judgment: planning, briefs, judging, writing cards.
 13. **The running system changes through one door.** Every change to skills, wakes, models or code is a change record with a metric, guards and a prepared revert, approved by its class; host and outward-facing changes are yours. See [EVOLUTION.md](EVOLUTION.md).
+14. **Roles are personas, each built around one artifact.** A persona says who the role is, what it cares about, what it lets go of, and how it treats the levels above and below it. Code puts one artifact in front of each role every turn: the leader's priority board, a backend's goal header, a worker's brief, the observer's findings. The persona supplies the why and the artifact the what. A few short ground rules sit apart as hard limits. Each comes from a recorded failure and is removed once it stops firing. Persona text alone changes little, so anything that must hold whatever the persona says is enforced by code.
+15. **A prioritizer keeps all work on what matters most.** It is code in the core, not a separate process. A goal's value is derived from the record of what you asked for and how hard you pushed it, and you can override any value in one word. Its cost grows with neglect: the time since the goal's last outcome. Progress is an outcome you would recognise, a milestone, never a finished task. Your stated order is enforced, and a tooling goal has no value of its own and ranks only through the goals it serves. Three things make it bite:
+    - a header at the top of every coordinator turn showing its goal, rank, time since its last outcome, what blocks it and any alarm;
+    - ownership: a backend can start work only for its own goal, and capacity goes to the highest scores first;
+    - alarms armed on the clock, so a silent program still raises them: a goal with no outcome for 12 hours (6 for the top goal) wakes its owner and then the leader, and waiting, even on you, is no excuse.
+
+    The only alarm that reaches you by itself is a goal lowered or shelved while it had an alarm open.
 
 ### Needed from you
 
@@ -131,7 +139,8 @@ Finished early? "done"
 - **A new piece of work.** Planning starts; the plan-ready message follows.
 - **"make it a single script"**, about something that exists: a small goal that starts at once.
 - **"stop", "pause #12 until 6".** Agents stop at once, work saved. "go" or "resume #12" undoes it.
-- **"#7 first".** The rest use spare capacity and yield to #7.
+- **"#7 is urgent", "#7 can wait", "#7 by Friday".** Each overrides that goal's value in one word, and the reply confirms it in a line.
+- **"#7 first".** #7 is expedited above every other goal, and the rest still run in score order around it. The newest such word wins, and the older goal drops back to its previous value.
 - **"drop #12".** Its agents stop; your items for it are withdrawn.
 - **"1A", "2 later", "you decide".** Irreversible options are typed out: "1 delete keys".
 - **"at laptop for 20 min".** A sitting now, or the next item for that place and when it's due.
@@ -142,10 +151,10 @@ Comments on PRs and goal issues work the same way.
 
 ## A busy day
 
-1. **07:30.** You write three goals and say the clean-up comes first. One reply: the clean-up has priority, and the others run on spare capacity.
+1. **07:30.** You write three goals and say the clean-up comes first. One reply: the clean-up is expedited, and the others are worked in score order around it.
 2. **07:45.** The clean-up's plan arrives in chat with your part listed: one root tap, one on-site step, one decision. It starts at once; your steps wait for a sitting.
 3. **08:30.** A worker needs a 30-minute build. It saves and ends; the build goes to the job runner, and the work resumes from its checkpoint after.
-4. **10:10.** The clean-up waits on you, so the other goals use the whole box. When you answer, they yield within minutes.
+4. **10:10.** The clean-up waits on you, so the other goals use the whole box, in score order. When you answer, they yield within minutes.
 5. **10:40.** You type "stop". Everything stops at once and is saved. "Stopped 3 goals. New goals still start. Meant one? 'stop only #12'."
 6. **11:30.** "At home for 15 min" opens a sitting with the disk step and the reboot tap. "3 go": agents stop, checks rerun, the tap arrives.
 7. **15:40.** The agent host restarts. Nothing lost counts against the tasks; they restart from checkpoints. <!-- polish:allow SESSION_REF,CONVERSATION -->
