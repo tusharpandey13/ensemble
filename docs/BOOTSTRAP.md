@@ -82,7 +82,7 @@ flowchart LR
    - `CONSTITUTION.md`, with the deny list and an auto-take list that starts empty
    - `briefs/`
    - `results/`
-3. Start the backend with its heartbeats, then start the lead chat.
+3. Start the backend with its daily heartbeat, then start the lead chat. Both run on Opus: the backend plans, re-checks waits and decides open items, and the lead reads intent and answers status. Workers run on Sonnet; planning and judging runs on Opus.
 4. Load the current work as goals and let the backend plan it. The first sitting follows.
 
 About an hour, with no new code.
