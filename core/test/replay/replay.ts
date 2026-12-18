@@ -55,7 +55,7 @@ function evalIncident(inc: Inc, keys: KeyRec[], lines: Line[], sim: ReturnType<t
   const onTime = lateMs <= graceMs;
   const parked = k.parkedEver;
   const goal = k.subject.split(".")[0];
-  const deciding = parked ? explainPark(lines, k.openedN, goal, k.subject) : [];
+  const deciding = parked ? explainPark(lines, k.parkedN ?? k.openedN, goal, k.subject) : [];
   const ks = sim.keys.get(k.key);
   let status = !onTime ? "late" : parked && inc.expect === "caught-or-parked" ? "parked" : "caught";
   let ok = status === "caught" || status === "parked";

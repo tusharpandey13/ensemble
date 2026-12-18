@@ -166,7 +166,7 @@ export async function walk(r: EnsRunner, lines: Line[], plan: StepPlan[], opts: 
 export type KeyRec = {
   key: string; kind: string; to: string; subject: string; since: string | null; sinceMs: number | null; parked: string | null; parkedEver: string | null;
   openedMs: number; openedN: number; openedTick: boolean; closedMs: number | null; closedN: number | null; closedByLine: number | null; closedByClock: boolean;
-  reason?: string; severity?: string;
+  reason?: string; severity?: string; parkedN: number | null;
 };
 
 /** Track opens and closes across the walk. A key that disappears closes at the step where it is absent; the closer is that step's newest ledger line. */
@@ -184,12 +184,12 @@ export function trackKeys(steps: StepRes[]): KeyRec[] {
       let rec = open.get(w.key);
       if (!rec) {
         const sm = w.since ? Date.parse(w.since) : NaN;
-        rec = { key: w.key, kind: w.kind, to: w.to, subject: w.subject, since: w.since, sinceMs: Number.isFinite(sm) ? sm : null, parked: w.parked, parkedEver: w.parked, openedMs: s.nowMs, openedN: s.n, openedTick: s.tick, closedMs: null, closedN: null, closedByLine: null, closedByClock: false, reason: w.reason, severity: w.severity };
+        rec = { key: w.key, kind: w.kind, to: w.to, subject: w.subject, since: w.since, sinceMs: Number.isFinite(sm) ? sm : null, parked: w.parked, parkedEver: w.parked, openedMs: s.nowMs, openedN: s.n, openedTick: s.tick, closedMs: null, closedN: null, closedByLine: null, closedByClock: false, reason: w.reason, severity: w.severity, parkedN: w.parked ? s.n : null };
         open.set(w.key, rec);
         all.push(rec);
       } else {
         rec.parked = w.parked;
-        if (w.parked) rec.parkedEver = w.parked;
+        if (w.parked) { rec.parkedEver = w.parked; if (rec.parkedN === null) rec.parkedN = s.n; }
       }
     }
     prevN = s.n;
