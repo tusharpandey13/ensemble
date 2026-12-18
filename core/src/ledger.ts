@@ -3,6 +3,8 @@ import * as fs from "node:fs";
 import { createHash } from "node:crypto";
 import * as path from "node:path";
 import { parsePins } from "./pins.ts";
+import { buildLine } from "./events.ts";
+import * as guard from "./guard.ts";
 import type { Io } from "./tree.ts";
 
 export class LedgerError extends Error {}
@@ -49,7 +51,7 @@ function ledgerPath(dir: string): string {
 
 /** Throws LedgerError (exit 3) when the ledger file does not exist; only `append` creates it. */
 export function requireLedger(dir: string): void {
-  if (!fs.existsSync(ledgerPath(dir))) throw new LedgerError(`no ledger at ${path.join(realDir(dir), "ledger.jsonl")}; run 'ens append' to create it`);
+  if (!fs.existsSync(ledgerPath(dir))) throw new LedgerError(`no ledger at ${path.join(realDir(dir), "ledger.jsonl")}; run 'ens init' in that ENS_DIR if this is a new program`);
 }
 
 /** Lines of the ledger (no trailing empty element). A missing ledger is empty. */
@@ -292,46 +294,125 @@ function withLock<T>(root: string, fn: () => T): T {
   }
 }
 
-/** Append one line under the lock: repair a torn tail, one O_APPEND write, fsync. */
-export function appendLine(dir: string, lineOrBuild: string | ((lines: string[]) => string), afterWrite?: () => void): string {
+export type AppendOpts = {
+  /** false (the CLI): a missing ledger is an error, never created. Default true (library use). */
+  create?: boolean;
+  /** Filled in: the ledger path written and the number of its last line. */
+  info?: { path: string; n: number };
+};
+
+/** One O_APPEND write of text (after a "\n" when the file ends mid-line), then fsync. */
+function writeText(p: string, text: string): void {
+  let prefix = "";
+  try {
+    const st = fs.statSync(p);
+    if (st.size > 0) {
+      const rfd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+      try {
+        const b = Buffer.alloc(1);
+        fs.readSync(rfd, b, 0, 1, st.size - 1);
+        if (b[0] !== 0x0a) prefix = "\n";
+      } finally { fs.closeSync(rfd); }
+    }
+  } catch (e: any) {
+    if (e?.code !== "ENOENT") throw new LedgerError(`cannot stat ledger: ${e?.code ?? e}`);
+  }
+  const buf = Buffer.from(prefix + text + "\n", "utf8");
+  let fd: number;
+  try {
+    fd = fs.openSync(p, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o644);
+  } catch (e: any) {
+    throw new LedgerError(`cannot open ledger: ${e?.code ?? e}`);
+  }
+  try {
+    const n = fs.writeSync(fd, buf);
+    if (n !== buf.length) throw new LedgerError("short write to ledger");
+    fs.fsyncSync(fd);
+  } finally { fs.closeSync(fd); }
+}
+
+const warn = (m: string) => process.stderr.write(`ens: warning: ${m.slice(0, 300)}\n`);
+
+/**
+ * Append one line under the lock: check the anchor, repair a torn tail, one O_APPEND write, fsync, move the anchor on.
+ * A mismatch with the anchor writes the alarm, a LedgerTampered event and a fresh anchor first; the caller's line is still written.
+ */
+export function appendLine(dir: string, lineOrBuild: string | ((lines: string[]) => string), afterWrite?: () => void, opts: AppendOpts = {}): string {
   let line = "";
   const p = ledgerPath(dir);
   const root = path.dirname(p);
   withLock(root, () => {
-    let prefix = "";
-    try {
-      const st = fs.statSync(p);
-      if (st.size > 0) {
-        const rfd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-        try {
-          const b = Buffer.alloc(1);
-          fs.readSync(rfd, b, 0, 1, st.size - 1);
-          if (b[0] !== 0x0a) prefix = "\n";
-        } finally { fs.closeSync(rfd); }
-      }
-    } catch (e: any) {
-      if (e?.code !== "ENOENT") throw new LedgerError(`cannot stat ledger: ${e?.code ?? e}`);
-    }
+    if (opts.create === false && !fs.existsSync(p)) throw new LedgerError(`no ledger at ${p}; run 'ens init' in that ENS_DIR if this is a new program`);
+    let anchor = guardBefore(root, p);
     // A builder runs under the lock on the ledger as it is now: it may fill in an id or throw to refuse the line.
     line = typeof lineOrBuild === "string" ? lineOrBuild : lineOrBuild(readLines(dir));
-    const buf = Buffer.from(prefix + line + "\n", "utf8");
-    let fd: number;
+    writeText(p, line);
     try {
-      fd = fs.openSync(p, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o644);
-    } catch (e: any) {
-      throw new LedgerError(`cannot open ledger: ${e?.code ?? e}`);
-    }
-    try {
-      const n = fs.writeSync(fd, buf);
-      if (n !== buf.length) throw new LedgerError("short write to ledger");
-      fs.fsyncSync(fd);
-    } finally { fs.closeSync(fd); }
+      anchor = guard.advance(root, p, anchor, nowIso());
+    } catch (e: any) { warn(`ledger anchor not updated: ${e?.code ?? e?.message ?? e}`); }
+    if (opts.info) { opts.info.path = p; opts.info.n = anchor.lines; }
     if (afterWrite) {
       // Still under the lock. The line is already written: a failure here warns and never fails the append.
       try { afterWrite(); } catch (e: any) { process.stderr.write(`ens: warning: board not updated: ${String(e?.message ?? e).slice(0, 200)}\n`); }
     }
   });
   return line;
+}
+
+/** Under the lock: the anchor to extend. Verifies first when the file is not as the anchor last saw it; a mismatch is recorded and re-anchored. */
+function guardBefore(root: string, p: string): guard.Anchor {
+  const now = nowIso();
+  const loaded = guard.load(root);
+  let st: fs.Stats | null = null;
+  try { st = fs.statSync(p); } catch { /* new ledger */ }
+  let tamper: guard.Tamper | null = null;
+  if (loaded.damaged) tamper = guard.damagedTamper(loaded);
+  else if (loaded.anchor && !(st && st.size === loaded.anchor.size && st.mtimeMs === loaded.anchor.mtime_ms)) tamper = guard.compare(p, loaded.anchor);
+  if (!tamper) return loaded.anchor ?? guard.build(p, now, "seeded"); // first use: trust the ledger as it is
+  try { guard.alarmOnce(root, guard.brokenId(loaded), tamper, now); } catch (e: any) { warn(`ledger alarm log not written: ${e?.code ?? e}`); }
+  writeText(p, buildLine(now, "backend", "LedgerTampered", { kind: tamper.kind, detail: tamper.detail, first_bad_line: tamper.first_bad_line }));
+  warn(`ledger tampered: ${tamper.kind}: ${tamper.detail}; recorded as LedgerTampered, re-anchored`);
+  return guard.build(p, now, "reanchored");
+}
+
+export type VerifyResult =
+  | { status: "ok"; lines: number }
+  | { status: "unanchored"; lines: number }
+  | { status: "tampered"; kind: guard.Tamper["kind"]; detail: string; first_bad_line: number; alarmed: boolean };
+
+/** Read-only check of the ledger against its anchor (one streaming pass). A mismatch is logged once to LEDGER-ALARM.log. */
+export function verifyLedger(dir: string): VerifyResult {
+  const p = ledgerPath(dir);
+  const root = path.dirname(p);
+  const loaded = guard.load(root);
+  const exists = fs.existsSync(p);
+  if (!loaded.anchor && !loaded.damaged) {
+    if (!exists) throw new LedgerError(`no ledger at ${p}; run 'ens init' in that ENS_DIR if this is a new program`);
+    return { status: "unanchored", lines: readLines(dir).length };
+  }
+  const t = loaded.damaged ? guard.damagedTamper(loaded) : guard.compare(p, loaded.anchor!);
+  if (!t) return { status: "ok", lines: loaded.anchor!.lines };
+  let alarmed = false;
+  try { alarmed = guard.alarmOnce(root, guard.brokenId(loaded), t, nowIso()); } catch (e: any) { warn(`ledger alarm log not written: ${e?.code ?? e}`); }
+  return { status: "tampered", ...t, alarmed };
+}
+
+/** `ens init`: create the empty ledger and its anchor, only when the ledger is missing. Returns false when a ledger already exists. */
+export function initLedger(dir: string): { path: string; created: boolean } {
+  const p = ledgerPath(dir);
+  const root = path.dirname(p);
+  let created = false;
+  withLock(root, () => {
+    if (fs.existsSync(p)) return;
+    const l = guard.load(root);
+    if (l.anchor || l.damaged) throw new LedgerError(`ledger.jsonl is missing but ${path.join(root, guard.ANCHOR_FILE)} exists: the ledger may have been removed. Restore it; if you are sure, move the anchor away and run 'ens init' again`);
+    try {
+      fs.closeSync(fs.openSync(p, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o644));
+    } catch (e: any) { throw new LedgerError(`cannot create ledger: ${e?.code ?? e}`); }
+    guard.advance(root, p, guard.build(p, nowIso()), nowIso());
+    created = true;
+  });
+  return { path: p, created };
 }
 
 /** Replace BOARD.md atomically: temp file in the same folder, then rename. */
@@ -376,7 +457,8 @@ export function readOther(topDir: string, d: string, cfg: Config | null): string
 }
 
 const HASH_MAX = 1024 * 1024;
-const TAIL_MAX = 64 * 1024;
+const TAIL_MAX = 64 * 1024; // one read chunk of the cost scan
+const SCAN_MAX = 32 * 1024 * 1024; // most bytes the cost scan reads
 
 /** Open a regular file without following a final symlink and without blocking on a FIFO. Returns the fd and its stat, or null. */
 function openPlain(p: string): { fd: number; size: number } | null {
@@ -417,8 +499,9 @@ export type RunNumbers = { cost?: number; api_ms?: number; tokens?: { in?: numbe
 const goodNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
 
 /**
- * The last `cost-state` line in the last 64 KiB of `<root>/<session>.jsonl`, for the first configured root that has the file.
- * Never throws: null means no usable cost-state (no root, no file, not a plain file, no such line).
+ * The last `cost-state` line of `<root>/<session>.jsonl` whose `sessionId` equals `session`, for the first configured root that has the file.
+ * Scans backwards in 64 KiB chunks, at most 32 MiB; lines that straddle a chunk boundary are joined. A cost-state line of another session is skipped.
+ * Never throws: null means no usable cost-state (no root, no file, not a plain file, no such line within the cap).
  * Each number is present only when the transcript has it.
  */
 export function readCostState(cfg: Config | null, session: string): RunNumbers | null {
@@ -426,26 +509,39 @@ export function readCostState(cfg: Config | null, session: string): RunNumbers |
     const f = openPlain(path.join(root, `${session}.jsonl`));
     if (!f) continue;
     try {
-      const start = Math.max(0, f.size - TAIL_MAX);
-      const buf = Buffer.alloc(f.size - start);
-      let n = 0;
-      while (n < buf.length) {
-        let r: number;
-        try { r = fs.readSync(f.fd, buf, n, buf.length - n, start + n); } catch (e: any) {
-          if (e?.code === "EAGAIN") { sleep(5); continue; }
-          break;
+      let pos = f.size, scanned = 0;
+      let carry: Buffer = Buffer.alloc(0); // the start of a line whose beginning is in an earlier chunk
+      while (pos > 0 && scanned < SCAN_MAX) {
+        const len = Math.min(TAIL_MAX, pos, SCAN_MAX - scanned);
+        pos -= len; scanned += len;
+        const chunk = Buffer.alloc(len);
+        let n = 0;
+        while (n < len) {
+          let r: number;
+          try { r = fs.readSync(f.fd, chunk, n, len - n, pos + n); } catch (e: any) {
+            if (e?.code === "EAGAIN") { sleep(5); continue; }
+            break;
+          }
+          if (r === 0) break;
+          n += r;
         }
-        if (r === 0) break;
-        n += r;
-      }
-      const lines = buf.subarray(0, n).toString("utf8").split("\n");
-      if (start > 0) lines.shift(); // the first piece may be cut in the middle
-      for (let i = lines.length - 1; i >= 0; i--) {
-        if (!lines[i].includes('"cost-state"')) continue;
-        let o: any;
-        try { o = JSON.parse(lines[i]); } catch { continue; }
-        if (o === null || typeof o !== "object" || o.type !== "cost-state") continue;
-        return costNumbers(o);
+        const buf = Buffer.concat([chunk.subarray(0, n), carry]);
+        let from = 0;
+        if (pos > 0) { // the first piece may start in an earlier chunk: keep it for the next round
+          const first = buf.indexOf(0x0a);
+          if (first < 0) { carry = buf; continue; }
+          carry = buf.subarray(0, first);
+          from = first + 1;
+        }
+        const text = buf.subarray(from).toString("utf8");
+        const lines = text.split("\n");
+        for (let i = lines.length - 1; i >= 0; i--) {
+          if (!lines[i].includes('"cost-state"')) continue;
+          let o: any;
+          try { o = JSON.parse(lines[i]); } catch { continue; }
+          if (o === null || typeof o !== "object" || o.type !== "cost-state" || o.sessionId !== session) continue;
+          return costNumbers(o);
+        }
       }
     } finally { fs.closeSync(f.fd); }
   }

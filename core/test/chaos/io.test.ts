@@ -97,6 +97,7 @@ describe("C3 locks", { skip }, () => {
 
   it("a stale lock (dead pid, older than 10 s) is broken, logged to stderr, and the append succeeds", () => {
     const d = tmp();
+    ens(d, ["init"]); // append no longer creates the ledger, and init would take the lock first
     makeLock(d, deadPid(), 60);
     const r = append(d, "GoalAdded", { goal: "G1" });
     assert.equal(r.code, 0, r.err);
@@ -120,6 +121,7 @@ describe("C3 locks", { skip }, () => {
 
   it("a lock released while append waits lets it through", async () => {
     const d = tmp();
+    ens(d, ["init"]);
     makeLock(d, process.pid, 1);
     setTimeout(() => wipe(lockDir(d)), 700);
     const r = await ensAsync(d, ["append", "GoalAdded", '{"goal":"G1"}']);
@@ -140,7 +142,7 @@ describe("C3 locks", { skip }, () => {
     must(d, "GoalAdded", { goal: "G1" });
     append(d, "GoalAdded", { goal: "bad" });
     ens(d, ["board", "--write"]);
-    assert.deepEqual(fs.readdirSync(d).sort(), ["BOARD.md", "ledger.jsonl"]);
+    assert.deepEqual(fs.readdirSync(d).sort(), [".ledger-anchor", "BOARD.md", "ledger.jsonl"]);
   });
 });
 
@@ -165,14 +167,18 @@ describe("C5 I/O failures", { skip }, () => {
     assert.equal(r.code, 3, r.err);
   });
 
-  it("missing ledger: the read commands exit 3; append creates it", () => {
+  it("missing ledger: every command but init exits 3 and creates nothing; init then append works", () => {
     const d = tmp();
     for (const args of [["state"], ["check"], ["board"]]) {
       const r = ens(d, args);
       assert.equal(r.code, 3, `${args[0]}: exit ${r.code}`);
       assert.ok(r.err.trim().length > 0);
     }
-    assert.deepEqual(fs.readdirSync(d), [], "reads create nothing");
+    const a = append(d, "GoalAdded", { goal: "G1" }, undefined, { noInit: true });
+    assert.equal(a.code, 3, a.err);
+    assert.match(a.err, /no ledger at .*ledger\.jsonl; run 'ens init' in that ENS_DIR if this is a new program/);
+    assert.deepEqual(fs.readdirSync(d), [], "reads and a refused append create nothing");
+    assert.equal(ens(d, ["init"]).code, 0);
     assert.equal(append(d, "GoalAdded", { goal: "G1" }).code, 0);
     assert.equal(readLedger(d).length, 1);
   });

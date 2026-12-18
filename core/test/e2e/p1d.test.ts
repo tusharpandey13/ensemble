@@ -18,7 +18,7 @@ describe("p1d", { skip }, () => {
     const before = boardOf(d);
     assert.equal(append(d, "GoalAdded", { goal: "bad" }).code, 2);
     assert.equal(boardOf(d), before);
-    assert.deepEqual(fs.readdirSync(d).sort(), ["BOARD.md", "ledger.jsonl"], "no temp file or lock left");
+    assert.deepEqual(fs.readdirSync(d).sort(), [".ledger-anchor", "BOARD.md", "ledger.jsonl"], "no temp file or lock left");
   });
 
   it("a board that cannot be written warns and never fails the append", () => {

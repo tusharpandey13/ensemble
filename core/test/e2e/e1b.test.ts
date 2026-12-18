@@ -150,11 +150,12 @@ describe("e1b seal-brief", { skip }, () => {
     const { dir } = setup();
     const t = taskWhere(false);
     const b = brief(dir);
-    assert.equal(seal(dir, `${t}/r1`, b).code, 0);
-    // Simulate an append that failed after the rewrite: drop the BriefSealed line from the ledger.
-    const kept = readLedger(dir).filter((l) => !l.includes('"BriefSealed"'));
-    fs.writeFileSync(path.join(dir, "ledger.jsonl"), kept.join("\n") + "\n");
+    // Simulate an append that failed after the rewrite: seal in a twin ENS_DIR and copy the sealed brief over.
+    const twin = setup();
+    assert.equal(seal(twin.dir, `${t}/r1`, brief(twin.dir)).code, 0);
+    fs.writeFileSync(path.join(dir, b), text(twin.dir, b));
     const body = text(dir, b);
+    assert.equal(seals(dir).length, 0);
     const r = seal(dir, `${t}/r1`, b);
     assert.equal(r.code, 0, r.err);
     assert.equal(r.out.trim(), "sealed");

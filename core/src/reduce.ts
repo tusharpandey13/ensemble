@@ -67,6 +67,7 @@ export type State = {
   bad: BadLine[];
   bypass: number[];
   backwards: { line: number; ts: string; prev: string }[];
+  tamper: { line: number; kind: string; detail: string }[]; // LedgerTampered lines not yet cleared by TamperAcknowledged
   marks: {
     taskDone: Dict<number>;
     itemClosed: Dict<number>;
@@ -84,7 +85,7 @@ export function emptyState(): State {
   return {
     lines: 0, goals: dict(), tasks: dict(), runs: dict(), items: dict(), holds: dict(),
     commands: [], defaults: [], priority: null, prio: { sets: [], reachedAt: dict(), shelved: [], lowered: [], milestones: dict(), lastReached: dict(), noteReached: dict(), owners: dict(), reviews: [], used: false }, backend: { lastTs: null, lastTickTs: null },
-    bad: [], bypass: [], backwards: [],
+    bad: [], bypass: [], backwards: [], tamper: [],
     marks: { taskDone: dict(), itemClosed: dict(), runEnd: dict(), sittingStepDone: dict(), judged: [], notes: [] },
   };
 }
@@ -324,6 +325,12 @@ export function reduce(lines: string[]): State {
           const hg = /^(?:goal:)?(G\d+)$/.exec(d.scope);
           if (hg) s.prio.shelved.push({ goal: hg[1], ts, line: n, how: "hold", owner: ownerOrdered("CmdHold", d, ts, hg[1]) });
         }
+        return;
+      case "LedgerTampered":
+        s.tamper.push({ line: n, kind: str(d.kind) ?? "?", detail: str(d.detail) ?? "" });
+        return;
+      case "TamperAcknowledged":
+        s.tamper = [];
         return;
       case "HoldEnded":
         if (typeof d.scope === "string") delete s.holds[d.scope];

@@ -39,7 +39,7 @@ describe("e1 TaskStarted run data", { skip }, () => {
     const { dir } = setup();
     const r = start(dir, { task_class: "build", model: "claude-sonnet-5-5", effort: "high" });
     assert.equal(r.code, 0, r.err);
-    assert.equal(r.err, "");
+    assert.doesNotMatch(r.err, /warning/);
     const run = JSON.parse(ens(dir, ["state", "--json"]).out).runs["G1.T1/r1"];
     assert.equal(run.agent, AGENT);
     assert.equal(run.task_class, "build");
@@ -140,7 +140,7 @@ describe("e1 RunEnded cost from the transcript", { skip }, () => {
     assert.equal(start(dir).code, 0);
     const r = end(dir, { session: SESSION, agent: AGENT });
     assert.equal(r.code, 0, r.err);
-    assert.equal(r.err, "");
+    assert.doesNotMatch(r.err, /warning/);
     const d = dOf(r);
     assert.equal(d.cost, 1.5);
     assert.equal(d.api_ms, 4000);
@@ -155,18 +155,71 @@ describe("e1 RunEnded cost from the transcript", { skip }, () => {
     assert.deepEqual(run.lines, d.lines);
   });
 
-  it("reads only the last 64 KiB: a long transcript still yields its last cost-state", () => {
+  it("a cost line followed by more than 64 KiB of other lines is found", () => {
     const { dir, root } = setup();
     const filler = msg("x".repeat(200));
-    put(root, SESSION, [costState({ totalCostUSD: 7 }), ...Array(600).fill(filler), costState({ totalCostUSD: 2.25 }), msg("tail")]);
+    put(root, SESSION, [msg("head"), costState({ totalCostUSD: 2.25 }), ...Array(600).fill(filler), msg("tail")]);
     assert.ok(fs.statSync(path.join(root, `${SESSION}.jsonl`)).size > 100 * 1024);
     start(dir);
-    assert.equal(dOf(end(dir, { session: SESSION })).cost, 2.25);
+    const d = dOf(end(dir, { session: SESSION }));
+    assert.equal(d.cost, 2.25);
+    assert.ok(!("cost_missing" in d));
+  });
+
+  it("a cost line that straddles a chunk boundary is found", () => {
+    const { dir, root } = setup();
+    const cost = costState({ totalCostUSD: 3.5 });
+    // bytes after the start of the cost line: 65536 - 100, so the 64 KiB boundary from the end falls inside it
+    const after = 65536 - 100;
+    const fill = msg("y".repeat(after - Buffer.byteLength(cost) - 1 - 1 - Buffer.byteLength(msg(""))));
+    put(root, SESSION, [msg("head"), cost, fill]);
+    const file = fs.readFileSync(path.join(root, `${SESSION}.jsonl`));
+    assert.equal(file.length - file.indexOf(Buffer.from(cost)), after);
+    start(dir);
+    assert.equal(dOf(end(dir, { session: SESSION })).cost, 3.5);
+  });
+
+  it("a cost line of another session is skipped; an earlier matching line is used", () => {
+    const { dir, root } = setup();
+    put(root, SESSION, [costState({ totalCostUSD: 1.25 }), msg("a"), costState({ sessionId: SESSION2, totalCostUSD: 99 }), msg("b")]);
+    start(dir);
+    assert.equal(dOf(end(dir, { session: SESSION })).cost, 1.25);
+  });
+
+  it("only cost lines of another session: cost_missing", () => {
+    const { dir, root } = setup();
+    put(root, SESSION, [costState({ sessionId: SESSION2, totalCostUSD: 99 })]);
+    start(dir);
+    const d = dOf(end(dir, { session: SESSION }));
+    assert.equal(d.cost_missing, true);
+    assert.ok(!("cost" in d));
+  });
+
+  it("the last of several matching lines wins, across chunks", () => {
+    const { dir, root } = setup();
+    const filler = msg("x".repeat(200));
+    put(root, SESSION, [costState({ totalCostUSD: 1 }), ...Array(400).fill(filler), costState({ totalCostUSD: 2 }), ...Array(400).fill(filler), costState({ totalCostUSD: 3 }), ...Array(400).fill(filler)]);
+    start(dir);
+    assert.equal(dOf(end(dir, { session: SESSION })).cost, 3);
+  });
+
+  it("no cost line within the 32 MiB cap: cost_missing", () => {
+    const { dir, root } = setup();
+    const filler = msg("z".repeat(1000)) + "\n";
+    const block = Buffer.from(filler.repeat(1000)); // about 1 MB
+    const f = path.join(root, `${SESSION}.jsonl`);
+    fs.writeFileSync(f, costState() + "\n");
+    for (let i = 0; i < 33; i++) fs.appendFileSync(f, block);
+    assert.ok(fs.statSync(f).size > 32 * 1024 * 1024);
+    start(dir);
+    const r = end(dir, { session: SESSION });
+    assert.equal(r.code, 0, r.err);
+    assert.equal(dOf(r).cost_missing, true);
   });
 
   it("fields the transcript lacks stay absent, never 0", () => {
     const { dir, root } = setup();
-    put(root, SESSION, [JSON.stringify({ type: "cost-state", totalCostUSD: 0.5 })]);
+    put(root, SESSION, [JSON.stringify({ type: "cost-state", sessionId: SESSION, totalCostUSD: 0.5 })]);
     start(dir);
     const d = dOf(end(dir, { session: SESSION }));
     assert.equal(d.cost, 0.5);

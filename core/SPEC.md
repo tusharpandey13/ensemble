@@ -20,6 +20,7 @@ TypeScript, run directly by Node 24 (type stripping), no dependencies, no build 
 | `src/tree.ts` | `loadTree(state, io, ancestors)`, `neglectOverrides`, `subNeglect`: a program goal's sub-ledgers, read through an injected reader. Pure apart from that reader. |
 | `src/prio-rules.ts` | `prioCheck(by, ev, d, state)`: the append-time rules of the prioritizer that need the ledger as it stands. Pure over the reduced state. |
 | `hooks/ens-turn-header.sh` | The turn-header hook: prints `ens focus --agent <id>`. Ready; not installed by the repo. |
+| `src/guard.ts` | The append-only guard: the hash chain and its anchor file, the streaming verify, the alarm log. Disk access only inside `ENS_DIR`; called from `src/ledger.ts`. |
 | `src/ledger.ts` | The only I/O: read lines, locked append, config, pins file, file stats under `ENS_DIR` and the configured roots. |
 | `test/fixtures/score/` | Language-neutral score fixtures: ledger lines, `now`, expected ranking. |
 | `test/fixtures/tree/` | Language-neutral fixtures for programs of programs: a parent ledger, scripted sub-ledgers, expected anomalies and neglect. |
@@ -43,11 +44,13 @@ Tests run with `node --test core/test/*/*.test.ts`. The whole suite finishes in 
 
 ## CLI
 
-`ENS_DIR` comes from `--dir <path>`, else the `ENS_DIR` environment variable, else the current directory. The ledger is `$ENS_DIR/ledger.jsonl`.
+`ENS_DIR` comes from `--dir <path>`, else the `ENS_DIR` environment variable. **There is no fallback to the current directory:** with neither (or with `ENS_DIR` empty) every command exits 3 with `ENS_DIR is not set (refusing to use the current directory <cwd>)`, and nothing is read or created. The ledger is `$ENS_DIR/ledger.jsonl`.
 
 | Command | Does | Exit |
 |---|---|---|
-| `ens append <Ev> '<json d>' [--by lead\|backend\|backend:<goal>]`, `ens append <Ev> --file <path> [--by ...]`, `ens append <Ev> - [--by ...]` | Validate, stamp, append one line under the lock, then rebuild `$ENS_DIR/BOARD.md` under the same lock (see Board). Prints the written line. | 0 written; 2 rejected (reason on stderr, nothing written); 3 I/O or lock failure |
+| `ens append <Ev> '<json d>' [--by lead\|backend\|backend:<goal>]`, `ens append <Ev> --file <path> [--by ...]`, `ens append <Ev> - [--by ...]` | Validate, stamp, append one line under the lock, then rebuild `$ENS_DIR/BOARD.md` under the same lock (see Board). Prints the written line on stdout and `ens: wrote <absolute ledger path> line <n>` on stderr. Never creates a missing ledger (see `ens init`). Checks the ledger against its anchor first (see Append-only guard). | 0 written; 2 rejected (reason on stderr, nothing written); 3 I/O or lock failure, or no ledger |
+| `ens init` | Create the empty `$ENS_DIR/ledger.jsonl` and its anchor, only when the ledger is missing. A ledger that already exists is left alone (exit 0, "already exists"). Refuses (exit 3) when the ledger is missing but `.ledger-anchor` exists: the ledger may have been removed. | 0; 3 I/O, no such `ENS_DIR`, or an anchor without a ledger |
+| `ens verify [--json]` | Check the ledger against `.ledger-anchor` in one read-only streaming pass (see Append-only guard). A mismatch appends one line to `LEDGER-ALARM.log` the first time it is seen. `--json` prints `{status, ...}`. | 0 ok, or no anchor yet; 4 mismatch; 3 I/O, no ledger |
 | `ens append --help`, `ens append <Ev> --help` | List every event (or one) with its writer, required and optional fields and their types. Generated from the table that validates, so it cannot drift. Writes nothing. | 0; 2 unknown event |
 | `ens seal-brief <task>/<run> --class <c> --model <m> --brief <path> [--skill <path>] [--planted <item> --arm <champion\|challenger\|none>]` | Seal a brief before the worker is spawned (see Seal). Prints `sealed` and nothing else. | 0 sealed; 2 rejected; 3 I/O or lock failure |
 | `ens state [--json]` | Reduce the ledger and print the state (JSON with `--json`, else a short summary). | 0; 3 I/O |
@@ -59,7 +62,7 @@ Tests run with `node --test core/test/*/*.test.ts`. The whole suite finishes in 
 
 **Payload sources.** `d` comes from exactly one of: the inline argument, `--file <path>` (UTF-8 JSON, one object, a trailing newline is fine), or stdin (the argument `-`, or no payload argument with stdin not a terminal). An inline argument together with `--file` is rejected (exit 2). The input is read before the lock is taken. A file or stdin payload is at most 64 KiB (65536 bytes); more is rejected (exit 2) naming the limit. `--file` must be a plain file (`fstat` after a non-blocking open: a FIFO, device or directory is rejected, never a hang); a missing or unreadable file, invalid UTF-8 and invalid JSON are exit 2 (bad input, nothing written). The path is input, not a write target, so it may be anywhere the caller can read (it is not confined to `ENS_DIR`); a symlink is followed to its target. Validation, lock, stamping, board rebuild and exit codes are the same as for the inline form.
 
-A ledger or lock that is a symlink is refused (exit 3, message names it); the ledger is opened with `O_NOFOLLOW`, and a lock is `lstat`ed before anything is renamed, listed or removed. A missing ledger: `append` creates it; `state`, `check` and `board` exit 3 with a message that names the path and says to run `ens append`, and create nothing.
+A ledger or lock that is a symlink is refused (exit 3, message names it); the ledger is opened with `O_NOFOLLOW`, and a lock is `lstat`ed before anything is renamed, listed or removed. A missing ledger: every command except `ens init` exits 3 with `no ledger at <absolute path>; run 'ens init' in that ENS_DIR if this is a new program`, and creates nothing. `append` never creates the ledger: a wrong or unset `ENS_DIR` must fail loudly, not start a second ledger in the wrong place.
 
 Rejections name the field and say what is allowed, in one line, so an agent can fix the call without reading this file. <!-- polish:allow SESSION_REF -->
 
@@ -119,6 +122,8 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `BackendTick` | `runs` n, `ready` n, `waiting_owner` n | |
 | `CmdDone` | `cmd_ts` s | `applied` s |
 | `CmdRefused` | `cmd_ts` s, `why` | |
+| `LedgerTampered` | `kind` (`shrunk\|altered\|missing\|anchor-damaged`), `detail` s, `first_bad_line` n (`0` when unknown) | |
+| `TamperAcknowledged` | `cause` s, `recovered` s | |
 | `Note` | `kind` s | any |
 
 `Note` with `kind` `decision` records a choice the backend made for the owner under a rule: it needs `item`, `choice` and `rule` (the `ts` of a `RuleAdopted` line), and only the backend writes it. It closes the item as `decided`, never as `answered`.
@@ -208,6 +213,7 @@ Budget: `check` on a live-size ledger (100 000 lines) stays under 2 s of CPU tim
 | `ledger-cycle` | error | A program goal's ledger is already above it in the tree |
 | `ledger-depth` | error | A tree of more than 3 ledgers; the fourth is not read |
 | `wake-rate` | alarm | More than 3 wakes an hour for one goal |
+| `ledger-tampered` | error | A `LedgerTampered` line with no later `TamperAcknowledged`; one finding per line, subject `line:<n>`, detail the kind and what broke |
 | `bad-line` | error (warn for legacy) | A line that doesn't parse or validate. Legacy: it has no `v`; a line that doesn't parse takes the legacy-ness of the nearest earlier parseable line (the first line counts as not legacy) |
 | `untyped-wait` | warn | A waiting task whose wait is a legacy string, or an `owner` wait with no item wait beside it |
 | `old-item` | warn | An item sent more than 24 hours ago and still open |
@@ -308,8 +314,8 @@ Run data feeds the evolution loop. The tool writes the numbers; a caller cannot.
 - **Agent id.** `TaskStarted.agent` and `RunEnded.agent` must be the full Paseo agent id, a 36-char UUID. A short id is a warning under `prioritizer` `warn` (the line is written) and a rejection under `enforce`; `off` skips the rule. `RunEnded.agent`, when given, must equal the `agent` of that run's `TaskStarted`, else the line is rejected in every mode. The reducer exposes `run.agent` from `TaskStarted`.
 - **Run description.** `TaskStarted` takes optional `task_class` (`build`, `fix`, `research`, `review`, `mechanical`, `other`), `model` and `effort` (`low`, `medium`, `high`, `xhigh`, `max`). `arm`, `trait_set`, `ch_id`, `p_arm` and `rule_version` are rejected from a caller: the tool copies `trait_set`, `ch_id` and `rule_version` from the run's seal (see Seal). No line ever carries `arm` or `p_arm`.
 - **Hashes.** `skill` and `brief` are paths of the skill and brief files. `append` computes `skill_hash` and `brief_hash` (sha256 hex) itself and writes them next to the paths. The path is read under the same confinement as `file` waits: inside `ENS_DIR` or a configured root (a relative path is relative to `ENS_DIR`), opened with `O_NOFOLLOW` and without blocking, a regular file of at most 1 MiB. Anything else is rejected (exit 2). A `skill_hash` or `brief_hash` the caller gave must equal the computed one, else the line is rejected. A hash given without its path cannot be checked: warning under `warn`, rejection under `enforce`.
-- **Cost from the session log.** `RunEnded` takes optional `session`, a session id (UUID shape only; it names the log file). With `session`, before the lock, `append` looks for `<root>/<session>.jsonl` in each root of `ens.config.json` `transcripts`, opens it with `O_NOFOLLOW` without blocking, requires a regular file, reads only the last 64 KiB and takes the last line whose `type` is `cost-state`. From it: `cost` = `totalCostUSD`; `api_ms` = `totalAPIDuration`; `tokens` = `{in, out, cache_read, cache_write}`, each the sum over `modelUsage` of `inputTokens`, `outputTokens`, `cacheReadInputTokens` and `cacheCreationInputTokens`; `lines` = `{added, removed}` from `totalLinesAdded` and `totalLinesRemoved`. A value the session log does not hold is absent, never 0.
-- **No cost line.** No transcript root, no file, a symlink or FIFO, or no `cost-state` line in the last 64 KiB: the line is written with `cost_missing: true` and a one-line warning on stderr. A problem with the session log never fails the append.
+- **Cost from the session log.** `RunEnded` takes optional `session`, a session id (UUID shape only; it names the log file). With `session`, before the lock, `append` looks for `<root>/<session>.jsonl` in each root of `ens.config.json` `transcripts`, opens it with `O_NOFOLLOW` without blocking, requires a regular file, scans the file backwards in 64 KiB chunks (joining a line that straddles a chunk boundary), reading at most 32 MiB, and takes the last line whose `type` is `cost-state` and whose `sessionId` equals `session`. Cost-state lines are cumulative, so the last one is the largest; a cost-state line of another session is skipped. From it: `cost` = `totalCostUSD`; `api_ms` = `totalAPIDuration`; `tokens` = `{in, out, cache_read, cache_write}`, each the sum over `modelUsage` of `inputTokens`, `outputTokens`, `cacheReadInputTokens` and `cacheCreationInputTokens`; `lines` = `{added, removed}` from `totalLinesAdded` and `totalLinesRemoved`. A value the session log does not hold is absent, never 0.
+- **No cost line.** No transcript root, no file, a symlink or FIFO, or no `cost-state` line for the session within the 32 MiB scan cap: the line is written with `cost_missing: true` and a one-line warning on stderr. A problem with the session log never fails the append.
 - **Shared session.** When an earlier `RunEnded` in the ledger used the same `session`, the new line carries `session_shared: true`: the numbers are the session's totals, so the scorer can tell.
 - **Code-only fields.** `cost`, `api_ms`, `tokens`, `lines`, `cost_missing` and `session_shared` on `RunEnded` are written by the tool only. A caller-given value is rejected under `enforce` and a warning under `warn`; with `session`, the tool then removes the given values and writes its own.
 - **Label.** Whoever spawns a worker sets the Paseo label `ens.task=<task>/<run>`; `ens` never calls Paseo.
@@ -327,6 +333,25 @@ Run data feeds the evolution loop. The tool writes the numbers; a caller cannot.
 - **Planted.** `--planted <item> --arm <a>` forces the arm (no identity check) and writes `planted`. Planted task ids may use `EVP.<name>`. The host role guard and the scorer's cross-check cover who may use it.
 - **TaskStarted.** With a scope active, `TaskStarted` is rejected unless the task/run has a seal, `brief` is given and its sha256 equals the seal's `brief_hash`, and the ledger is in `enforce` mode. A run-1 `model` that differs from the sealed model is rejected; if `model` is left out it is filled from the seal. The line carries `trait_set`, `ch_id` and `rule_version` from the seal. With no scope active and no seal for the run, nothing changes.
 
+## Append-only guard
+
+Lines of the ledger have gone missing without anyone deleting them. The guard makes the ledger append-only in the one way a tool can: it remembers what the ledger looked like after the last accepted line, and says so when the file stops matching.
+
+**Anchor.** `ENS_DIR/.ledger-anchor` is one JSON object, written atomically (temp file in the same folder, then rename) under the ledger lock after every accepted line: `lines` (complete lines it covers), `bytes` (the offset after the last of them), `chain`, `at`, `size` and `mtime_ms` (the file's own stat when the anchor was written), and `checkpoints` (`[{"i":1000,"h":...}]`, one every 1000 lines). The chain is `h_i = sha256(h_{i-1} + line_i)` with `h_0 = sha256("ens-ledger")`; `h` is lowercase hex text and `line_i` the line's bytes without its newline. An append carries the chain forward from the anchor and hashes only the bytes after `bytes`, so its cost does not grow with the ledger. Lines another writer added to the file (a hand edit, a legacy writer) are taken into the chain at the next append; growth is not a mismatch, shrinking or changing the first `lines` lines is. A ledger that exists with no anchor is trusted as it is on first use: the first `append` builds the anchor from the file and marks it `seeded`.
+
+**Verify.** `ens verify` makes one streaming pass over the first `lines` lines and compares the chain, and the checkpoints on the way, with the anchor. Outcomes: `ok` (exit 0; also the output when there is no anchor yet, which it never creates); or a mismatch (exit 4, one line on stdout: `TAMPERED <kind>: <what broke> (first bad line <n>)`):
+
+| `kind` | Meaning |
+|---|---|
+| `shrunk` | The file has fewer lines than the anchor: `shrank by N lines`. `first_bad_line` is the first missing line |
+| `altered` | The chain over the first `lines` lines differs: a line was changed, inserted or removed. `first_bad_line` is the start of the 1000-line range the checkpoints put the break in, so it is exact to within 1000 lines |
+| `missing` | The ledger file is gone while the anchor holds lines |
+| `anchor-damaged` | `.ledger-anchor` cannot be read or has the wrong shape; `first_bad_line` is `0` |
+
+**Alarm log.** A mismatch appends one JSON line `{at, kind, detail, first_bad_line, anchor}` to `ENS_DIR/LEDGER-ALARM.log`. It is edge-triggered by the broken anchor (`anchor` is `<lines>:<chain>`): the same broken anchor is logged once, however often `verify` or `append` meets it. Arm a Sentinel `log_line` watch on `ENS_DIR/LEDGER-ALARM.log` so a new line wakes the lead. `ens` itself runs on no timer and messages no one; between writes, a run of `ens verify` (a timer, or a backend tick) is what notices.
+
+**Append on a mismatch.** `append` verifies under the lock before it writes, but only when the file's size or mtime differs from what the anchor recorded at its last write; a matching stat skips the pass. (A rewrite that keeps both is caught by `ens verify`, which never skips.) On a mismatch it writes the alarm line (unless already logged), then a `LedgerTampered {kind, detail, first_bad_line}` event by `backend`, rebuilds the anchor from the file as it now is (marked `reanchored`, so the alarm fires once), prints a warning on stderr, and still writes the caller's line: work never blocks on the alarm. `check` reports `ledger-tampered` (error) until a lead or backend appends `TamperAcknowledged {cause, recovered}`, which clears every open one. Deleting `.ledger-anchor` together with the tampering is not caught: the next append trusts the file as it is, exactly as on first use.
+
 ## Append under concurrency
 
 - A lock older than 10 s whose owner is gone is renamed aside; the renamed folder's owner must still be the stale owner seen before, else it is renamed back and the breaker retries (a rival may have replaced it).
@@ -338,6 +363,7 @@ Run data feeds the evolution loop. The tool writes the numbers; a caller cannot.
 
 ## Security
 
+- The ledger directory is never guessed: no `ENS_DIR` means exit 3, not the current directory.
 - Input comes from agents and is untrusted: JSON parsing only; no shell, no `eval`, no dynamic import, no network.
 - File reads and stats stay inside `ENS_DIR` and the configured roots (realpath check); the pins file is read only from the path in the config. The tool never writes outside `ENS_DIR`.
 - `--by` is self-declared. It stops honest mistakes, not a hostile agent; caller identity comes with the kernel. `check` still flags events written by the wrong side.
