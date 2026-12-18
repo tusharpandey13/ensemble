@@ -45,6 +45,8 @@ export function sideOf(by: unknown): Side | null {
 
 export const TASK_CLASSES = ["build", "fix", "research", "review", "mechanical", "other"];
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+/** Who runs a task: a Paseo agent (the default, id = full UUID), or something with no agent id (free-text id). */
+export const RUNNERS = ["agent", "owner", "job", "sitting", "backend"];
 export const RE_UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 /** Set by code only. On TaskStarted: the fields copied from the seal (arm and p_arm are never on any line). On RunEnded: the numbers read from the transcript. */
 export const CODE_ONLY: { [ev: string]: string[] } = {
@@ -59,7 +61,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   GoalCancelled: B({ goal: "goal" }, { cmd_ts: "s" }),
   TaskAdded: B({ task: "task", goal: "goal" }, { deps: "[task]", owned_paths: "[s]", rank: "n", state: "s", title: "s", items: "[s]", plan: "s", produces: "produces", origin: "task", cap_runs: "int+" }),
   TaskReady: B({ task: "task" }),
-  TaskStarted: B({ task: "task", run: "run", agent: "s" }, { model: "s", budget_min: "n", produces: "produces", task_class: "e:" + TASK_CLASSES.join("|"), effort: "e:" + EFFORTS.join("|"), skill: "path", brief: "path", skill_hash: "sha", brief_hash: "sha", trait_set: "s", ch_id: "s", rule_version: "int" }),
+  TaskStarted: B({ task: "task", run: "run", agent: "s+" }, { runner: "e:" + RUNNERS.join("|"), model: "s", budget_min: "n", produces: "produces", task_class: "e:" + TASK_CLASSES.join("|"), effort: "e:" + EFFORTS.join("|"), skill: "path", brief: "path", skill_hash: "sha", brief_hash: "sha", trait_set: "s", ch_id: "s", rule_version: "int" }),
   BriefSealed: B({ task: "s+", run: "run", model: "s", trait_set: "s", brief_hash: "sha" }, { ch_id: "s", rule_version: "int", skill_hash: "sha", planted: "s", store_unreadable: "b" }),
   TaskWaiting: B({ task: "task", on: "wait" }),
   TaskDone: B({ task: "task", check: "s" }),
@@ -429,10 +431,12 @@ export function ownerItemRules(name: string, d: Obj): string | null {
  * Run-data rules that the ledger's `prioritizer` setting turns into a warning or a rejection (see ens.ts): a full agent id,
  * a hash given without its path, and numbers a caller wrote by hand that only the transcript reader may write.
  */
-export function runDataRules(name: string, d: Obj): string[] {
+export function runDataRules(name: string, d: Obj, lines: string[] = []): string[] {
   const out: string[] = [];
   if ((name === "TaskStarted" || name === "RunEnded") && has(d, "agent") && !(typeof d.agent === "string" && RE_UUID.test(d.agent))) {
-    out.push(`d.agent: must be the full Paseo agent id (36-char UUID), got ${quote(d.agent)}`);
+    // A non-agent runner names itself in free text. RunEnded takes the runner of its run's TaskStarted.
+    const runner = name === "TaskStarted" ? d.runner : startedRunner(d, lines);
+    if (runner === undefined || runner === "agent") out.push(`d.agent: must be the full Paseo agent id (36-char UUID), got ${quote(d.agent)}; a run with no agent takes "runner":"${RUNNERS.slice(1).join("|")}"`);
   }
   if (name === "TaskStarted") {
     for (const k of ["skill", "brief"]) if (has(d, `${k}_hash`) && !has(d, k)) out.push(`d.${k}_hash: give d.${k} (the path) and let the tool compute the hash; a hash alone is self-declared`);
@@ -441,6 +445,17 @@ export function runDataRules(name: string, d: Obj): string[] {
     for (const f of CODE_ONLY.RunEnded) if (has(d, f)) out.push(`d.${f}: set by the tool from the session transcript (give d.session); a hand-written value is not accepted`);
   }
   return out;
+}
+
+/** The runner a run's TaskStarted gave (undefined when none, or no such line). */
+function startedRunner(d: Obj, lines: string[]): unknown {
+  let r: unknown;
+  for (const raw of lines) {
+    let o: unknown;
+    try { o = JSON.parse(raw); } catch { continue; }
+    if (isObj(o) && "v" in o && o.ev === "TaskStarted" && isObj(o.d) && o.d.task === d.task && o.d.run === d.run) r = o.d.runner;
+  }
+  return r;
 }
 
 /** RunEnded.agent must be the agent the run's TaskStarted named. Needs the ledger. */

@@ -23,12 +23,12 @@ describe("a1 append payload from a file or stdin", { skip }, () => {
     assert.equal(readLedger(d).length, 1);
   });
 
-  it("stdin via '-' and via no payload argument", () => {
+  it("stdin via '-' and via --file -", () => {
     const d = tmp();
     const a = withStdin(d, ["append", "GoalAdded", "-"], JSON.stringify({ goal: "G1", text }) + "\n");
     assert.equal(a.status, 0, a.stderr);
     assert.equal(dOf(a.stdout).text, text);
-    const b = withStdin(d, ["append", "GoalAdded"], JSON.stringify({ goal: "G2", text: "two" }));
+    const b = withStdin(d, ["append", "GoalAdded", "--file", "-"], JSON.stringify({ goal: "G2", text: "two" }));
     assert.equal(b.status, 0, b.stderr);
     assert.equal(readLedger(d).length, 2);
   });

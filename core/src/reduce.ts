@@ -40,6 +40,7 @@ export type Run = {
   agent?: string; budget_min?: number; endTs?: string; endEv?: string; status?: string;
   exit?: number; tests?: { passed: number; failed: number }; cost?: number;
   task_class?: string; model?: string; effort?: string; skill?: string; brief?: string; skill_hash?: string; brief_hash?: string; // from TaskStarted
+  runner?: string; // TaskStarted: agent (default), owner, job, sitting or backend
   session?: string; api_ms?: number; tokens?: Obj; lines?: Obj; cost_missing?: boolean; session_shared?: boolean; // from RunEnded
 };
 export type Item = {
@@ -288,7 +289,7 @@ export function reduce(lines: string[]): State {
         if (st && isObj(d.produces)) st.produces = d.produces;
         if (typeof d.task === "string" && typeof d.run === "string") {
           const key = `${d.task}/${d.run}`;
-          s.runs[key] = { key, task: d.task, run: d.run, open: true, ts, agent: str(d.agent), budget_min: num(d.budget_min), task_class: str(d.task_class), model: str(d.model), effort: str(d.effort), skill: str(d.skill), brief: str(d.brief), skill_hash: str(d.skill_hash), brief_hash: str(d.brief_hash) };
+          s.runs[key] = { key, task: d.task, run: d.run, open: true, ts, agent: str(d.agent), runner: str(d.runner), budget_min: num(d.budget_min), task_class: str(d.task_class), model: str(d.model), effort: str(d.effort), skill: str(d.skill), brief: str(d.brief), skill_hash: str(d.skill_hash), brief_hash: str(d.brief_hash) };
         }
         return;
       }

@@ -114,12 +114,19 @@ export const hashOk = (h: unknown) => typeof h === "string" && RE_SHA.test(h);
  * TaskStarted against the seals (needs the brief hash `d.brief_hash`, already computed from the file).
  * Returns an error, or the fields to copy from the seal onto the line.
  */
-export function startSealCheck(d: { [k: string]: any }, all: Seal[], active: Active, enforce: boolean): { error: string } | { copy: { [k: string]: unknown } } {
+export function startSealCheck(d: { [k: string]: any }, all: Seal[], active: Active, enforce: boolean): { error: string } | { copy: { [k: string]: unknown }; warn?: string } {
   const task = String(d.task), run = String(d.run);
+  // A run with no Paseo agent (owner, job, sitting, backend) is never sealed.
+  if (d.runner !== undefined && d.runner !== "agent") return { copy: {} };
   const seal = findSeal(all, task, run);
-  const on = scopesActive(active);
-  if (on && !enforce) return { error: 'a scope is active: ens.config.json must set "prioritizer":"enforce"' };
-  if (!seal) return on ? { error: `${task}/${run} has no BriefSealed line; run 'ens seal-brief' before TaskStarted` } : { copy: {} };
+  const scoped = typeof d.task_class === "string" && active.kind === "ok" && Object.hasOwn(active.scopes, d.task_class);
+  if (scoped && !enforce) return { error: 'a scope is active: ens.config.json must set "prioritizer":"enforce"' };
+  if (scopesActive(active) && typeof d.task_class !== "string") {
+    const m = `d.task_class: required while a scope is active (${Object.keys((active as { scopes: object }).scopes).join(", ")}); the run cannot be classed`;
+    if (enforce) return { error: m };
+    if (!seal) return { copy: {}, warn: m };
+  }
+  if (!seal) return scoped ? { error: `${task}/${run} has no BriefSealed line; run 'ens seal-brief' before TaskStarted` } : { copy: {} };
   if (typeof d.brief !== "string") return { error: `d.brief: ${task}/${run} is sealed; give the sealed brief path` };
   if (d.brief_hash !== seal.brief_hash) return { error: `d.brief: the file's sha256 does not match the BriefSealed line of ${task}/${run}; the brief changed after sealing` };
   const first = firstSeal(all, task);
