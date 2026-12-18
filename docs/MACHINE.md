@@ -126,6 +126,7 @@ For each task and class c in {fault, infra, handoff, review}: `used[c] ≤ cap[c
 - `decisions` counts decisions applied by anyone but the owner (the oracle, a fallback, an auto-take). It never resets. At its cap, the only moves left are `escalate` and `drop`.
 - Owner answers don't count. They are owner events, and every bound below is stated without owner events.
 - Per goal: `replans ≤ cap`, `tasks ≤ cap`.
+- **Budgets follow the task family.** A split, follow-up or renamed task carries its `origin`, and its runs count against the original task's classes. Going past a cap takes an applied decision or an owner answer that names the cap; a delegation rule lifts a cap only if it names budgets.
 - The shell's own attempts follow the same rule: effect tries, oracle lease re-sends.
 
 **Bound.** With no owner event, runs per task ≤ (fault + infra + handoff + review) × (decisions + 1) = (2 + 4 + 3 + 2) × (3 + 1) = **44**. Per goal, ≤ 44 × the task cap. Checked as safety with a ghost counter of runs since the last owner event (§11).
@@ -208,6 +209,7 @@ An overlay on the phases. A hold never changes a phase, so facts that arrive whi
 | Workspace and merge | `BundleChecked{task, head, size, tree}`, `MergeResult{ok, conflict, stale_parent, outside}` | |
 | Identity approver | `PreflightResult{item, ok, cause}`, `StepEvent{started, done, refused, denied, revoked}`, `VerifyResult` | |
 | Forge | `Comment{id, hash, author, via_app, item, text}`, `CiResult{pr, sha, ok, log}`, `ExternalChange{merged, closed}`, `ForgeAuth{ok}`, `ProjectionAck`, `ProjectionFailed` | |
+| Notifier | `NoticeSent{id}`, `NoticeFailed{id, cause}` | |
 | Shell | `EffectDone{id}`, `EffectFailed{id, transient}`, `Boot{version}`, `Restored{from_seq}`, `OutOfModel{seq}`, `UnknownFact{raw}` | `Status{query}` (request) |
 
 - **Turn ids are per session, not global.** A host turn id is a session namespace, random per reopen, plus an integer ordinal. Turn events are deduplicated by the set of (agent, turn id). Within a session they are ordered by the ordinal as an integer. A new namespace is a new session, picked up by snapshot.
@@ -216,6 +218,7 @@ An overlay on the phases. A hold never changes a phase, so facts that arrive whi
 - **Secrets never enter the log.** Every inbound payload (commands, comments, agent results) is scanned before stamping. A hit is redacted and raises an alarm; a command with a hit is refused, and the reply offers a secret step.
 - **Status queries are requests.** They are answered from state and logged, and they change nothing but the reply.
 - **Unknown variants** from a newer binary are absorbed as `UnknownFact` plus an alarm.
+- **Learned from the bootstrap's log.** The first run needed events this table lacked, and the bootstrap's alphabet adds them: `NoticeFailed`, `RunArchived` (an `ArchiveAgent` effect done), `RunInterrupted` (a run stopped at a permission prompt), `PlanningMiss` (an owner item no plan listed), and `Note` with a closed list of kinds. A new `Note` kind is a change under [EVOLUTION.md](EVOLUTION.md), not free text.
 
 ## 5. Step semantics
 
@@ -466,6 +469,7 @@ Caps are build constants. "Model" is the value used in model checking.
 | `approval_hold`, hook timeout floor | 10 min, `approval_hold` + 30 s | concrete orderings |
 | oracle leases from dispatch: gate and parse, decision, review, plan | 3, 10, 20, 40 min | concrete orderings |
 | `preflight_max_age`, `sample_max_age`, `resource_alarm` | 10 min, 60 s (Stage B: also on a pressure trigger), 30 min | concrete orderings |
+| `unsent_max` | 30 min | concrete orderings |
 | `drain_max`, `wait_max` | 15 min, 24 h | concrete orderings |
 | `preempt_wait`, `victim_min`, `victim_gap` | 3 min (0 for the priority goal), 15 min, 60 min | Policy |
 | `clone_gap` while a job runs | 2 min | abstract |
@@ -541,7 +545,7 @@ These are stronger than "infinitely often", and are stated as such. They turn mo
 
 **Not assumed:** that the owner ever acts, that any model answers well, that any worker finishes, or that GitHub is ever up.
 
-**Quiescent** task: done, dropped, waiting on an owner item, waiting on a decision whose decider is the owner, covered by an owner hold, or waiting on a resource predicate with its alarm open. Kernel holds are never quiescent.
+**Quiescent** task: done, dropped, waiting on an owner item that is on a delivered card or packed into the next scheduled sitting, waiting on a decision whose decider is the owner on the same terms, covered by an owner hold, or waiting on a resource predicate with its alarm open. Kernel holds are never quiescent. An owner item on no card and no scheduled sitting, or on a card whose notice failed, is not quiescent either: it is the kernel's wait, and it raises an alarm after `unsent_max`. In the first run, items never reached a card and the notices failed, so work waited on the owner while the owner had no way to know.
 
 | Id | Property | Under |
 |---|---|---|
@@ -569,7 +573,9 @@ Every deadline's move either ends an attempt, which strictly uses budget, or end
 - the host: hooks may be lost, duplicated or reordered; snapshots are true; a restart closes agents; idle cleanup is not a crash; a create key is deduplicated;
 - the gate classifier puts each known action in the right class, and Claude Code honours the hook's deny. S4 is proven relative to the classifier for known classes; for unknowns the kernel re-checks the deny class itself;
 - the job runner, the identity approver and the meaning of resource samples;
-- GitHub reports comment authors and App attribution truthfully.
+- GitHub reports comment authors and App attribution truthfully;
+- a send subscribes the sender to the target's turn ends unless it opts out, so every send from a coordinator opts out;
+- the host floor text-matches command strings, so some legal actions are refused. Test runs and heavy jobs go through a sanctioned runner, never through a worker's own shell.
 
 **Models that carry authority, and how they are bounded:**
 - **The front agent and the comment parser speak for the owner.** Their output is owner commands. They are bounded in four ways:
@@ -577,6 +583,10 @@ Every deadline's move either ends an attempt, which strictly uses budget, or end
   2. each command carries the owner's raw words and message reference, and the kernel checks through the host that the message exists and was written by the owner (where the host records authorship; measured before Stage A);
   3. rule changes and irreversible answers must quote those raw words;
   4. every answer can be replaced until its effect starts.
+
+  The front agent may read the whole record and every agent's status, investigate, and steer the work; none of that changes what it may write. Its writes are owner commands and investigation notes. Where the host doesn't record who wrote a chat message (in the bootstrap, owner and operator messages reach the front agent the same way), bound 2 is unmet: the front agent quotes the owner's words verbatim and the receipt echoes the quote. A choice taken for the owner under a delegation rule is its own event, shown as "decided for you", and is never written as the owner's answer.
+
+  *Open, pending the owner's decision: whether the front agent may itself take delegated choices, or only the oracle does. The bounds above hold either way.*
 
   A misparse can still do a reversible wrong thing once.
 - **The planner's labels.** Irreversibility comes from action classes. Planner text can only add the label, so a planner mistake can make the owner decide more, never less.
@@ -647,7 +657,7 @@ Each port is a contract in the style of a REQUIRED-operations spec:
 | `Oracle` | `OracleRequest` (lane, facts, menu, version, lease) | `Decided`, `PlanOut`, `Parsed`, `Malformed`, `OracleDown`/`OracleUp` | request id | a fresh Paseo agent per request |
 | `JobRunner` | `SubmitJob`, `CancelJob` | `JobStarted`, `JobDone` | `find(key)` | none (Stage B) |
 | `IdentityApprover` | `RunPreflight`, `OwnerSend`, `Revoke` | `PreflightResult`, `StepEvent`, `VerifyResult` | pending by item | none (Stage B). Default for others: a manual step with the same verify check |
-| `Notifier` | `Notify`, revoke by sequence id | none | sequence id | ntfy (`X-Sequence-ID` replaces; `DELETE` revokes) |
+| `Notifier` | `Notify`, revoke by sequence id | `NoticeSent`, `NoticeFailed` | sequence id | ntfy (`X-Sequence-ID` replaces; `DELETE` revokes) |
 | `Forge` | projections, reactions, pushes | `Comment`, `CiResult`, `ExternalChange`, `ForgeAuth`, projection acks | object by label marker | GitHub with the existing token, on a test repo |
 
 **Not ports:**
@@ -744,7 +754,16 @@ Cut from v0.7: LD2 (the model check covers it) and LD11 (a multi-day paid run). 
 
 ## 15. Build stages and lanes
 
-### Stage A: overnight walking skeleton (proposed, pending owner go)
+The stages are content sets: what the finished kernel holds, grouped by the host changes each needs. They are not the build order. The order is in [REPLACEMENT.md](REPLACEMENT.md): first capabilities (the job runner and notice delivery), then the separable parts one at a time, then the effect-carrying parts as one unit. Each part is delivered through its own lane set:
+1. a frozen contract;
+2. the implementation in its own worktree;
+3. black-box tests written from the contract alone;
+4. a fresh critic;
+5. a switch as a measured change ([EVOLUTION.md](EVOLUTION.md)).
+
+The effect-carrying unit (run supervisor, outbox, sittings, admission: parts of A1a, A1b and A2 below) keeps this section's Stateright plan and model configurations, on the real `step`.
+
+### Stage A: overnight walking skeleton
 
 **In:**
 - the core crate (types, `step` and invariants for Stage A features), plus Stateright on small configs;
