@@ -154,6 +154,8 @@ Comments on PRs and goal issues work the same way.
 
 ## Build plan
 
+The kernel is reached by replacing the running bootstrap one part at a time, ranked in [REPLACEMENT.md](REPLACEMENT.md). The stages below list what the finished kernel holds.
+
 ### Stage A: overnight walking skeleton
 
 *Proposed, pending your go.*
