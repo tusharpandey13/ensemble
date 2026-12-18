@@ -36,7 +36,7 @@ export type Task = {
   runLine?: number; // line of the latest TaskStarted
 };
 export type Run = {
-  key: string; task: string; run: string; open: boolean; ts: string;
+  key: string; task: string; run: string; open: boolean; ts: string; line?: number; // line: the TaskStarted line
   agent?: string; budget_min?: number; endTs?: string; endEv?: string; status?: string;
   exit?: number; tests?: { passed: number; failed: number }; cost?: number;
   task_class?: string; model?: string; effort?: string; skill?: string; brief?: string; skill_hash?: string; brief_hash?: string; // from TaskStarted
@@ -51,7 +51,7 @@ export type Item = {
 };
 /** A default taken for the owner: a decision Note with basis "recommended" (or the alias Note kind default-taken). */
 export type Default = { ts: string; choice: string; why?: string; title?: string };
-export type Hold = { scope: string; end?: string; ts: string };
+export type Hold = { scope: string; end?: string; ts: string; line: number };
 export type Command = { ts: string; ev: string; d: Obj; pending: boolean; line: number };
 export type State = {
   lines: number;
@@ -290,7 +290,7 @@ export function reduce(lines: string[]): State {
         if (st && isObj(d.produces)) st.produces = d.produces;
         if (typeof d.task === "string" && typeof d.run === "string") {
           const key = `${d.task}/${d.run}`;
-          s.runs[key] = { key, task: d.task, run: d.run, open: true, ts, agent: str(d.agent), runner: str(d.runner), budget_min: num(d.budget_min), task_class: str(d.task_class), model: str(d.model), effort: str(d.effort), skill: str(d.skill), brief: str(d.brief), skill_hash: str(d.skill_hash), brief_hash: str(d.brief_hash) };
+          s.runs[key] = { key, task: d.task, run: d.run, open: true, ts, line: n, agent: str(d.agent), runner: str(d.runner), budget_min: num(d.budget_min), task_class: str(d.task_class), model: str(d.model), effort: str(d.effort), skill: str(d.skill), brief: str(d.brief), skill_hash: str(d.skill_hash), brief_hash: str(d.brief_hash) };
         }
         return;
       }
@@ -323,7 +323,7 @@ export function reduce(lines: string[]): State {
       }
       case "HoldSet":
         if (typeof d.scope === "string") {
-          s.holds[d.scope] = { scope: d.scope, end: str(d.end), ts };
+          s.holds[d.scope] = { scope: d.scope, end: str(d.end), ts, line: n };
           const hg = /^(?:goal:)?(G\d+)$/.exec(d.scope);
           if (hg) s.prio.shelved.push({ goal: hg[1], ts, line: n, how: "hold", owner: ownerOrdered("CmdHold", d, ts, hg[1]) });
         }
