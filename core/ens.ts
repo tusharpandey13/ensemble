@@ -365,7 +365,11 @@ function sealBrief(dir: string, pos: string[], opt: { [k: string]: string | true
         throw new AppendRefused(`${task}/${run} is already sealed with a different brief; use a new run id`);
       }
       const c = decide({ all, task, run, cls, model, active, planted: planted !== undefined ? { item: planted, arm: arm! } : undefined });
-      const filled = fill(t.text, insertion(c.block, floors));
+      const ins = insertion(c.block, floors);
+      let filled = fill(t.text, ins);
+      // Recovery: an earlier seal rewrote the brief but its append failed. The file already carries this exact block and the ledger has no seal for it: record the seal.
+      const recovered = filled === null && ins !== "" && !t.text.includes(MARKER) && t.text.includes(ins);
+      if (recovered) filled = t.text;
       if (filled === null) throw new AppendRefused(`--brief: must contain ${MARKER} exactly once`);
       const d: { [k: string]: unknown } = { task, run, model, trait_set: c.trait_set, brief_hash: sha256(filled) };
       if (c.ch_id !== undefined) d.ch_id = c.ch_id;
@@ -375,7 +379,7 @@ function sealBrief(dir: string, pos: string[], opt: { [k: string]: string | true
       if (c.store_unreadable) d.store_unreadable = true;
       const line = buildLine(nowIso(), by, "BriefSealed", d);
       if (lineTooLong(line)) throw new AppendRefused("line: longer than 16 KiB");
-      replaceFile(t.full, filled, t.mode);
+      if (!recovered) replaceFile(t.full, filled, t.mode);
       return line;
     };
     appendLine(dir, build);

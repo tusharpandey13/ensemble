@@ -40,7 +40,8 @@ const brief = (dir: string, name = "b.md", text = TEMPLATE) => { fs.writeFileSyn
 const seal = (dir: string, tr: string, b: string, extra: string[] = [], cls = "review", model = MODEL) => ens(dir, ["seal-brief", tr, "--class", cls, "--model", model, "--brief", b, ...extra]);
 const seals = (dir: string) => readLedger(dir).map((l) => JSON.parse(l)).filter((o) => o.ev === "BriefSealed");
 const text = (dir: string, b: string) => fs.readFileSync(path.join(dir, b), "utf8");
-const taskWhere = (challenger: boolean, notIn: string[] = []) => {
+const start2 = (dir: string, b: string, task: string) => append(dir, "TaskStarted", { task, run: "r1", agent: AGENT, brief: b, model: MODEL });
+const taskWhere =(challenger: boolean, notIn: string[] = []) => {
   for (let i = 1; i <= 12; i++) if (inChallenger(CH, `G1.T${i}`) === challenger && !notIn.includes(`G1.T${i}`)) return `G1.T${i}`;
   throw new Error("no task in that arm");
 };
@@ -143,6 +144,26 @@ describe("e1b seal-brief", { skip }, () => {
     assert.match(r.err, /TRAITS/);
     assert.equal(seals(dir).length, 0);
     assert.equal(text(dir, b), "# no marker\n");
+  });
+
+  it("a brief already carrying the block, with no seal in the ledger, is sealed on retry without rewriting", () => {
+    const { dir } = setup();
+    const t = taskWhere(false);
+    const b = brief(dir);
+    assert.equal(seal(dir, `${t}/r1`, b).code, 0);
+    // Simulate an append that failed after the rewrite: drop the BriefSealed line from the ledger.
+    const kept = readLedger(dir).filter((l) => !l.includes('"BriefSealed"'));
+    fs.writeFileSync(path.join(dir, "ledger.jsonl"), kept.join("\n") + "\n");
+    const body = text(dir, b);
+    const r = seal(dir, `${t}/r1`, b);
+    assert.equal(r.code, 0, r.err);
+    assert.equal(r.out.trim(), "sealed");
+    assert.equal(text(dir, b), body);
+    const s = seals(dir);
+    assert.equal(s.length, 1);
+    assert.equal(s[0].d.trait_set, CHAMP.trait_set);
+    assert.equal(s[0].d.brief_hash, sha(body));
+    assert.equal(start2(dir, b, t).code, 0);
   });
 
   it("a scope that is active needs enforce mode", () => {
