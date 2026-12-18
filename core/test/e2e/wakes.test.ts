@@ -70,7 +70,8 @@ describe("ens wakes", { skip }, () => {
     must(d, "TaskAdded", { task: "G1.A", goal: "G1" });
     must(d, "TaskWaiting", { task: "G1.A", on: { at: ago(30) } });
     assert.equal(json(d).wakes.length, 1, "before the damage");
-    fs.appendFileSync(ledgerOf(d), "an extra line nobody appended\n");
+    const kept = fs.readFileSync(ledgerOf(d), "utf8").split("\n").filter(Boolean).slice(0, -1); // the last line is lost
+    fs.writeFileSync(ledgerOf(d), kept.join("\n") + "\n");
     assert.equal(ens(d, ["verify", "--full"]).code, 4);
     fs.writeFileSync(path.join(d, "LEDGER-ALARM.log"), "");
     const before = snapshot(d);
