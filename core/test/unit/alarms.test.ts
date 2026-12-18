@@ -55,12 +55,14 @@ describe("no-outcome", () => {
     const ls = [goal(0, "G1"), goal(0, "G2", { kind: "internal", serves: ["G1"] }), ...rate(0.1, "G1", 5)];
     assert.deepEqual(codes(ls, 20), ["no-outcome:G1"]);
   });
-  test("check reports it as an error carrying the wait chain", () => {
+  test("check reports it as an alarm (not an error) carrying the wait chain", () => {
     const ls = [...lines, L(1, "TaskAdded", { task: "G1.T1", goal: "G1" }), L(2, "TaskWaiting", { task: "G1.T1", on: { at: at(99) } })];
     const an = check(reduce(ls), { now: at(7) });
     const a = an.find((x) => x.code === "no-outcome");
-    assert.equal(a?.severity, "error");
+    assert.equal(a?.severity, "alarm");
     assert.match(a!.detail, /waits: G1\.T1/);
+    assert.ok(!an.some((x) => x.severity === "error"), "no error: the exit code stays 0");
+    assert.equal(an[0].severity, "alarm", "alarms are listed first");
   });
   test("a ledger that never used the prioritizer sees no new finding", () => {
     const an = check(reduce([L(0, "GoalAdded", { goal: "G1" }), L(0.1, "TaskAdded", { task: "G1.T1", goal: "G1" }), L(0.2, "TaskReady", { task: "G1.T1" })]), { now: at(100) });
@@ -71,11 +73,18 @@ describe("no-outcome", () => {
 describe("top-share", () => {
   const start = (h: number, t: string, g: string) => [L(h - 0.01, "TaskAdded", { task: t, goal: g }), L(h, "TaskStarted", { task: t, run: "r1", agent: "a" })];
   const top = [goal(0, "G1"), goal(0, "G2"), ...rate(0.1, "G1", 9), ...rate(0.1, "G2", 2), ...ms(1, "G1"), L(1.1, "TaskAdded", { task: "G1.T9", goal: "G1" }), L(1.2, "TaskReady", { task: "G1.T9" })];
-  test("fires when the top goal got under half of the starts while it had startable work", () => {
-    const ls = [...top, ...start(2, "G2.T1", "G2"), ...start(3, "G2.T2", "G2"), ...start(4, "G2.T3", "G2"), ...start(4.5, "G2.T4", "G2")];
-    assert.ok(codes(ls, 5).includes("top-share:G1"), codes(ls, 5).join());
-    const a = alarms(ls, 5).find((x) => x.code === "top-share")!;
+  // ten starts of the other goal between hours 2 and 2.9: at hour 7 the ledger's 7 h cover over half of the 12 h window, at hour 5 they do not
+  const many = Array.from({ length: 10 }, (_, k) => start(2 + k * 0.1, `G2.T${k + 1}`, "G2")).flat();
+  test("fires when the top goal got under half of at least 10 starts while it had startable work", () => {
+    const ls = [...top, ...many];
+    assert.ok(codes(ls, 7).includes("top-share:G1"), codes(ls, 7).join());
+    const a = alarms(ls, 7).find((x) => x.code === "top-share")!;
     assert.deepEqual(a.wakes.map((w) => w.who), ["leader"]);
+  });
+  test("quiet on 4 starts, and on a window the ledger's history does not half cover", () => {
+    const four = [...top, ...start(2, "G2.T1", "G2"), ...start(3, "G2.T2", "G2"), ...start(4, "G2.T3", "G2"), ...start(4.5, "G2.T4", "G2")];
+    assert.ok(!codes(four, 5).includes("top-share:G1"), "4 starts say nothing");
+    assert.ok(!codes([...top, ...many], 5).includes("top-share:G1"), "5 h of history is under half of the 12 h window");
   });
   test("quiet when the top goal got half or the sample is one start", () => {
     assert.ok(!codes([...top, ...start(2, "G2.T1", "G2")], 5).includes("top-share:G1"));

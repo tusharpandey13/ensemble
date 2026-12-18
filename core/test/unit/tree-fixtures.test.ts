@@ -52,7 +52,7 @@ describe("tree fixtures", () => {
           if (w.expedite !== undefined) assert.equal(row.expedite, w.expedite);
         }
         for (const [g, n] of Object.entries(e.wakes_nonempty_alarms_on ?? {})) {
-          const mine = alarmSet(parent, fx.now, { tree }).alarms.filter((a) => a.goal === g && a.wakes.length > 0);
+          const mine = alarmSet(parent, fx.now, { tree, since: nowMs - 3_600_000 }).alarms.filter((a) => a.goal === g && a.wakes.length > 0);
           assert.equal(mine.length, n, `alarms on ${g} that wake: ${mine.map((a) => a.code).join(",")}`);
         }
       } else {

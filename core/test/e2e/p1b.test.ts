@@ -10,8 +10,9 @@ const cfg = (dir: string, roots: string[]) => fs.writeFileSync(path.join(dir, "e
 
 describe("p1b owner tap and defaults", { skip }, () => {
   const q = { item: "I1", kind: "identity", title: "login", place: "the phone", minutes: 2 };
-  it("a new item needs a class; kind decision is rejected; a default taken is a Note", () => {
+  it("enforce: a new item needs a class and kind decision is rejected; a default taken is a Note", () => {
     const d = tmp();
+    fs.writeFileSync(path.join(d, "ens.config.json"), JSON.stringify({ prioritizer: "enforce" }));
     const r1 = append(d, "OwnerItemQueued", q);
     assert.equal(r1.code, 2);
     assert.match(r1.err, /class/);
@@ -37,12 +38,12 @@ describe("p1b next-deadline and alarms through the CLI", { skip }, () => {
     writeLedger(e, [L(60, "Note", { kind: "x" })]);
     assert.equal(ens(e, ["next-deadline"]).out.trim(), "none");
   });
-  it("check reports no-outcome on a goal untouched for a day and exits 1", () => {
+  it("check reports no-outcome on a goal untouched for a day as an alarm, exit 0", () => {
     const d = tmp();
     writeLedger(d, [L(1500, "GoalAdded", { goal: "G1", text: "a" }), ...rate(1499, "G1", 5), L(1498, "TaskAdded", { task: "G1.T1", goal: "G1" }), L(1497, "TaskReady", { task: "G1.T1" })]);
     const r = ens(d, ["check"]);
-    assert.match(r.out, /error no-outcome G1 no outcome for 2[45]h/);
-    assert.equal(r.code, 1);
+    assert.match(r.out, /^alarm no-outcome G1 no outcome for 2[45]h/m);
+    assert.equal(r.code, 0, "an alarm is not an error: the exit code stays 0");
   });
   it("an old ledger that never used the prioritizer sees none of it", () => {
     const d = tmp();
