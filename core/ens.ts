@@ -9,13 +9,13 @@ import { focus, rankText, score } from "./src/priority.ts";
 import { alarmSet, nextDeadline } from "./src/alarms.ts";
 import { loadTree, neglectOverrides } from "./src/tree.ts";
 import type { Tree } from "./src/tree.ts";
-import { ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
+import { inGoalTree, ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
 import { LedgerError, appendLine, confined, nowIso, prioMode, readConfig, readLines, readOther, readPinsFile, requireLedger, statFile, treeIo, writeBoard } from "./src/ledger.ts";
 
 const USAGE = `usage:
   ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]
   ens state [--json]
-  ens check [--json] [--run-minutes N] [--unsent-minutes N]
+  ens check [--json] [--run-minutes N] [--unsent-minutes N] [--since <ISO time of the previous check>]
   ens board [--write]
   ens rank [--json]
   ens focus --agent <leader|backend|backend:Gn>
@@ -67,11 +67,11 @@ function summary(s: State): string {
 }
 
 /** The other ledgers a state needs: the sub-ledgers of its program goals, and the ledgers its item waits point at. */
-function otherLedgers(dir: string, state: State, cfg: ReturnType<typeof readConfig>): { tree?: Tree; remote?: { [ledger: string]: State | null } } {
+function otherLedgers(dir: string, state: State, cfg: ReturnType<typeof readConfig>, retry = true): { tree?: Tree; remote?: { [ledger: string]: State | null } } {
   const out: { tree?: Tree; remote?: { [ledger: string]: State | null } } = {};
   if (Object.values(state.goals).some((g) => g.kind === "program" && g.state === "open")) {
     const io = treeIo(dir, cfg);
-    out.tree = loadTree(state, io, [io.real(dir)]);
+    out.tree = loadTree(state, io, [io.real(dir)], retry);
   }
   const ledgers = new Set<string>();
   for (const t of Object.values(state.tasks)) if (t.state === "waiting") for (const l of waitLedgers(t.wait)) ledgers.add(l);
@@ -92,14 +92,14 @@ function modeOf(dir: string, cfg: ReturnType<typeof readConfig>) {
   try { return prioMode(readConfig(dir)); } catch { return prioMode(null); }
 }
 
-function load(dir: string, runMinutes?: number, unsentMinutes?: number) {
+function load(dir: string, runMinutes?: number, unsentMinutes?: number, since?: number, retry = false) {
   requireLedger(dir);
   const state = reduce(readLines(dir));
   const files: { [k: string]: number | null } = Object.create(null);
   const paths = filesToStat(state);
   const cfg = paths.length > 0 || needsPins(state) || state.prio.used || needsOthers(state) ? readConfig(dir) : null;
   for (const p of paths) files[p] = statFile(dir, p, cfg);
-  const facts: Facts = { now: nowIso(), runMinutes, unsentMinutes, files, pins: needsPins(state) ? readPinsFile(cfg) : null, pinsPath: cfg?.pins, tauHours: cfg?.tau_hours, prioritizer: modeOf(dir, cfg), ...otherLedgers(dir, state, cfg) };
+  const facts: Facts = { now: nowIso(), runMinutes, unsentMinutes, files, pins: needsPins(state) ? readPinsFile(cfg) : null, pinsPath: cfg?.pins, tauHours: cfg?.tau_hours, prioritizer: modeOf(dir, cfg), since, ...otherLedgers(dir, state, cfg, retry) };
   return { state, facts, anomalies: check(state, facts) };
 }
 
@@ -113,7 +113,7 @@ function main(argv: string[]): number {
     out(h);
     return 0;
   }
-  const { pos, opt } = parse(rest, ["dir", "by", "run-minutes", "unsent-minutes", "agent"], ["json", "write"]);
+  const { pos, opt } = parse(rest, ["dir", "by", "run-minutes", "unsent-minutes", "agent", "since"], ["json", "write"]);
   const dir = typeof opt.dir === "string" ? opt.dir : process.env.ENS_DIR || ".";
 
   switch (cmd) {
@@ -132,7 +132,8 @@ function main(argv: string[]): number {
       const cfg = needCfg || pos[0] === "OwnerItemQueued" ? readConfig(dir) : null;
       const mode = prioMode(cfg);
       if (mode !== "off") {
-        const rule = ownerItemRules(pos[0], d);
+        let rule = ownerItemRules(pos[0], d);
+        if (!rule && pos[0] === "OwnerItemQueued" && typeof d.item === "string" && reduce(readLines(dir)).items[d.item]) rule = `d.item: ${quote(d.item)} is already in the ledger; an item id is used once, take the next free one`;
         if (rule && mode === "enforce") return reject(rule);
         if (rule) process.stderr.write(`ens: warning: ${rule} (the line is written; set "prioritizer":"enforce" in ens.config.json to reject it)\n`);
       }
@@ -151,8 +152,15 @@ function main(argv: string[]): number {
       if (need !== "no") {
         const all = readLines(dir);
         if (need === "yes" || ledgerUsesOwnership(all)) {
-          const pr = prioCheck(by, pos[0], d, reduce(all));
+          const st0 = reduce(all);
+          const pr = prioCheck(by, pos[0], d, st0);
           if (pr) return reject(pr);
+          if (pos[0] === "OwnerItemQueued" && isObj(d.for)) {
+            // d.for.ledger must be the program goal's sub-ledger or one below it in the tree (compared by realpath).
+            const io = treeIo(dir, cfg);
+            const tree = loadTree(st0, io, [io.real(dir)], false);
+            if (!inGoalTree(tree, String(d.goal), String(d.for.ledger), io.real)) return reject(`d.for.ledger: ${quote(d.for.ledger)} is not the ledger of ${d.goal} or one below it in its ledger tree`);
+          }
         }
       }
       if (pos[0] === "GoalAdded" && d.kind === "program") {
@@ -184,7 +192,13 @@ function main(argv: string[]): number {
         um = Number(opt["unsent-minutes"]);
         if (!Number.isFinite(um) || um <= 0) throw new Usage("--unsent-minutes needs a positive number");
       }
-      const { anomalies } = load(dir, rm, um);
+      let since: number | undefined;
+      if (typeof opt.since === "string") {
+        const t = parseTs(opt.since);
+        if (t === null) throw new Usage("--since needs an ISO time with offset, the time of the previous check");
+        since = t;
+      }
+      const { anomalies } = load(dir, rm, um, since, true);
       if (opt.json) out(JSON.stringify(anomalies));
       else for (const a of anomalies) out(`${a.severity} ${a.code} ${a.subject} ${a.detail}`);
       return anomalies.some((a) => a.severity === "error") ? 1 : 0;
@@ -201,7 +215,7 @@ function main(argv: string[]): number {
       const st = reduce(readLines(dir));
       const cfg = readConfig(dir);
       const now = nowIso();
-      const tree = otherLedgers(dir, st, cfg).tree;
+      const tree = otherLedgers(dir, st, cfg, false).tree;
       const rk = score(st, now, { tauHours: cfg?.tau_hours, neglectHours: tree ? neglectOverrides(st, tree, parseTs(now) ?? 0) : undefined });
       out(opt.json ? JSON.stringify(rk) : rankText(rk, tree, now));
       return 0;
@@ -221,10 +235,16 @@ function main(argv: string[]): number {
       const st = reduce(readLines(dir));
       const cfg = readConfig(dir);
       const now = nowIso();
-      const tree = otherLedgers(dir, st, cfg).tree;
+      const tree = otherLedgers(dir, st, cfg, false).tree;
       const alarmOf: { [g: string]: string } = {};
-      if (st.prio.used) for (const a of alarmSet(st, now, { tauHours: cfg?.tau_hours, tree, prioritizer: modeOf(dir, cfg) }).alarms) if (a.goal && !alarmOf[a.goal]) alarmOf[a.goal] = a.code;
-      const lines = focus(st, opt.agent, now, { tauHours: cfg?.tau_hours, neglectHours: tree ? neglectOverrides(st, tree, parseTs(now) ?? 0) : undefined, tree, alarmOf });
+      const ownerBound: string[] = [];
+      if (st.prio.used) {
+        for (const a of alarmSet(st, now, { tauHours: cfg?.tau_hours, tree, prioritizer: modeOf(dir, cfg) }).alarms) {
+          if (a.goal && !alarmOf[a.goal]) alarmOf[a.goal] = a.code;
+          if (a.code === "lowered-under-alarm") ownerBound.push(`${a.subject}: ${a.detail}`);
+        }
+      }
+      const lines = focus(st, opt.agent, now, { tauHours: cfg?.tau_hours, neglectHours: tree ? neglectOverrides(st, tree, parseTs(now) ?? 0) : undefined, tree, alarmOf, ownerBound });
       if (!lines) throw new Usage(`--agent must be leader, backend or backend:<goal> like backend:G3, got ${quote(opt.agent)}`);
       out(lines.join("\n"));
       return 0;

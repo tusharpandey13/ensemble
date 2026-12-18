@@ -88,9 +88,9 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   CmdRefused: B({ cmd_ts: "s", why: "s" }),
   Note: mk("backend", { kind: "s" }, {}, true),
   CmdGoal: L({ text: "s" }, { rank: "n", owner_words: "s+" }),
-  CmdHold: L({ scope: "s", end: "at", now: "b" }),
-  CmdRelease: L({ scope: "s" }),
-  CmdCancel: L({ scope: "s" }),
+  CmdHold: L({ scope: "s", end: "at", now: "b" }, { owner_words: "s+" }),
+  CmdRelease: L({ scope: "s" }, { owner_words: "s+" }),
+  CmdCancel: L({ scope: "s" }, { owner_words: "s+" }),
   CmdPriority: L({ goal: "goal" }, { rate: "rate", profile: "e:standard|expedite|fixed_date", date: "at", sub_order: "[goal]", owner_words: "s+" }),
   CmdGoalOwner: L({ goal: "goal", agent: "agent", why: "s+" }),
   CmdReview: L({ goal: "goal", outcome: "e:next_step|rate_changed|shelved|owner_item", why: "s+" }, { what: "s", agent: "agent", item: "item" }),
@@ -476,7 +476,7 @@ export function eventHelp(name?: string): string | null {
   return `usage: ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]\n${Object.keys(EVENTS).map(one).join("\n")}\n${TYPES}`;
 }
 const HELP_NOTES: { [ev: string]: string } = {
-  OwnerItemQueued: 'unless the ledger's ens.config.json sets "prioritizer":"off", class is required and kind "decision" is refused (a warning under the default "warn", a rejection under "enforce"): only what only the owner can give waits on them. A preference takes the recommended default: Note {"kind":"decision","basis":"recommended","choice":"..","why":".."}. With for, the item serves a sub-program (goal = its program goal here)',
+  OwnerItemQueued: 'unless ens.config.json sets "prioritizer":"off", class is required and kind "decision" is refused (a warning under the default "warn", a rejection under "enforce"): only what only the owner can give waits on them. A preference takes the recommended default: Note {"kind":"decision","basis":"recommended","choice":"..","why":".."}. With for, the item serves a sub-program (goal = its program goal here)',
   TaskWaiting: 'on may be {"item":"I3","ledger":"<abs ENS_DIR of the ledger that holds the item>"}: a tap queued in the top ledger',
   Note: 'a default taken: {"kind":"decision","basis":"recommended","choice":"..","why":".."} (no item, no rule); {"kind":"default-taken",...} is accepted too',
 };

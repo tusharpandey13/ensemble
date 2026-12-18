@@ -2,11 +2,12 @@
 import { isObj, isUntypedWait, parseTs, waitParts, waitFilePaths, waitPins } from "./events.ts";
 import type { State, Task } from "./reduce.ts";
 import { goalCycles } from "./priority.ts";
-import { alarmSet, wakesLastHour, WAKE_CAP_PER_HOUR } from "./alarms.ts";
+import { alarmSet, wakesLastHour, WAKE_CAP_PER_HOUR, WAKE_DUE_MIN } from "./alarms.ts";
 import { subNeglect } from "./tree.ts";
 import type { Tree } from "./tree.ts";
 
-export type Anomaly = { severity: "error" | "warn"; code: string; subject: string; detail: string };
+/** `alarm`: a prioritizer alarm; it is reported first and never changes the exit code (only `error` does). */
+export type Anomaly = { severity: "alarm" | "error" | "warn"; code: string; subject: string; detail: string };
 export type Facts = {
   now: string; // ISO time with offset
   runMinutes?: number; // default 120
@@ -16,6 +17,7 @@ export type Facts = {
   pinsPath?: string; // the configured pins file, for the message when it cannot be read
   tauHours?: number; // the prioritizer's neglect time constant from the config
   prioritizer?: "off" | "warn" | "enforce"; // the ledger's setting; missing = warn. Off: no alarms
+  since?: number; // ms of the previous check, when the caller knows it: a wake is due only if it fell after it
   tree?: Tree; // the sub-ledgers of this ledger's program goals, read by the caller
   remote?: { [ledger: string]: State | null }; // ledgers that item waits point at, by ENS_DIR; null when unreadable
 };
@@ -311,13 +313,17 @@ function prioChecks(state: State, facts: Facts, add: Add) {
     };
     walk(tree, state, "");
   }
-  const set = alarmSet(state, facts.now, { tauHours: facts.tauHours, tree, remote: facts.remote });
+  const set = alarmSet(state, facts.now, { tauHours: facts.tauHours, tree, remote: facts.remote, prioritizer: facts.prioritizer, since: facts.since });
+  // An open alarm is a standing fact, not an error: it is listed first and leaves the exit code alone. Only a wake that fell after the
+  // previous check (or, with no previous check given, inside the last WAKE_DUE_MIN minutes) is reported as due.
+  const dueFrom = facts.since ?? nowMs - WAKE_DUE_MIN * MIN;
   for (const a of set.alarms) {
-    const woken = a.wakes.length > 0 ? `; woke ${a.wakes[a.wakes.length - 1].who} at ${a.wakes[a.wakes.length - 1].at}` : "";
-    add("error", a.code, a.subject, `${a.detail}${woken}`);
+    const due = a.wakes.filter((w) => w.ms > dueFrom && w.ms <= nowMs);
+    const woken = due.length > 0 ? `; wake due: ${due.map((w) => `${w.who} at ${w.at}`).join(", ")}` : "";
+    add(a.code === "program-unreadable" ? "error" : "alarm", a.code, a.subject, `${a.detail}${woken}`);
   }
   for (const [g, ws] of Object.entries(wakesLastHour(set.alarms, nowMs))) {
-    if (ws.length > WAKE_CAP_PER_HOUR) add("error", "wake-rate", g, `${ws.length} wakes for ${g} in the last hour (limit ${WAKE_CAP_PER_HOUR}): the alarms are storming`);
+    if (ws.length > WAKE_CAP_PER_HOUR) add("alarm", "wake-rate", g, `${ws.length} wakes for ${g} in the last hour (limit ${WAKE_CAP_PER_HOUR}): the alarms are storming`);
   }
 }
 
@@ -381,5 +387,6 @@ export function check(state: State, facts: Facts): Anomaly[] {
   }
   for (const b of state.backwards) add("warn", "time-backwards", `line:${b.line}`, `${b.ts} is earlier than the line before (${b.prev})`);
 
-  return out.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "error" ? -1 : 1));
+  const rankOf = (v: Anomaly["severity"]) => (v === "alarm" ? 0 : v === "error" ? 1 : 2);
+  return out.sort((a, b) => rankOf(a.severity) - rankOf(b.severity));
 }

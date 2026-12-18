@@ -6,7 +6,8 @@
 // full window with neither an outcome nor a review. So two runs of `check` an hour apart agree on what has already woken.
 import { isObj, parseTs, waitParts } from "./events.ts";
 import type { State } from "./reduce.ts";
-import { NO_OUTCOME_H, fmtIso, goalOfTask, isHeld, lastReachedAt, offsetMin, score, waitChain, waitingByGoal } from "./priority.ts";
+import { FIXED_WINDOW_H, NO_OUTCOME_H, fmtIso, goalEdges, goalOfTask, runStarts, isHeld, lastReachedAt, offsetMin, score, waitChain, waitingByGoal } from "./priority.ts";
+import type { Ranking } from "./priority.ts";
 import { neglectOverrides, subNeglect } from "./tree.ts";
 import type { Sub, Tree } from "./tree.ts";
 
@@ -17,13 +18,15 @@ export const LEADER_DELAY_H = 3;
 export const SHARE_WINDOW_H = 12;
 export const SHARE_MIN = 0.5;
 const SHARE_LOOKBACK_DAYS = 7;
-export const SHARE_MIN_STARTS = 4; // under this many starts in the window there is no share to speak of
+export const SHARE_MIN_STARTS = 10; // under this many starts in the window there is no share to speak of
+export const WAKE_DUE_MIN = 60; // without a stored previous check, a wake is due when it fell inside this many minutes
 export const TAP_UNSENT_MIN = 30;
 export const TAP_GRACE_H = 12;
 export const LOWERED_OPEN_H = 24;
 export const LOWERED_TWICE_DAYS = 7;
 export const WAKE_CAP_PER_HOUR = 3;
 const SCAN_STEP = 15 * MIN;
+const OWNER_ORDER_EVENTS = 32; // events looked back over for an owner-order opening
 
 /** Rows are in order of severity (PRIORITIZER §6.3): the first open one is the worst. */
 export const ALARM_ORDER = ["program-unreadable", "no-outcome", "top-share", "owner-order", "lowered-under-alarm", "owner-tap"];
@@ -43,6 +46,10 @@ export type Ctx = {
   tree?: Tree;
   /** Other ledgers that item waits point at, by ENS_DIR; null when unreadable. */
   remote?: { [ledger: string]: State | null };
+  /** The ledger's `prioritizer` setting; "off" computes no alarms. */
+  prioritizer?: "off" | "warn" | "enforce";
+  /** The caller knows when the previous check ran: an alarm seen only on read (not dated in the ledger) may then wake. */
+  since?: number;
 };
 export type Deadline = { ms: number; why: string };
 export type AlarmSet = { alarms: Alarm[]; deadlines: Deadline[] };
@@ -81,14 +88,69 @@ function reviewsOf(state: State, goal: string): number[] {
 /** Items still open: queued or sent. */
 const openItem = (st: string | undefined) => st === "queued" || st === "sent";
 
+
+/**
+ * Looks back without rescoring per ledger line: the ranking can change only at an event (a goal added, a rate or profile set, a milestone
+ * reached, a fixed_date window opening) or by drift between events, so the past is sampled once per segment between such events.
+ * The goal graph does not depend on time and is built once.
+ */
+class History {
+  readonly bounds: number[];
+  private cache = new Map<number, Ranking>();
+  private state: State;
+  private now: string;
+  private ctx: Ctx;
+  private edges: ReturnType<typeof goalEdges>;
+  constructor(state: State, now: string, ctx: Ctx, edges: ReturnType<typeof goalEdges>) {
+    this.state = state; this.now = now; this.ctx = ctx; this.edges = edges;
+    const nowMs = parseTs(now) ?? 0;
+    const set = new Set<number>();
+    const add = (ts: string | null | undefined) => { const m = parseTs(ts); if (m !== null && m <= nowMs) set.add(m); };
+    for (const g of Object.values(state.goals)) add(g.opened ?? g.ts);
+    for (const p of state.prio.sets) {
+      add(p.ts);
+      if (p.profile === "fixed_date") { const d = parseTs(p.date); if (d !== null && d - FIXED_WINDOW_H * H <= nowMs) set.add(d - FIXED_WINDOW_H * H); }
+    }
+    for (const l of Object.values(state.prio.reachedAt)) for (const t of l) add(t);
+    this.bounds = [...set].sort((a, b) => a - b);
+  }
+  /** The ranking as it stood at `ms` (memoized). */
+  rank(ms: number): Ranking {
+    let r = this.cache.get(ms);
+    if (!r) { r = score(this.state, fmtIso(ms, offsetMin(this.now)), { tauHours: this.ctx.tauHours, asOf: true, edges: this.edges }); this.cache.set(ms, r); }
+    return r;
+  }
+  /** The last instant of the segment that holds `t`: just before the next event, or now. */
+  segEnd(t: number): number {
+    let lo = 0, hi = this.bounds.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (this.bounds[m] <= t) lo = m + 1; else hi = m; }
+    return lo < this.bounds.length ? this.bounds[lo] - 1 : parseTs(this.now) ?? 0;
+  }
+  topAt(t: number): string | null { return this.rank(this.segEnd(t)).ranked[0]?.goal ?? null; }
+  /** Since when `goal` has been the top goal without a break, as an event time (-Infinity: since the ledger began). At most 40 segments are looked at. */
+  topSince(goal: string): number {
+    const nowMs = parseTs(this.now) ?? 0;
+    let since = nowMs;
+    for (let i = this.bounds.length - 1, n = 0; i >= 0 && n < 40; i--, n++) {
+      const end = i === this.bounds.length - 1 ? nowMs : this.bounds[i + 1] - 1;
+      if ((this.rank(end).ranked[0]?.goal ?? null) !== goal) return since;
+      since = this.bounds[i];
+    }
+    return this.bounds.length === 0 || since === this.bounds[0] ? -Infinity : since;
+  }
+}
+
 export function alarmSet(state: State, now: string, ctx: Ctx = {}): AlarmSet {
+  if (ctx.prioritizer === "off") return { alarms: [], deadlines: [] };
   const nowMs = parseTs(now) ?? 0;
   const out: Alarm[] = [];
   const deadlines: Deadline[] = [];
   const dl = (ms: number, why: string) => { if (ms > nowMs) deadlines.push({ ms, why }); };
   const tree = ctx.tree;
   const over = tree ? neglectOverrides(state, tree, nowMs) : undefined;
-  const rk = score(state, now, { tauHours: ctx.tauHours, neglectHours: over });
+  const edges = goalEdges(state);
+  const hist = new History(state, now, ctx, edges);
+  const rk = score(state, now, { tauHours: ctx.tauHours, neglectHours: over, edges });
   const topGoal = rk.ranked[0]?.goal ?? null;
   const ownerOf = (g: string) => state.prio.owners[g]?.agent ?? "backend";
 
@@ -96,7 +158,7 @@ export function alarmSet(state: State, now: string, ctx: Ctx = {}): AlarmSet {
   if (tree) {
     for (const sub of Object.values(tree.subs)) {
       if (state.goals[sub.goal]?.state !== "open" || (sub.status !== "unreadable" && sub.status !== "outside")) continue;
-      out.push({ code: "program-unreadable", goal: sub.goal, subject: sub.goal, detail: `sub-ledger ${str(sub.ledger, 80)} cannot be read (${sub.status === "outside" ? "outside the configured roots" : str(sub.error ?? "read failed", 60)}); its neglect counts from when ${sub.goal} opened`, openedMs: nowMs, observed: true, wakes: [{ ms: nowMs, at: now, who: "leader" }] });
+      out.push({ code: "program-unreadable", goal: sub.goal, subject: sub.goal, detail: `sub-ledger ${str(sub.ledger, 80)} cannot be read (${sub.status === "outside" ? "outside the configured roots" : str(sub.error ?? "read failed", 60)}); its neglect counts from when ${sub.goal} opened`, openedMs: nowMs, observed: true, wakes: ctx.since !== undefined ? [{ ms: nowMs, at: now, who: "leader" }] : [] });
     }
   }
 
@@ -116,9 +178,11 @@ export function alarmSet(state: State, now: string, ctx: Ctx = {}): AlarmSet {
       worst = n.goal;
       if (n.goal) reviews.push(...reviewsOf(sub.state, n.goal));
     }
-    const isProgram = s.kind === "program";
-    const first = isProgram && /^leader:/.test(ownerOf(s.goal)) ? ownerOf(s.goal) : ownerOf(s.goal);
-    const sc = schedule(sinceMs, W, reviews, nowMs, (fire) => {
+    // The window in force when it ran out: a goal that is top now was top for the 6 h limit only from the moment it became top.
+    const t12 = sinceMs + NO_OUTCOME_H * H;
+    const opening = isTop ? Math.min(t12, Math.max(sinceMs + TOP_NO_OUTCOME_H * H, hist.topSince(s.goal))) : t12;
+    const first = ownerOf(s.goal);
+    const sc = schedule(opening - W * H, W, reviews, nowMs, (fire) => {
       const ws = [{ ms: fire, who: first }];
       if (isTop || first === "leader") ws.push({ ms: fire, who: "leader" });
       else ws.push({ ms: fire + LEADER_DELAY_H * H, who: "leader" });
@@ -126,38 +190,41 @@ export function alarmSet(state: State, now: string, ctx: Ctx = {}): AlarmSet {
     });
     const chain = waitChain(state, s.goal, waitIndex);
     const detail = `no outcome for ${Math.floor(s.neglect_h)}h (limit ${W}h${isTop ? ", top goal" : ""})${worst ? `; neglected in the sub-ledger: ${worst}` : ""}${chain ? `; waits: ${chain}` : ""}`;
-    out.push({ code: "no-outcome", goal: s.goal, subject: s.goal, detail, openedMs: sinceMs + W * H, wakes: sc.wakes.map((w) => mkWake(now, w)) });
+    out.push({ code: "no-outcome", goal: s.goal, subject: s.goal, detail, openedMs: opening, wakes: sc.wakes.map((w) => mkWake(now, w)) });
     if (sc.next !== null) dl(sc.next, `next wake on ${s.goal}`);
   }
 
   // --- top-share
   const top = rk.ranked[0];
-  if (top && top.kind !== "program") {
+  if (top && top.kind === "owner") {
+    const all = runStarts(state);
+    const lo7 = nowMs - SHARE_LOOKBACK_DAYS * 24 * H;
     const starts: number[] = [];
-    for (const r of Object.values(state.runs)) {
-      const ms = parseTs(r.ts);
-      if (ms === null || ms > nowMs || ms < nowMs - SHARE_LOOKBACK_DAYS * 24 * H) continue;
-      starts.push(ms);
-    }
-    starts.sort((x, y) => x - y);
     const mineMs: number[] = [];
-    for (const r of Object.values(state.runs)) {
-      const ms = parseTs(r.ts);
-      if (ms !== null && ms <= nowMs && ms >= nowMs - SHARE_LOOKBACK_DAYS * 24 * H && goalOfTask(state, r.task) === top.goal) mineMs.push(ms);
+    for (const r of all) {
+      if (r.ms > nowMs || r.ms < lo7) continue;
+      starts.push(r.ms);
+      if (r.goal === top.goal) mineMs.push(r.ms);
     }
-    mineMs.sort((x, y) => x - y);
     const upTo = (arr: number[], x: number) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] <= x) lo = m + 1; else hi = m; } return lo; };
     const shareAt = (t: number): { n: number; share: number } => {
       const n = upTo(starts, t) - upTo(starts, t - SHARE_WINDOW_H * H);
       const mine = upTo(mineMs, t) - upTo(mineMs, t - SHARE_WINDOW_H * H);
       return { n, share: n === 0 ? 1 : mine / n };
     };
+    // Only a window at least half covered by the ledger's history says anything (a ledger's first hours always look lopsided).
+    let histStart = Infinity;
+    for (const g of Object.values(state.goals)) histStart = Math.min(histStart, parseTs(g.opened ?? g.ts) ?? Infinity);
+    if (all.length > 0) histStart = Math.min(histStart, all[0].ms);
+    const covered = (t: number) => t - histStart >= (SHARE_WINDOW_H / 2) * H;
     const startable = Object.values(state.tasks).some((t) => t.goal === top.goal && (t.state === "ready" || (t.state === "added" && t.deps.every((d) => state.tasks[d]?.state === "done"))));
-    const bad = (t: number) => { const x = shareAt(t); return x.n >= SHARE_MIN_STARTS && x.share < SHARE_MIN; };
+    const bad = (t: number) => { const x = shareAt(t); return x.n >= SHARE_MIN_STARTS && x.share < SHARE_MIN && covered(t); };
     for (const ms of starts) if (ms > nowMs - SHARE_WINDOW_H * H) dl(ms + SHARE_WINDOW_H * H, "a start leaves the top-share window");
     if (startable && bad(nowMs)) {
+      // The opening cannot be before the goal existed, or before it became the top goal.
+      const added = parseTs(state.goals[top.goal]?.opened ?? state.goals[top.goal]?.ts) ?? 0;
       let t = nowMs;
-      for (let i = 0; i < SHARE_LOOKBACK_DAYS * 96 && bad(t - SCAN_STEP); i++) t -= SCAN_STEP;
+      for (let i = 0; i < SHARE_LOOKBACK_DAYS * 96 && t - SCAN_STEP >= added && bad(t - SCAN_STEP) && hist.topAt(t - SCAN_STEP) === top.goal; i++) t -= SCAN_STEP;
       const x = shareAt(nowMs);
       const wakes = leaderRepeats(t, reviewsOf(state, top.goal), nowMs, (ms, why) => dl(ms, `${why} on ${top.goal}`), "top-share wakes again");
       out.push({ code: "top-share", goal: top.goal, subject: top.goal, detail: `top goal ${top.goal} got ${Math.round(x.share * 100)}% of the last ${x.n} task starts in ${SHARE_WINDOW_H}h (limit ${SHARE_MIN * 100}%) while it had startable work`, openedMs: t, wakes: wakes.map((w) => mkWake(now, w)) });
@@ -165,7 +232,7 @@ export function alarmSet(state: State, now: string, ctx: Ctx = {}): AlarmSet {
   }
 
   // --- owner-order: the ranking contradicts what the owner stated, with no inheritance path
-  ownerOrder(state, now, ctx, rk, out, dl);
+  ownerOrder(state, now, ctx, rk, out, dl, hist);
 
   // --- lowered-under-alarm (this ledger's goals; a parent reads each readable sub-ledger the same way)
   loweredAlarms(state, now, "", out);
@@ -207,33 +274,46 @@ export function wakesLastHour(alarms: Alarm[], nowMs: number): { [goal: string]:
 
 // ---- owner-order --------------------------------------------------------------------------------------------------------
 
-function ownerOrder(state: State, now: string, ctx: Ctx, rk: ReturnType<typeof score>, out: Alarm[], dl: (ms: number, why: string) => void) {
+function ownerOrder(state: State, now: string, ctx: Ctx, rk: ReturnType<typeof score>, out: Alarm[], dl: (ms: number, why: string) => void, hist: History) {
   const nowMs = parseTs(now) ?? 0;
-  const ranked = rk.ranked.filter((s) => s.owner_rank !== null && s.kind !== "internal");
-  const contradicted = (r: typeof rk, at: number): string | null => {
+  type Pair = { a: string; b: string; why: string };
+  /** Is some pair ranked against the owner's order? rows[i] ranks above rows[j]; the owner said the other way and rows[i] has no inherited part to excuse it. */
+  const contradicted = (r: Ranking): Pair | null => {
     const rows = r.ranked.filter((s) => s.owner_rank !== null && s.kind !== "internal");
     for (let i = 0; i < rows.length; i++) for (let j = i + 1; j < rows.length; j++) {
-      // rows[i] is ranked above rows[j] by r_eff; the owner said the other way, and rows[i] has no inherited part to excuse it
       const a = rows[i], b = rows[j];
-      if ((a.owner_rank as number) > (b.owner_rank as number) && a.via === null && !a.expedite) return `${a.goal} (owner rank ${a.owner_rank}) ranks above ${b.goal} (owner rank ${b.owner_rank})`;
+      if ((a.owner_rank as number) > (b.owner_rank as number) && a.via === null && !a.expedite) return { a: a.goal, b: b.goal, why: `${a.goal} (owner rank ${a.owner_rank}) ranks above ${b.goal} (owner rank ${b.owner_rank})` };
     }
-    void at;
     return null;
   };
-  if (ranked.length >= 2) {
-    const why = contradicted(rk, nowMs);
-    if (why) {
-      let t = nowMs;
-      for (let i = 0; i < 192; i++) {
-        const prev = score(state, fmtIso(t - SCAN_STEP, offsetMin(now)), { tauHours: ctx.tauHours, asOf: true });
-        if (!contradicted(prev, t - SCAN_STEP)) break;
-        t -= SCAN_STEP;
+  const cur = rk.ranked.filter((s) => s.owner_rank !== null && s.kind !== "internal").length >= 2 ? contradicted(rk) : null;
+  if (cur) {
+    // The opening: walk back one event at a time (the ranking changes at events, and drifts linearly between them), at most one rescore
+    // per event side; inside the segment where the order flipped, the crossing of the pair's two scores is solved, not scanned.
+    const gap = (r: Ranking) => { const x = r.ranked.find((s) => s.goal === cur.a), y = r.ranked.find((s) => s.goal === cur.b); return x && y ? x.r_eff - y.r_eff : null; };
+    const floor = Math.max(parseTs(state.goals[cur.a]?.opened ?? state.goals[cur.a]?.ts) ?? 0, parseTs(state.goals[cur.b]?.opened ?? state.goals[cur.b]?.ts) ?? 0);
+    let opening = floor;
+    let hi = nowMs;
+    let hiGap = gap(rk) ?? 0;
+    for (let i = hist.bounds.length - 1, n = 0; i >= 0 && n < OWNER_ORDER_EVENTS; i--, n++) {
+      const b = hist.bounds[i];
+      if (b <= floor) { opening = floor; break; }
+      const at = hist.rank(b);
+      if (!contradicted(at)) {
+        const lo = gap(at);
+        opening = lo !== null && hiGap > lo && lo < 0 ? Math.min(hi, Math.max(b, b + (hi - b) * (-lo / (hiGap - lo)))) : b;
+        break;
       }
-      const lead = rk.ranked[0].goal;
-      const rv = reviewsOf(state, lead);
-      const wakes = leaderRepeats(t, rv, nowMs, dl, `owner-order wakes again`);
-      out.push({ code: "owner-order", goal: lead, subject: lead, detail: `ranking contradicts the owner's order: ${why}, and no inheritance explains it`, openedMs: t, wakes: wakes.map((w) => mkWake(now, w)) });
+      const before = hist.rank(b - 1);
+      if (!contradicted(before)) { opening = b; break; }
+      hi = b - 1;
+      hiGap = gap(before) ?? hiGap;
+      opening = b;
     }
+    opening = Math.max(opening, floor);
+    const lead = rk.ranked[0].goal;
+    const wakes = leaderRepeats(opening, reviewsOf(state, lead), nowMs, dl, `owner-order wakes again`);
+    out.push({ code: "owner-order", goal: lead, subject: lead, detail: `ranking contradicts the owner's order: ${cur.why}, and no inheritance explains it`, openedMs: opening, wakes: wakes.map((w) => mkWake(now, w)) });
   }
   // A program goal's sub_order: the sub-ledger's ranking must not contradict it.
   const tree = ctx.tree;
@@ -250,7 +330,7 @@ function ownerOrder(state: State, now: string, ctx: Ctx, rk: ReturnType<typeof s
       const a = pos(order[i]), b = pos(order[j]);
       if (a >= 0 && b >= 0 && a > b) bad = `${order[j]} ranks above ${order[i]} in the sub-ledger`;
     }
-    if (bad) out.push({ code: "owner-order", goal: g, subject: g, detail: `sub-ledger ranking contradicts sub_order [${order.join(" ")}]: ${bad}`, openedMs: nowMs, observed: true, wakes: [{ ms: nowMs, at: now, who: /^leader:/.test(state.prio.owners[g]?.agent ?? "") ? (state.prio.owners[g]?.agent as string) : "leader" }] });
+    if (bad) out.push({ code: "owner-order", goal: g, subject: g, detail: `sub-ledger ranking contradicts sub_order [${order.join(" ")}]: ${bad}`, openedMs: nowMs, observed: true, wakes: ctx.since !== undefined ? [{ ms: nowMs, at: now, who: /^leader:/.test(state.prio.owners[g]?.agent ?? "") ? (state.prio.owners[g]?.agent as string) : "leader" }] : [] });
   }
 }
 
@@ -290,17 +370,19 @@ function loweredAlarms(state: State, now: string, prefix: string, out: Alarm[]) 
     seen.add(key);
     out.push({ code: "lowered-under-alarm", goal: prefix === "" ? goal : "", subject: `${prefix}${goal}`, detail, openedMs: at, wakes: [] });
   };
-  for (const l of state.prio.lowered) {
+  // What the owner ordered (a command with owner_words) is not shelving: the owner knows. A hold's alarm closes when the hold ends.
+  const lowered = state.prio.lowered.filter((x) => x.owner !== true);
+  for (const l of lowered) {
     const at = parseTs(l.ts);
     if (at === null) continue;
     const h = alarmOpenAt(state, l.goal, at);
     if (h !== null) add(l.goal, at, `${l.goal} rate lowered ${l.from}→${l.to} at ${l.ts} with no outcome for ${Math.floor(h)}h`, `rate:${l.line}`);
-    const twice = state.prio.lowered.filter((x) => x.goal === l.goal && (parseTs(x.ts) ?? 0) <= at && at - (parseTs(x.ts) ?? 0) <= LOWERED_TWICE_DAYS * 24 * H);
+    const twice = lowered.filter((x) => x.goal === l.goal && (parseTs(x.ts) ?? 0) <= at && at - (parseTs(x.ts) ?? 0) <= LOWERED_TWICE_DAYS * 24 * H);
     if (twice.length >= 2) add(l.goal, at, `${l.goal} rate lowered ${twice.length} times in ${LOWERED_TWICE_DAYS} days (latest ${l.from}→${l.to} at ${l.ts})`, `twice:${l.line}`);
   }
   for (const sh of state.prio.shelved) {
     const at = parseTs(sh.ts);
-    if (at === null) continue;
+    if (at === null || sh.owner === true || (sh.how === "hold" && !isHeld(state, sh.goal, nowMs))) continue;
     const h = alarmOpenAt(state, sh.goal, at);
     if (h !== null) add(sh.goal, at, `${sh.goal} ${sh.how === "hold" ? "held" : sh.how === "cancel" ? "cancelled" : "closed without its final milestone"} at ${sh.ts} with no outcome for ${Math.floor(h)}h`, `shelf:${sh.line}`);
   }
@@ -391,7 +473,7 @@ function ownerTaps(state: State, now: string, ctx: Ctx, out: Alarm[], dl: (ms: n
 /** The earliest time after `now` that any alarm of this ledger can open or wake again. Whoever runs `check` arms a wake for it. */
 export function nextDeadline(state: State, now: string, ctx: Ctx = {}): { at: string | null; why: string | null } {
   const nowMs = parseTs(now) ?? 0;
-  if (!state.prio.used) return { at: null, why: null }; // alarms are off in a ledger that never used the prioritizer
+  if (!state.prio.used || ctx.prioritizer === "off") return { at: null, why: null }; // alarms are off in a ledger that never used the prioritizer, or that turned it off
   const set = alarmSet(state, now, ctx);
   const all = [...set.deadlines];
   for (const h of Object.values(state.holds)) { const e = parseTs(h.end); if (e !== null && e > nowMs) all.push({ ms: e, why: `hold on ${h.scope} ends` }); }

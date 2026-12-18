@@ -23,10 +23,10 @@ export type Sub = { goal: string; ledger: string; status: SubStatus; error?: str
 export type Tree = { subs: { [goal: string]: Sub } };
 export const emptyTree = (): Tree => ({ subs: Object.create(null) });
 
-/** One failed read is retried once after 1 s: a ledger being replaced is not an alarm. */
-function readTwice(io: Io, dir: string): { lines?: string[]; error?: string } {
+/** One failed read is retried once after 1 s (when `retry`): a ledger being replaced is not an alarm. The turn header reads once and never sleeps. */
+function readTwice(io: Io, dir: string, retry: boolean): { lines?: string[]; error?: string } {
   let err = "";
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < (retry ? 2 : 1); i++) {
     try { return { lines: io.read(dir) }; } catch (e) { err = String((e as Error)?.message ?? e).slice(0, 120); }
     if (i === 0) io.sleep(1000);
   }
@@ -34,7 +34,7 @@ function readTwice(io: Io, dir: string): { lines?: string[]; error?: string } {
 }
 
 /** Read every open program goal's sub-ledger, recursively. `ancestors` are the identities of the ledgers above (the top first). */
-export function loadTree(state: State, io: Io, ancestors: string[]): Tree {
+export function loadTree(state: State, io: Io, ancestors: string[], retry = true): Tree {
   const tree = emptyTree();
   const depth = ancestors.length; // this ledger is number `depth`
   for (const g of Object.values(state.goals)) {
@@ -45,11 +45,13 @@ export function loadTree(state: State, io: Io, ancestors: string[]): Tree {
     const id = io.real(g.ledger);
     if (ancestors.includes(id)) { sub.status = "cycle"; continue; }
     if (depth + 1 > MAX_LEDGER_DEPTH) { sub.status = "depth"; continue; }
-    const r = readTwice(io, g.ledger);
+    const r = readTwice(io, g.ledger, retry);
     if (!r.lines) { sub.status = "unreadable"; sub.error = r.error; continue; }
     sub.state = reduce(r.lines);
+    // A file that is not a ledger (nothing but unparseable lines) reads as unreadable, not as an empty program.
+    if (r.lines.length === 0 || sub.state.bad.length * 2 >= r.lines.length) { sub.status = "unreadable"; sub.error = r.lines.length === 0 ? "the ledger is empty" : `${sub.state.bad.length} of ${r.lines.length} lines are not valid ledger lines`; sub.state = undefined; continue; }
     sub.tauHours = io.tau(g.ledger);
-    sub.tree = loadTree(sub.state, io, [...ancestors, id]);
+    sub.tree = loadTree(sub.state, io, [...ancestors, id], retry);
   }
   return tree;
 }

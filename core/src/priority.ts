@@ -43,8 +43,12 @@ export type Opts = {
   tree?: Tree;
   /** The worst open alarm code per goal, for the header's ALARM mark. */
   alarmOf?: { [goal: string]: string };
+  /** Lines for the owner's next card (a `lowered-under-alarm`): the leader header prints them under the ranking. */
+  ownerBound?: string[];
   /** Neglect hours to use for a goal instead of its own ledger's (a program goal takes the maximum over its sub-ledger). The caller reduces other ledgers; this module never reads one. */
   neglectHours?: { [goal: string]: number };
+  /** The goal graph, when the caller scores the same ledger many times (it does not depend on `now`). */
+  edges?: { [g: string]: Set<string> };
 };
 
 /** Does the goal have a rate of its own? An internal goal, or a program goal that serves others, ranks through what it serves. */
@@ -94,7 +98,29 @@ function priorities(state: State, until?: number): { by: { [g: string]: Prio }; 
 }
 
 /** Edges g -> h meaning "g serves h" (declared) or "g blocks h" (a task of h waits on, or depends on, an open task of g). */
-function edges(state: State): { [g: string]: Set<string> } {
+/** Edges, built once per reduced state (a state is not changed after `reduce`). */
+export function goalEdges(state: State): { [g: string]: Set<string> } {
+  let e = EDGES.get(state);
+  if (!e) EDGES.set(state, (e = buildEdges(state)));
+  return e;
+}
+const EDGES = new WeakMap<State, { [g: string]: Set<string> }>();
+const WAITING = new WeakMap<State, { [goal: string]: Task[] }>();
+const STARTS = new WeakMap<State, { ms: number; goal: string | null }[]>();
+
+/** Every run start with its time and goal, oldest first; built once per state. */
+export function runStarts(state: State): { ms: number; goal: string | null }[] {
+  let r = STARTS.get(state);
+  if (!r) {
+    r = [];
+    for (const run of Object.values(state.runs)) { const ms = parseTs(run.ts); if (ms !== null) r.push({ ms, goal: goalOfTask(state, run.task) }); }
+    r.sort((a, b) => a.ms - b.ms);
+    STARTS.set(state, r);
+  }
+  return r;
+}
+
+function buildEdges(state: State): { [g: string]: Set<string> } {
   const out: { [g: string]: Set<string> } = Object.create(null);
   const add = (g: string | null, h: string | null) => {
     if (!g || !h || g === h) return;
@@ -128,7 +154,7 @@ function edges(state: State): { [g: string]: Set<string> } {
 
 /** The goal graph's cycles (serves and blocks edges among open goals): one goal list per cycle found. Used by `check`. */
 export function goalCycles(state: State): string[][] {
-  const e = edges(state);
+  const e = goalEdges(state);
   const open = (g: string) => state.goals[g]?.state === "open";
   const cycles: string[][] = [];
   const color: { [g: string]: number } = Object.create(null);
@@ -157,7 +183,7 @@ export function score(state: State, now: string, opts: Opts = {}): Ranking {
   const nowMs = parseTs(now) ?? 0;
   const tau = opts.tauHours !== undefined && opts.tauHours > 0 ? opts.tauHours : DEFAULT_TAU_H;
   const { by: prios, expedite: exp } = priorities(state, opts.asOf ? nowMs : undefined);
-  const e = edges(state);
+  const e = opts.edges ?? goalEdges(state);
 
   const live = Object.values(state.goals).filter((g) => g.state === "open" && !(opts.asOf && (parseTs(g.opened ?? g.ts) ?? 0) > nowMs));
   const held: string[] = [];
@@ -262,8 +288,12 @@ function leafText(state: State, w: unknown): string {
 
 /** The wait chain that blocks a goal: its longest-waiting task, then what that waits on, following task waits. Null when no task of the goal waits. */
 export function waitingByGoal(state: State): { [goal: string]: Task[] } {
-  const out: { [goal: string]: Task[] } = Object.create(null);
-  for (const t of Object.values(state.tasks)) if (t.goal && t.state === "waiting" && t.wait !== null) (out[t.goal] ??= []).push(t);
+  let out = WAITING.get(state);
+  if (!out) {
+    out = Object.create(null) as { [goal: string]: Task[] };
+    for (const t of Object.values(state.tasks)) if (t.goal && t.state === "waiting" && t.wait !== null) (out[t.goal] ??= []).push(t);
+    WAITING.set(state, out);
+  }
   return out;
 }
 
@@ -350,7 +380,8 @@ export function focus(state: State, agent: string, now: string, opts: Opts = {})
       }
       return s.rank === 1 && wc ? [line.trimEnd(), `     waits: ${wc}`] : [line.trimEnd()];
     });
-    const avail = FOCUS_MAX_LINES - 1 - reserve;
+    const bound = (opts.ownerBound ?? []).slice(0, 1).map((l) => `FOR THE OWNER · ${short(l, 90)}`);
+    const avail = FOCUS_MAX_LINES - 1 - reserve - bound.length;
     const total = blocks.reduce((n, b) => n + b.length, 0);
     let shown = 0;
     let used = 0;
@@ -366,6 +397,7 @@ export function focus(state: State, agent: string, now: string, opts: Opts = {})
       if (sh !== null) out.push(`Top goal share of starts, last 12h: ${Math.round(sh * 100)}%`);
     }
     if (rows.length === 0) out.push("no open goals" + (rk.held.length ? `; held: ${rk.held.join(" ")}` : ""));
+    out.push(...bound);
     return out.slice(0, FOCUS_MAX_LINES);
   }
 
