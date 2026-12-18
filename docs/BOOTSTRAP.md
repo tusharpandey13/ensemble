@@ -15,7 +15,7 @@ flowchart LR
   you([You]) -- chat --> lead[Lead]
   lead -- Cmd lines --> ledger[(ledger.jsonl)]
   lead -- nudge --> backend[Backend]
-  hb[Heartbeat<br/>every 10 min] --> backend
+  hb[Sentinel watches<br/>+ daily heartbeat] --> backend
   backend <--> ledger
   backend -- create --> workers[Workers / judges]
   workers -- result files --> backend
@@ -29,7 +29,7 @@ flowchart LR
 - **The ledger is the only truth.** It is an append-only JSONL file in the program folder, committed to git after every tick. Every line is written with `date`, so no model writes a time. The lead writes only your commands to it; the backend writes everything else.
 - **Your chat reads the record directly.** The lead answers from the ledger and the board, so it can't report work that isn't recorded.
 - **Workers are created by the backend,** so their finish notices go to the backend's chat and never to yours.
-- **Timers are Paseo heartbeats** on the backend, every 10 minutes. Sittings are flexible: one is offered when queued items block the top goal or have waited 4 hours, at most twice a day, or whenever you ask. Agents don't poll or set wakes.
+- **Every wait is a watch.** The backend arms a Sentinel watch for each thing it waits on: a worker's time budget, the file an owner step writes, a hold's end, a due sitting. Sentinel checks them in code every minute and wakes the backend only when one fires. Your messages wake it through the lead's nudge, and finished workers through Paseo's notices. A daily heartbeat is the safety net. Sittings are flexible: one is offered when queued items block the top goal or have waited 4 hours, at most twice a day, or whenever you ask.
 - **Every loop has a budget:** 2 failed runs, 3 handoffs, 3 infra kills, then 2 judge calls. After that it becomes your decision.
 - **Holds have a scope and an end.** Only `HoldSet` lines in the ledger stop work; nothing remembered does.
 - **The backend's turn is a fixed tick:**
@@ -68,7 +68,7 @@ flowchart LR
 
 | Risk | Watch |
 |---|---|
-| The backend misapplies a rule, or loses track | It starts every turn from the ledger. The lead flags a `BackendTick` older than 20 minutes to you. The judge and budgets bound every loop. |
+| The backend misapplies a rule, or loses track | It starts every turn from the ledger. The lead nudges the backend when its newest ledger line is more than 40 minutes old while a run is open. The judge and budgets bound every loop. |
 | A model writes a wrong fact into the ledger | Every result is checked against the task's done-checks by the backend, not taken on trust | <!-- polish:allow SESSION_REF -->
 | The backend's context grows | It writes a handoff file and compacts at about 60%. Its memory has no authority. |
 | A prompt shows on your phone before the backend stops the worker | Workers follow the gate's rules to avoid prompts. At most one tick of exposure. |

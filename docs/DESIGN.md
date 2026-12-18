@@ -28,6 +28,7 @@ Ensemble runs AI agents on long, complex work for one owner on one small server.
 9. **Priority uses idle capacity.** While the top goal waits only on you, lower goals use the box, and they yield the moment it can run.
 10. **Deploy repos merge on review and passing tests.** Only the deploy is gated, by a release window or your tap, after draining.
 11. **Unanswered decisions carry over.** A recommended option is taken for you only for decision kinds you list; the list starts empty. "you decide" takes it, but never for an irreversible option.
+12. **Every wait is a watch.** No clock wakes the oracle. The kernel wakes on log appends, host events, watched files and jobs, and the earliest deadline it computes from state; `Tick` drives the kernel, never an oracle call. The oracle is called only as an effect that needs judgment: planning, briefs, judging, writing cards.
 
 ### Needed from you
 

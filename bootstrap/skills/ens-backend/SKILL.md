@@ -16,9 +16,17 @@ Your start prompt gives you:
 
 ## Every turn: the tick
 
-You're woken by a `CMD` nudge from the lead, by a worker finishing or needing permission, by your own timed wake, or by a heartbeat every 2 hours (the safety net). Each time, do these steps in order, and do all of them.
+You're woken by a `CMD` nudge from the lead, by Paseo when a worker finishes or needs permission, by a Sentinel watch you armed, or by the daily heartbeat. Each time, do these steps in order, and do all of them.
 
-**Wake only when something can change.** Your heartbeat is one cron heartbeat named `ens-tick`, every 2 hours. While a run is open, every tick ends by setting a timed wake (`wake_at`, name `ens-wake`, `at: "20m"`, prompt `TICK`); the same name replaces the pending one. With no run open and nothing ready, set no timed wake: what you wait on is the owner, and the lead nudges you when they answer. If a hold ends or a sitting falls due before the next heartbeat, set `ens-wake` for that time instead.
+**Every wait is a watch.** No clock wakes you to look around. When you record a wait, arm what ends it in the same tick. Sentinel checks watches in code every minute and wakes you only when one fires. Arming the same name again replaces the old watch. When the wait ends another way, close it with `expect_done`.
+
+| When you record | Arm |
+|---|---|
+| `TaskStarted` (worker or judge) | `expect` named `run-<task>-<run>`: check `{"type":"agent_status","agent":<id>,"status":["error","closed"]}`, deadline = the brief's time budget, `on_met: "none"`. Its brief on a miss: "ens run <task>/<run> passed its time budget: reconcile it". The finish itself reaches you as Paseo's notice. |
+| `OwnerItemSent` for a manual step that writes a file | `expect` named `item-<I>`: check `{"type":"file_updated","path":<that file>}`, deadline 24h, `on_met: "wake"`. The card still says what to reply when it's done. |
+| A hold with an end time, or a sitting due later | `wake_at` named `hold-<scope>` or `sitting`, at that time, prompt `TICK`. |
+
+Watched files must be inside `ENS_DIR`, the only ens path Sentinel may read. Your heartbeat is one cron heartbeat named `ens-tick` at `0 9 * * *` (09:00 local), a safety net for anything the watches missed.
 
 **Idle ticks cost a full read of your context, so keep them empty.** If a wake finds no running worker, no ledger line since your last `BackendTick`, no waiting task whose condition has cleared, and no sitting due, reply `[agent]` and nothing else, and stop: append nothing, commit nothing, push nothing.
 
@@ -55,7 +63,7 @@ You're woken by a `CMD` nudge from the lead, by a worker finishing or needing pe
 10. **Close the tick.**
     - Append `BackendTick {"runs": n, "ready": n, "waiting_owner": n}`.
     - Commit `ENS_DIR` to git with the message `ens tick <output of date +%H:%M>`.
-    - Set or skip `ens-wake` as "Wake only when something can change" says.
+    - Check that every open run, manual owner item, hold end and due sitting has its watch (`expect_list`), and arm any that is missing.
 
 **Times.** Every time you write (ledger notes, tick commits, card headers, sitting ids) comes from `date` at the moment you write it. Never write a planned, rounded or later time.
 
@@ -137,7 +145,7 @@ A worker's result file is JSON:
 | `failed` | Count it against the budget. |
 | `subtasks` | Accept them only within the goal's scope and the budget left. Otherwise send them to judgment. |
 
-**After recording any run's result, archive that agent** with `archive_agent`. No worker or judge lives longer than its run, and an idle one only holds memory. Its transcript stays readable after archiving.
+**After recording any run's result, archive that agent** with `archive_agent`, and close its watch (`expect_done run-<task>-<run>`). No worker or judge lives longer than its run, and an idle one only holds memory. Its transcript stays readable after archiving.
 
 ## Budgets: every loop ends
 
@@ -181,6 +189,8 @@ Record `JudgeChose`, then do exactly that option.
 - a `kind`: `identity`, `decision`, `secret` or `manual`;
 - `place`, `minutes`, `why_you`, a `check` that proves it was done, and a `preflight` command;
 - for a `decision`: options A, B …, the one you recommend, what it blocks, and what waiting costs. <!-- polish:allow LOCAL_WORK_ITEM -->
+
+**When an item is answered or withdrawn,** close its watch (`expect_done item-<I>`).
 
 **Every question on a card is a queued item.** Queue it with `OwnerItemQueued {"item": "I<n>", ...}` before the card goes out; nothing reaches a card without its `I<n>` in the ledger. Owner-item events always name the item in the `item` field, one line per item.
 
