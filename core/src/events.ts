@@ -61,7 +61,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   GoalCancelled: B({ goal: "goal" }, { cmd_ts: "s" }),
   TaskAdded: B({ task: "task", goal: "goal" }, { deps: "[task]", owned_paths: "[s]", rank: "n", state: "s", title: "s", items: "[s]", plan: "s", produces: "produces", origin: "task", cap_runs: "int+" }),
   TaskReady: B({ task: "task" }),
-  TaskStarted: B({ task: "task", run: "run", agent: "s+" }, { runner: "e:" + RUNNERS.join("|"), model: "s", budget_min: "n", produces: "produces", task_class: "e:" + TASK_CLASSES.join("|"), effort: "e:" + EFFORTS.join("|"), skill: "path", brief: "path", skill_hash: "sha", brief_hash: "sha", trait_set: "s", ch_id: "s", rule_version: "int" }),
+  TaskStarted: B({ task: "task", run: "run", agent: "s+" }, { model: "s", budget_min: "n", produces: "produces", task_class: "e:" + TASK_CLASSES.join("|"), effort: "e:" + EFFORTS.join("|"), skill: "path", brief: "path", skill_hash: "sha", brief_hash: "sha", trait_set: "s", ch_id: "s", rule_version: "int", runner: "e:" + RUNNERS.join("|") }),
   BriefSealed: B({ task: "s+", run: "run", model: "s", trait_set: "s", brief_hash: "sha" }, { ch_id: "s", rule_version: "int", skill_hash: "sha", planted: "s", store_unreadable: "b" }),
   TaskWaiting: B({ task: "task", on: "wait" }),
   TaskDone: B({ task: "task", check: "s" }),
