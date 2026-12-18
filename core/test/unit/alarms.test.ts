@@ -84,7 +84,7 @@ describe("top-share", () => {
   test("quiet on 4 starts, and on a window the ledger's history does not half cover", () => {
     const four = [...top, ...start(2, "G2.T1", "G2"), ...start(3, "G2.T2", "G2"), ...start(4, "G2.T3", "G2"), ...start(4.5, "G2.T4", "G2")];
     assert.ok(!codes(four, 5).includes("top-share:G1"), "4 starts say nothing");
-    assert.ok(!codes([...top, ...many], 5).includes("top-share:G1"), "5 h of history is under half of the 12 h window");
+    assert.ok(!codes([...top, ...many], 5).includes("top-share:G1"), "the goal has been top for 5 h: under the 6 h it needs");
   });
   test("quiet when the top goal got half or the sample is one start", () => {
     assert.ok(!codes([...top, ...start(2, "G2.T1", "G2")], 5).includes("top-share:G1"));

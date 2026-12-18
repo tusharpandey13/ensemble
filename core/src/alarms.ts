@@ -207,27 +207,29 @@ export function alarmSet(state: State, now: string, ctx: Ctx = {}): AlarmSet {
       if (r.goal === top.goal) mineMs.push(r.ms);
     }
     const upTo = (arr: number[], x: number) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] <= x) lo = m + 1; else hi = m; } return lo; };
-    const shareAt = (t: number): { n: number; share: number } => {
-      const n = upTo(starts, t) - upTo(starts, t - SHARE_WINDOW_H * H);
-      const mine = upTo(mineMs, t) - upTo(mineMs, t - SHARE_WINDOW_H * H);
-      return { n, share: n === 0 ? 1 : mine / n };
-    };
-    // Only a window at least half covered by the ledger's history says anything (a ledger's first hours always look lopsided).
+    // The share is taken over the time the goal has been the top goal, at most 12 h: a goal that only just became top has not yet been
+    // given the chance to get half of anything, so nothing is said until it has been top for half the window (6 h).
     let histStart = Infinity;
     for (const g of Object.values(state.goals)) histStart = Math.min(histStart, parseTs(g.opened ?? g.ts) ?? Infinity);
     if (all.length > 0) histStart = Math.min(histStart, all[0].ms);
-    const covered = (t: number) => t - histStart >= (SHARE_WINDOW_H / 2) * H;
+    const added = parseTs(state.goals[top.goal]?.opened ?? state.goals[top.goal]?.ts) ?? 0;
+    const from = Math.max(histStart, added, hist.topSince(top.goal));
+    const shareAt = (t: number): { n: number; share: number } => {
+      const lo = Math.max(t - SHARE_WINDOW_H * H, from);
+      const n = upTo(starts, t) - upTo(starts, lo);
+      const mine = upTo(mineMs, t) - upTo(mineMs, lo);
+      return { n, share: n === 0 ? 1 : mine / n };
+    };
     const startable = Object.values(state.tasks).some((t) => t.goal === top.goal && (t.state === "ready" || (t.state === "added" && t.deps.every((d) => state.tasks[d]?.state === "done"))));
-    const bad = (t: number) => { const x = shareAt(t); return x.n >= SHARE_MIN_STARTS && x.share < SHARE_MIN && covered(t); };
+    const bad = (t: number) => { if (t - from < (SHARE_WINDOW_H / 2) * H) return false; const x = shareAt(t); return x.n >= SHARE_MIN_STARTS && x.share < SHARE_MIN; };
     for (const ms of starts) if (ms > nowMs - SHARE_WINDOW_H * H) dl(ms + SHARE_WINDOW_H * H, "a start leaves the top-share window");
+    if (from + (SHARE_WINDOW_H / 2) * H > nowMs) dl(from + (SHARE_WINDOW_H / 2) * H, `${top.goal} has been top long enough for top-share`);
     if (startable && bad(nowMs)) {
-      // The opening cannot be before the goal existed, or before it became the top goal.
-      const added = parseTs(state.goals[top.goal]?.opened ?? state.goals[top.goal]?.ts) ?? 0;
       let t = nowMs;
-      for (let i = 0; i < SHARE_LOOKBACK_DAYS * 96 && t - SCAN_STEP >= added && bad(t - SCAN_STEP) && hist.topAt(t - SCAN_STEP) === top.goal; i++) t -= SCAN_STEP;
+      for (let i = 0; i < SHARE_LOOKBACK_DAYS * 96 && bad(t - SCAN_STEP); i++) t -= SCAN_STEP;
       const x = shareAt(nowMs);
       const wakes = leaderRepeats(t, reviewsOf(state, top.goal), nowMs, (ms, why) => dl(ms, `${why} on ${top.goal}`), "top-share wakes again");
-      out.push({ code: "top-share", goal: top.goal, subject: top.goal, detail: `top goal ${top.goal} got ${Math.round(x.share * 100)}% of the last ${x.n} task starts in ${SHARE_WINDOW_H}h (limit ${SHARE_MIN * 100}%) while it had startable work`, openedMs: t, wakes: wakes.map((w) => mkWake(now, w)) });
+      out.push({ code: "top-share", goal: top.goal, subject: top.goal, detail: `top goal ${top.goal} got ${Math.round(x.share * 100)}% of the last ${x.n} task starts in ${Math.round(Math.min(SHARE_WINDOW_H, (nowMs - from) / H))}h as top goal (limit ${SHARE_MIN * 100}%) while it had startable work`, openedMs: t, wakes: wakes.map((w) => mkWake(now, w)) });
     }
   }
 
