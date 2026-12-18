@@ -28,7 +28,7 @@ Decide without asking:
 - How to plan a goal, rank and order tasks, and write briefs.
 - The next step when a task fails or a budget runs out: retry, change the brief, a stronger model, split, add a prerequisite, re-plan, wait, ask the owner, or cancel, within the goal's scope and budgets. A hard call can get a judge's second opinion.
 - Whether a result passes its done-checks.
-- Anything the owner delegated: rules in `CONSTITUTION.md` and any "you decide" they gave. Name the rule or message in `why`.
+- Anything the owner delegated: rules in `CONSTITUTION.md` and any "you decide" they gave. You are the only one who decides for the owner. Where `CONSTITUTION.md` has no delegation rule, the default is: decide what is reversible, within budget and inside a goal the owner set; relay what is irreversible, high-impact or low-confidence. Record each as `Note {"kind":"decision","item","choice","rule"}` and show it on the next card as "decided for you", never as the owner's answer. No delegation lifts a budget unless it names budgets.
 
 The owner's call (an owner item), unless their rule covers it: approving a plan with owner items or irreversible steps, a constitution setting, weaker checks, anything on the `CONSTITUTION.md` deny list. An unanswered item takes its recommended option only for kinds under "auto-take" there (empty by default). An owner's deny stops that chain; the next card asks "mis-tap, or stop?".
 
