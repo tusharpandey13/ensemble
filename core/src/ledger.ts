@@ -371,7 +371,8 @@ export function readOther(topDir: string, d: string, cfg: Config | null): string
 }
 
 const HASH_MAX = 1024 * 1024;
-const TAIL_MAX = 64 * 1024;
+const TAIL_MAX = 64 * 1024; // one read chunk of the cost scan
+const SCAN_MAX = 32 * 1024 * 1024; // most bytes the cost scan reads
 
 /** Open a regular file without following a final symlink and without blocking on a FIFO. Returns the fd and its stat, or null. */
 function openPlain(p: string): { fd: number; size: number } | null {
@@ -412,8 +413,9 @@ export type RunNumbers = { cost?: number; api_ms?: number; tokens?: { in?: numbe
 const goodNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
 
 /**
- * The last `cost-state` line in the last 64 KiB of `<root>/<session>.jsonl`, for the first configured root that has the file.
- * Never throws: null means no usable cost-state (no root, no file, not a plain file, no such line).
+ * The last `cost-state` line of `<root>/<session>.jsonl` whose `sessionId` equals `session`, for the first configured root that has the file.
+ * Scans backwards in 64 KiB chunks, at most 32 MiB; lines that straddle a chunk boundary are joined. A cost-state line of another session is skipped.
+ * Never throws: null means no usable cost-state (no root, no file, not a plain file, no such line within the cap).
  * Each number is present only when the transcript has it.
  */
 export function readCostState(cfg: Config | null, session: string): RunNumbers | null {
@@ -421,26 +423,39 @@ export function readCostState(cfg: Config | null, session: string): RunNumbers |
     const f = openPlain(path.join(root, `${session}.jsonl`));
     if (!f) continue;
     try {
-      const start = Math.max(0, f.size - TAIL_MAX);
-      const buf = Buffer.alloc(f.size - start);
-      let n = 0;
-      while (n < buf.length) {
-        let r: number;
-        try { r = fs.readSync(f.fd, buf, n, buf.length - n, start + n); } catch (e: any) {
-          if (e?.code === "EAGAIN") { sleep(5); continue; }
-          break;
+      let pos = f.size, scanned = 0;
+      let carry: Buffer = Buffer.alloc(0); // the start of a line whose beginning is in an earlier chunk
+      while (pos > 0 && scanned < SCAN_MAX) {
+        const len = Math.min(TAIL_MAX, pos, SCAN_MAX - scanned);
+        pos -= len; scanned += len;
+        const chunk = Buffer.alloc(len);
+        let n = 0;
+        while (n < len) {
+          let r: number;
+          try { r = fs.readSync(f.fd, chunk, n, len - n, pos + n); } catch (e: any) {
+            if (e?.code === "EAGAIN") { sleep(5); continue; }
+            break;
+          }
+          if (r === 0) break;
+          n += r;
         }
-        if (r === 0) break;
-        n += r;
-      }
-      const lines = buf.subarray(0, n).toString("utf8").split("\n");
-      if (start > 0) lines.shift(); // the first piece may be cut in the middle
-      for (let i = lines.length - 1; i >= 0; i--) {
-        if (!lines[i].includes('"cost-state"')) continue;
-        let o: any;
-        try { o = JSON.parse(lines[i]); } catch { continue; }
-        if (o === null || typeof o !== "object" || o.type !== "cost-state") continue;
-        return costNumbers(o);
+        const buf = Buffer.concat([chunk.subarray(0, n), carry]);
+        let from = 0;
+        if (pos > 0) { // the first piece may start in an earlier chunk: keep it for the next round
+          const first = buf.indexOf(0x0a);
+          if (first < 0) { carry = buf; continue; }
+          carry = buf.subarray(0, first);
+          from = first + 1;
+        }
+        const text = buf.subarray(from).toString("utf8");
+        const lines = text.split("\n");
+        for (let i = lines.length - 1; i >= 0; i--) {
+          if (!lines[i].includes('"cost-state"')) continue;
+          let o: any;
+          try { o = JSON.parse(lines[i]); } catch { continue; }
+          if (o === null || typeof o !== "object" || o.type !== "cost-state" || o.sessionId !== session) continue;
+          return costNumbers(o);
+        }
       }
     } finally { fs.closeSync(f.fd); }
   }
