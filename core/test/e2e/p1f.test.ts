@@ -20,9 +20,9 @@ describe("p1f the prioritizer setting", { skip }, () => {
     assert.equal(b.code, 0, b.err);
     assert.match(b.err, /warning/);
     const c = append(d, "OwnerItemQueued", q);
-    assert.equal(c.code, 0, c.err);
+    assert.equal(c.code, 2, "a reused item id is refused whatever the prioritizer mode");
     assert.match(c.err, /already in the ledger/);
-    assert.equal(readLedger(d).length, 3, "every line was written");
+    assert.equal(readLedger(d).length, 2, "the reused id was not written");
     const before = ens(d, ["check"]);
     // adopting every prioritizer field does not turn check red: alarms are listed apart and the exit code counts errors only
     writeLedger(d, [...readLedger(d), L(1560, "GoalAdded", { goal: "G1", text: "a", kind: "owner" }), ...rate(1559, "G1", 5), L(1558, "TaskAdded", { task: "G1.T1", goal: "G1" }), L(1557, "TaskWaiting", { task: "G1.T1", on: { at: "2999-01-01T00:00:00+00:00" } })]);

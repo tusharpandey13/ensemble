@@ -148,3 +148,12 @@ test("eventHelp is generated from the table: every event, writer, fields", () =>
   assert.equal(eventHelp("Nope"), null);
   assert.equal(eventHelp("__proto__"), null);
 });
+
+test("itemIdsSeen and nextItemId: every line counts, odd ids do not", async () => {
+  const { itemIdsSeen, nextItemId } = await import("../../src/events.ts");
+  const lines = ['{"d":{"item":"I3"}}', '{"d":{"id":"M4"}}', '{"d":{"ids":["I10","x"]}}', "not json", '{"d":1}'];
+  const seen = itemIdsSeen(lines);
+  assert.deepEqual([...seen].sort(), ["I10", "I3", "M4", "x"]);
+  assert.equal(nextItemId(seen), "I11");
+  assert.equal(nextItemId(new Set()), "I1");
+});
