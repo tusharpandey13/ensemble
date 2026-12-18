@@ -1,17 +1,17 @@
 // ens CLI: argument parsing, exit codes, nothing else.
-import { buildLine, isObj, tooDeep, lineTooLong, quote, validateEvent, waitFilePaths } from "./src/events.ts";
+import { buildLine, crossCheck, isObj, tooDeep, lineTooLong, quote, validateEvent, waitFilePaths, waitPins } from "./src/events.ts";
 import type { Side } from "./src/events.ts";
 import { reduce } from "./src/reduce.ts";
 import type { State } from "./src/reduce.ts";
-import { check, filesToStat } from "./src/check.ts";
+import { check, filesToStat, needsPins } from "./src/check.ts";
 import type { Facts } from "./src/check.ts";
 import { board } from "./src/board.ts";
-import { LedgerError, appendLine, confined, nowIso, readLines, requireLedger, statFile, writeBoard } from "./src/ledger.ts";
+import { LedgerError, appendLine, confined, nowIso, readConfig, readLines, readPinsFile, requireLedger, statFile, writeBoard } from "./src/ledger.ts";
 
 const USAGE = `usage:
   ens append <Event> '<json d>' [--by lead|backend]
   ens state [--json]
-  ens check [--json] [--run-minutes N]
+  ens check [--json] [--run-minutes N] [--unsent-minutes N]
   ens board [--write]
   common: [--dir <path>]   (else $ENS_DIR, else the current directory)`;
 
@@ -58,19 +58,21 @@ function summary(s: State): string {
   ].join("\n");
 }
 
-function load(dir: string, runMinutes?: number) {
+function load(dir: string, runMinutes?: number, unsentMinutes?: number) {
   requireLedger(dir);
   const state = reduce(readLines(dir));
   const files: { [k: string]: number | null } = Object.create(null);
-  for (const p of filesToStat(state)) files[p] = statFile(dir, p);
-  const facts: Facts = { now: nowIso(), runMinutes, files };
+  const paths = filesToStat(state);
+  const cfg = paths.length > 0 || needsPins(state) ? readConfig(dir) : null;
+  for (const p of paths) files[p] = statFile(dir, p, cfg);
+  const facts: Facts = { now: nowIso(), runMinutes, unsentMinutes, files, pins: needsPins(state) ? readPinsFile(cfg) : null };
   return { state, facts, anomalies: check(state, facts) };
 }
 
 function main(argv: string[]): number {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "--help" || cmd === "-h") { out(USAGE); return cmd ? 0 : 2; }
-  const { pos, opt } = parse(rest, ["dir", "by", "run-minutes"], ["json", "write"]);
+  const { pos, opt } = parse(rest, ["dir", "by", "run-minutes", "unsent-minutes"], ["json", "write"]);
   const dir = typeof opt.dir === "string" ? opt.dir : process.env.ENS_DIR || ".";
 
   switch (cmd) {
@@ -83,9 +85,14 @@ function main(argv: string[]): number {
       const err = validateEvent(by, pos[0], d);
       if (err) return reject(err);
       if (!isObj(d)) return reject("d: must be a JSON object");
+      const needCfg = waitFilePaths(d.on).some((p) => p.startsWith("/")) || waitPins(d.on).length > 0;
+      const cfg = needCfg ? readConfig(dir) : null;
       for (const p of waitFilePaths(d.on)) {
-        if (!confined(dir, p)) return reject(`d.on.file: must stay inside ENS_DIR, got ${quote(p)}`);
+        if (!confined(dir, p, cfg)) return reject(`d.on.file: must stay inside ENS_DIR or a root listed in ENS_DIR/ens.config.json, got ${quote(p)}`);
       }
+      if (waitPins(d.on).length > 0 && !cfg?.pins) return reject('d.on.pin: needs ENS_DIR/ens.config.json with {"pins":"<abs path of the pins file>"}; the file is missing or has no "pins"');
+      const cross = crossCheck(pos[0], d, readLines(dir));
+      if (cross) return reject(cross);
       const line = buildLine(nowIso(), by as Side, pos[0], d);
       if (lineTooLong(line)) return reject("line: longer than 16 KiB; shorten the text fields");
       appendLine(dir, line);
@@ -103,7 +110,12 @@ function main(argv: string[]): number {
         rm = Number(opt["run-minutes"]);
         if (!Number.isFinite(rm) || rm <= 0) throw new Usage("--run-minutes needs a positive number");
       }
-      const { anomalies } = load(dir, rm);
+      let um: number | undefined;
+      if (typeof opt["unsent-minutes"] === "string") {
+        um = Number(opt["unsent-minutes"]);
+        if (!Number.isFinite(um) || um <= 0) throw new Usage("--unsent-minutes needs a positive number");
+      }
+      const { anomalies } = load(dir, rm, um);
       if (opt.json) out(JSON.stringify(anomalies));
       else for (const a of anomalies) out(`${a.severity} ${a.code} ${a.subject} ${a.detail}`);
       return anomalies.some((a) => a.severity === "error") ? 1 : 0;

@@ -1,18 +1,25 @@
 // check(state, facts) -> Anomaly[]. Pure: `facts` carries now and file stats.
-import { isObj, isUntypedWait, parseTs, waitParts, waitFilePaths } from "./events.ts";
+import { isObj, isUntypedWait, parseTs, waitParts, waitFilePaths, waitPins } from "./events.ts";
 import type { State, Task } from "./reduce.ts";
 
 export type Anomaly = { severity: "error" | "warn"; code: string; subject: string; detail: string };
 export type Facts = {
   now: string; // ISO time with offset
   runMinutes?: number; // default 120
-  files?: { [relPath: string]: number | null }; // mtime in ms, null when absent
+  files?: { [path: string]: number | null }; // mtime in ms, null when absent; keyed by the path as written in the wait
+  pins?: { [step: string]: string[] } | null; // step -> sha256 of each pins-file row; null/absent: no pins file configured
+  unsentMinutes?: number; // default 30
 };
 
 const MIN = 60_000;
 const OPEN_TASK = ["added", "ready", "running", "waiting"];
 
-/** Relative file paths that file waits of waiting tasks point at (for the caller to stat). */
+/** True when some waiting task has a pin wait (the caller then needs the pins file). */
+export function needsPins(state: State): boolean {
+  return Object.values(state.tasks).some((t) => t.state === "waiting" && waitPins(t.wait).length > 0);
+}
+
+/** File paths that file waits of waiting tasks point at (for the caller to stat). */
 export function filesToStat(state: State): string[] {
   const out = new Set<string>();
   for (const t of Object.values(state.tasks)) {
@@ -32,6 +39,12 @@ function leafHolds(w: unknown, t: Task, state: State, nowMs: number, facts: Fact
   if (typeof w.task === "string") return (state.marks.taskDone[w.task] ?? 0) > after;
   if (typeof w.item === "string") return (state.marks.itemClosed[w.item] ?? 0) > after;
   if (typeof w.run === "string") return (state.marks.runEnd[w.run] ?? 0) > after;
+  if (typeof w.pin === "string") {
+    const shas = facts.pins?.[w.pin];
+    if (!shas || shas.length === 0) return false;
+    return typeof w.was === "string" ? shas.some((x) => x !== w.was) : true;
+  }
+  if (typeof w.sitting_step === "string") return (state.marks.sittingStepDone[w.sitting_step] ?? 0) > after;
   if (typeof w.at === "string") { const ms = parseTs(w.at); return ms !== null && nowMs >= ms; }
   if (typeof w.file === "string") {
     const m = facts.files?.[w.file];
@@ -50,7 +63,9 @@ function leafHolds(w: unknown, t: Task, state: State, nowMs: number, facts: Fact
 export function waitHolds(t: Task, state: State, facts: Facts): boolean {
   if (t.wait === null || t.wait === undefined) return false;
   const nowMs = parseTs(facts.now) ?? 0;
-  const parts = waitParts(t.wait);
+  let parts = waitParts(t.wait);
+  // An owner wait beside an item wait is a label: the item decides.
+  if (parts.some((w) => isObj(w) && typeof w.item === "string")) parts = parts.filter((w) => !(isObj(w) && typeof w.owner === "string"));
   return parts.length > 0 && parts.every((w) => leafHolds(w, t, state, nowMs, facts));
 }
 
@@ -68,7 +83,15 @@ function cycles(state: State): string[][] {
   for (const t of Object.values(state.tasks)) {
     if (!OPEN_TASK.includes(t.state)) continue;
     const out: string[] = [...t.deps];
-    if (t.state === "waiting") for (const w of waitParts(t.wait)) if (isObj(w) && typeof w.task === "string") out.push(w.task);
+    if (t.state === "waiting") {
+      for (const w of waitParts(t.wait)) {
+        if (!isObj(w)) continue;
+        if (typeof w.task === "string") out.push(w.task);
+        // A pin or sitting-step wait follows the open task the ledger says produces it (an explicit `produces` link; no link, no edge).
+        const want = typeof w.pin === "string" ? ["pin", w.pin] : typeof w.sitting_step === "string" ? ["sitting_step", w.sitting_step] : null;
+        if (want) for (const p of Object.values(state.tasks)) if (p.id !== t.id && OPEN_TASK.includes(p.state) && p.produces?.[want[0]] === want[1]) out.push(p.id);
+      }
+    }
     edges[t.id] = out;
   }
   // Tarjan SCC with an explicit stack: a long chain of tasks must not exhaust the call stack.
@@ -110,7 +133,7 @@ function cycles(state: State): string[][] {
   return found;
 }
 
-/** An open goal with no running/ready/waiting task and no open owner item of its own. */
+/** An open goal with no running/ready/waiting task and no sent owner item of its own. */
 function stalledGoals(state: State, add: (s: Anomaly["severity"], c: string, subj: string, d: string) => void) {
   const moving = new Set<string>();
   const owned = new Set<string>();
@@ -118,7 +141,7 @@ function stalledGoals(state: State, add: (s: Anomaly["severity"], c: string, sub
     if (t.goal && ["running", "ready", "waiting"].includes(t.state)) moving.add(t.goal);
   }
   for (const it of Object.values(state.items)) {
-    if (it.state !== "queued" && it.state !== "sent") continue;
+    if (it.state !== "sent") continue; // an item not yet on a card is nobody's wait
     if (it.goal) owned.add(it.goal);
     const tg = it.task ? state.tasks[it.task]?.goal : undefined;
     if (tg) owned.add(tg);
@@ -126,7 +149,7 @@ function stalledGoals(state: State, add: (s: Anomaly["severity"], c: string, sub
   for (const g of Object.values(state.goals)) {
     if (state.holds.all || state.holds[g.id]) continue; // an owner hold stops the work on purpose
     if (g.state === "open" && !moving.has(g.id) && !owned.has(g.id)) {
-      add("error", "stalled-goal", g.id, "open goal with no running, ready or waiting task and no open owner item");
+      add("error", "stalled-goal", g.id, "open goal with no running, ready or waiting task and no sent owner item");
     }
   }
 }
@@ -151,6 +174,83 @@ function deadReason(id: string, known: boolean, closedLine: number | undefined, 
   if (!known) return `${id} is unknown`;
   if (closedLine !== undefined && closedLine < waitLine) return `${id} was already closed when the wait was recorded`;
   return null;
+}
+
+type Add = (s: Anomaly["severity"], c: string, subj: string, d: string) => void;
+
+function unsentItems(state: State, nowMs: number, limitMin: number, add: Add) {
+  for (const it of Object.values(state.items)) {
+    const at = parseTs(it.ts);
+    if (it.state === "queued" && at !== null && nowMs - at > limitMin * MIN) add("error", "unsent-item", it.id, `queued ${Math.floor((nowMs - at) / MIN)} min and not sent (limit ${limitMin})`);
+  }
+}
+
+/** A task with work for an agent: ready, added with its deps done, or waiting on something that is not a quiet owner/time/external wait. */
+function idleWithWork(state: State, nowMs: number, add: Add) {
+  const memo: { [id: string]: boolean | undefined } = Object.create(null);
+  const busy = new Set<string>();
+  const closed = ["done", "failed", "cancelled"];
+  // quiet: nobody can do anything until the world changes (a sent item, a later time, a pin, file, note or sitting step, a task that is itself quiet)
+  const quietLeaf = (w: unknown): boolean => {
+    if (!isObj(w)) return false;
+    if (typeof w.item === "string") return state.items[w.item]?.state === "sent";
+    if (typeof w.at === "string") { const ms = parseTs(w.at); return ms !== null && nowMs < ms; }
+    if (typeof w.task === "string") { const x = state.tasks[w.task]; return x !== undefined && !closed.includes(x.state) && !hasWork(x.id); }
+    if (typeof w.owner === "string") return false;
+    return typeof w.pin === "string" || typeof w.sitting_step === "string" || typeof w.file === "string" || isObj(w.note);
+  };
+  const hasWork = (id: string): boolean => {
+    if (memo[id] !== undefined) return memo[id] as boolean;
+    if (busy.has(id)) return false; // a cycle is reported by wait-cycle
+    busy.add(id);
+    const t = state.tasks[id];
+    let r = false;
+    if (t) {
+      if (t.state === "ready") r = true;
+      else if (t.state === "added") r = t.deps.every((d) => state.tasks[d]?.state === "done");
+      else if (t.state === "waiting") {
+        const parts = waitParts(t.wait);
+        r = !parts.some(quietLeaf);
+      }
+    }
+    busy.delete(id);
+    memo[id] = r;
+    return r;
+  };
+  if (Object.values(state.runs).some((r) => r.open)) return;
+  if (state.holds.all) return;
+  const found = new Set<string>();
+  for (const t of Object.values(state.tasks)) {
+    if (!t.goal || found.has(t.goal)) continue;
+    if (state.goals[t.goal]?.state !== "open" || state.holds[t.goal]) continue;
+    if (hasWork(t.id)) { found.add(t.goal); add("error", "idle-with-work", t.goal, `no run is open, but ${t.id} (${t.state}${t.state === "waiting" ? ` on ${describeWait(t.wait)}` : ""}) has work to do`); }
+  }
+}
+
+/** A task family (by origin) past its cap_runs without a JudgeChose for each extra run. */
+function budgetCaps(state: State, add: Add) {
+  const root = (id: string): string => {
+    const seen = new Set<string>();
+    let cur = id;
+    while (!seen.has(cur)) {
+      seen.add(cur);
+      const o = state.tasks[cur]?.origin;
+      if (!o || !state.tasks[o]) break;
+      cur = o;
+    }
+    return cur;
+  };
+  const fam: { [root: string]: { cap?: number; runs: number; judged: number } } = Object.create(null);
+  const f = (id: string) => (fam[root(id)] ??= { runs: 0, judged: 0 });
+  for (const t of Object.values(state.tasks)) {
+    const x = f(t.id);
+    if (t.capRuns !== undefined && (t.id === root(t.id) || x.cap === undefined)) x.cap = t.capRuns;
+  }
+  for (const r of Object.values(state.runs)) f(r.task).runs++;
+  for (const j of state.marks.judged) f(j.task).judged++;
+  for (const [id, x] of Object.entries(fam)) {
+    if (x.cap !== undefined && x.runs > x.cap + x.judged) add("error", "budget-cap", id, `${x.runs} runs against a cap of ${x.cap}${x.judged ? ` (+${x.judged} by JudgeChose)` : ""}; a run past the cap needs a JudgeChose`);
+  }
 }
 
 export function check(state: State, facts: Facts): Anomaly[] {
@@ -190,6 +290,11 @@ export function check(state: State, facts: Facts): Anomaly[] {
     }
   }
   stalledGoals(state, add);
+  const guard = (name: string, fn: () => void) => { try { fn(); } catch (e) { add("error", "check-failed", name, String((e as Error)?.message ?? e).slice(0, 100)); } };
+  guard("unsent-item", () => unsentItems(state, nowMs, facts.unsentMinutes ?? 30, add));
+  guard("idle-with-work", () => idleWithWork(state, nowMs, add));
+  guard("budget-cap", () => budgetCaps(state, add));
+  if (!facts.pins && needsPins(state)) add("error", "check-failed", "pin-wait", "a task waits on a pin but ens.config.json has no readable pins file");
   for (const n of state.bypass) add("error", "bypass", `line:${n}`, "line without v after the tool took over the ledger");
   for (const b of state.bad) add(b.legacy ? "warn" : "error", "bad-line", `line:${b.line}`, b.reason);
   for (const t of Object.values(state.tasks)) {

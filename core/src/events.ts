@@ -1,5 +1,4 @@
 // Event table, id patterns and validation. Pure: no clock, no disk.
-import { posix } from "node:path";
 
 export type Side = "lead" | "backend";
 export type Obj = { [k: string]: any };
@@ -9,6 +8,9 @@ export const RE_TASK = /^G\d+\.[A-Z][A-Za-z0-9]*$/;
 export const RE_RUN = /^r\d+$/;
 export const RE_ITEM = /^I\d+$/;
 export const RE_TASK_RUN = /^G\d+\.[A-Z][A-Za-z0-9]*\/r\d+$/;
+export const RE_STEP = /^[A-Z][0-9A-Za-z]{1,8}$/;
+export const RE_SHA = /^[0-9a-f]{64}$/;
+export const RE_SITTING = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const RE_TS = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/;
 const RE_CLOCK = /^\s*\d{1,2}:\d{2}\b/;
 
@@ -30,19 +32,20 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   GoalDone: B({ goal: "goal" }),
   GoalFailed: B({ goal: "goal", why: "s" }),
   GoalCancelled: B({ goal: "goal" }, { cmd_ts: "s" }),
-  TaskAdded: B({ task: "task", goal: "goal" }, { deps: "[task]", owned_paths: "[s]", rank: "n", state: "s", title: "s", items: "[s]", plan: "s" }),
+  TaskAdded: B({ task: "task", goal: "goal" }, { deps: "[task]", owned_paths: "[s]", rank: "n", state: "s", title: "s", items: "[s]", plan: "s", produces: "produces", origin: "task", cap_runs: "int+" }),
   TaskReady: B({ task: "task" }),
-  TaskStarted: B({ task: "task", run: "run", agent: "s" }, { model: "s", budget_min: "n" }),
+  TaskStarted: B({ task: "task", run: "run", agent: "s" }, { model: "s", budget_min: "n", produces: "produces" }),
   TaskWaiting: B({ task: "task", on: "wait" }),
   TaskDone: B({ task: "task", check: "s" }),
   TaskFailed: B({ task: "task", why: "s" }),
   TaskCancelled: B({ task: "task" }, { cmd_ts: "s" }),
   PlanningMiss: B({ task: "task" }, { item: "item" }),
-  RunEnded: B({ task: "task", run: "run", status: "e:done|needs_owner|needs_job|blocked_by|failed" }, { commit: "s", commits: "[s]", verdict: "s" }),
+  RunEnded: B({ task: "task", run: "run", status: "e:done|needs_owner|needs_job|blocked_by|failed" }, { commit: "s", commits: "[s]", verdict: "s", exit: "int", tests: "tests", cost: "n" }),
   RunLost: B({ task: "task", run: "run" }),
   RunError: B({ task: "task", run: "run" }),
   RunStopped: B({ task: "task", run: "run" }),
   RunInterrupted: B({ task: "task", call: "s" }, { run: "run" }),
+  SittingStepDone: B({ sitting_step: "sitting" }, { commit: "s" }),
   RunArchived: B({ agents: "[s]" }),
   HoldSet: B({ scope: "s", end: "at" }, { cmd_ts: "s" }),
   HoldEnded: B({ scope: "s" }),
@@ -57,7 +60,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   NoticeFailed: B({}, { card: "s", item: "item" }),
   JudgeAsked: B({ task: "task", menu: "[s]" }, { brief: "s" }),
   JudgeChose: B({ task: "task", choice: "s" }),
-  RuleAdopted: B({ quoted: "s" }, { rule: "s", cmd_ts: "s", where: "s" }),
+  RuleAdopted: B({ quoted: "s", cmd_ts: "s" }, { rule: "s", where: "s" }),
   BackendInit: B(),
   BackendHandoff: B(),
   BackendTick: B({ runs: "n", ready: "n", waiting_owner: "n" }),
@@ -69,7 +72,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   CmdRelease: L({ scope: "s" }),
   CmdCancel: L({ scope: "s" }),
   CmdPriority: L({ goal: "goal" }),
-  CmdAnswer: L({ item: "item", choice: "s" }),
+  CmdAnswer: L({ item: "item", choice: "s", owner_words: "s+" }),
   CmdAt: L({ place: "s", minutes: "n" }),
   CmdRule: L({ quoted: "s" }),
   CmdFeedback: L({ text: "s" }, { about: "s", fix: "b" }),
@@ -123,15 +126,19 @@ export function parseTs(s: unknown): number | null {
 export function waitParts(on: unknown): unknown[] {
   return Array.isArray(on) ? on : [on];
 }
+/** Untyped: a legacy string, or an owner wait with no item wait beside it. */
 export function isUntypedWait(on: unknown): boolean {
-  return waitParts(on).some((p) => !isObj(p) || has(p, "owner"));
+  const parts = waitParts(on);
+  if (parts.some((p) => !isObj(p))) return true;
+  return parts.some((p) => has(p as object, "owner")) && !parts.some((p) => has(p as object, "item"));
 }
 
 function checkWait(w: unknown): string | null {
-  if (!isObj(w)) return `on: each wait must be an object like {"task":"G1.T1"}, got ${quote(w)}`;
+  if (!isObj(w)) return `on: each wait must be a typed object like {"task":"G1.T1"}; free text is rejected, got ${quote(w)}`;
   const keys = Object.keys(w);
-  if (keys.length !== 1) return `on: a wait has exactly one key of task|item|run|at|file|note|owner, got ${quote(keys)}`;
-  const k = keys[0];
+  const pinPair = keys.length === 2 && has(w, "pin") && has(w, "was");
+  if (keys.length !== 1 && !pinPair) return `on: a wait has exactly one key of task|item|run|at|file|note|pin|sitting_step|owner (pin may add "was"), got ${quote(keys)}`;
+  const k = pinPair ? "pin" : keys[0];
   const v = w[k];
   switch (k) {
     case "task":
@@ -142,33 +149,46 @@ function checkWait(w: unknown): string | null {
       return typeof v === "string" && RE_TASK_RUN.test(v) ? null : `on.run: must look like G3.T2/r1, got ${quote(v)}`;
     case "at":
       return parseTs(v) !== null ? null : `on.at: must be an ISO time with offset like 2026-12-18T10:59:37+05:30, got ${quote(v)}`;
-    case "file": {
-      if (typeof v !== "string" || v === "") return `on.file: must be a non-empty path relative to ENS_DIR, got ${quote(v)}`;
-      if (v.includes("\0")) return "on.file: must not contain NUL";
-      if (posix.isAbsolute(v)) return `on.file: must be relative to ENS_DIR, got ${quote(v)}`;
-      const n = posix.normalize(v);
-      if (n === ".." || n.startsWith("../")) return `on.file: must stay inside ENS_DIR, got ${quote(v)}`;
+    case "pin": {
+      if (typeof v !== "string" || !RE_STEP.test(v)) return `on.pin: must be a step name matching ${RE_STEP}, got ${quote(v)}`;
+      if (has(w, "was") && !(typeof w.was === "string" && RE_SHA.test(w.was))) return `on.was: must be a lowercase sha256 (64 hex), got ${quote(w.was)}`;
       return null;
+    }
+    case "sitting_step":
+      return typeof v === "string" && RE_SITTING.test(v) ? null : `on.sitting_step: must match ${RE_SITTING}, got ${quote(v)}`;
+    case "file": {
+      if (typeof v !== "string" || v === "") return `on.file: must be a non-empty path, got ${quote(v)}`;
+      if (v.includes("\0")) return "on.file: must not contain NUL";
+      if (v.split("/").includes("..")) return `on.file: must not climb with .., got ${quote(v)}`;
+      return null; // an absolute path is allowed here; append checks it against ENS_DIR and the configured roots
     }
     case "note":
       return isObj(v) && typeof v.kind === "string" ? null : `on.note: must be an object with a string "kind", got ${quote(v)}`;
     case "owner":
       return typeof v === "string" && v !== "" ? null : `on.owner: must be a non-empty string, got ${quote(v)}`;
     default:
-      return `on: unknown wait ${quote(k)}; allowed: task, item, run, at, file, note, owner`;
+      return `on: unknown wait ${quote(k)}; allowed: task, item, run, at, file, note, pin, sitting_step, owner`;
   }
 }
 
+const OWNER_NEEDS_ITEM = `on.owner: an owner wait must be linked to an item: [{"owner":"<what>"},{"item":"I23"}]`;
+
 export function validateWait(on: unknown): string | null {
-  if (Array.isArray(on)) {
-    if (on.length === 0) return "on: array of waits must not be empty";
-    for (const w of on) {
-      const e = checkWait(w);
-      if (e) return e;
-    }
-    return null;
+  const parts = Array.isArray(on) ? on : [on];
+  if (parts.length === 0) return "on: array of waits must not be empty";
+  for (const w of parts) {
+    const e = checkWait(w);
+    if (e) return e;
   }
-  return checkWait(on);
+  if (parts.some((w) => has(w as object, "owner")) && !parts.some((w) => has(w as object, "item"))) return OWNER_NEEDS_ITEM;
+  return null;
+}
+
+/** Pin waits inside `on`: [{step, was?}]. */
+export function waitPins(on: unknown): { step: string; was?: string }[] {
+  const out: { step: string; was?: string }[] = [];
+  for (const w of waitParts(on)) if (isObj(w) && typeof w.pin === "string") out.push({ step: w.pin, was: typeof w.was === "string" ? w.was : undefined });
+  return out;
 }
 
 /** File paths named by file waits inside `on`. */
@@ -194,6 +214,20 @@ function checkType(field: string, type: string, v: unknown): string | null {
     case "item": return typeof v === "string" && RE_ITEM.test(v) ? null : bad(`an item id matching ${RE_ITEM}`);
     case "at": return parseTs(v) !== null ? null : bad("an ISO time with offset like 2026-12-18T10:59:37+05:30");
     case "wait": return validateWait(v);
+    case "int": return typeof v === "number" && Number.isInteger(v) ? null : bad("an integer");
+    case "int+": return typeof v === "number" && Number.isInteger(v) && v > 0 ? null : bad("a positive integer");
+    case "s+": return typeof v === "string" && v.trim() !== "" ? null : bad("a non-empty string");
+    case "sitting": return typeof v === "string" && RE_SITTING.test(v) ? null : bad(`a sitting step id matching ${RE_SITTING}`);
+    case "tests": {
+      const ok = isObj(v) && Object.keys(v).length === 2 && ["passed", "failed"].every((k) => has(v, k) && Number.isInteger(v[k]) && v[k] >= 0);
+      return ok ? null : bad('an object {"passed": int, "failed": int}');
+    }
+    case "produces": {
+      if (!isObj(v) || Object.keys(v).length !== 1) return bad('one of {"pin":"<STEP>"} or {"sitting_step":"<id>"}');
+      if (has(v, "pin")) return typeof v.pin === "string" && RE_STEP.test(v.pin) ? null : bad(`{"pin": a step name matching ${RE_STEP}}`);
+      if (has(v, "sitting_step")) return typeof v.sitting_step === "string" && RE_SITTING.test(v.sitting_step) ? null : bad(`{"sitting_step": an id matching ${RE_SITTING}}`);
+      return bad('one of {"pin":"<STEP>"} or {"sitting_step":"<id>"}');
+    }
     default:
       if (type.startsWith("e:")) {
         const allowed = type.slice(2).split("|");
@@ -233,6 +267,11 @@ export function validateEvent(by: unknown, name: unknown, d: unknown): string | 
       return "d.__proto__: not allowed";
     }
   }
+  if (name === "Note" && d.kind === "decision") {
+    if (typeof d.item !== "string" || !RE_ITEM.test(d.item)) return `d.item: a decision note needs the item it closes, matching ${RE_ITEM}`;
+    if (typeof d.choice !== "string" || d.choice === "") return "d.choice: a decision note needs the option taken, a non-empty string";
+    if (parseTs(d.rule) === null) return "d.rule: a decision note needs the ts of the RuleAdopted line it acts under";
+  }
   for (const f of FREE_TEXT) {
     if (has(d, f) && typeof d[f] === "string" && RE_CLOCK.test(d[f])) {
       return `d.${f}: must not start with a clock time; the tool stamps times`;
@@ -255,4 +294,24 @@ export function buildLine(ts: string, by: Side, name: string, d: Obj): string {
 
 export function lineTooLong(line: string): boolean {
   return Buffer.byteLength(line, "utf8") > MAX_LINE_BYTES;
+}
+
+/** Checks that need the ledger as it stands (append reads it): a rule must rest on an owner's CmdRule, a decision on a rule. */
+export function crossCheck(name: string, d: Obj, lines: string[]): string | null {
+  if (name !== "RuleAdopted" && !(name === "Note" && d.kind === "decision")) return null;
+  const seen: { ts: string; ev: string; d: Obj }[] = [];
+  for (const raw of lines) {
+    let o: unknown;
+    try { o = JSON.parse(raw); } catch { continue; }
+    if (isObj(o) && typeof o.ts === "string" && typeof o.ev === "string" && isObj(o.d)) seen.push({ ts: o.ts, ev: o.ev, d: o.d });
+  }
+  if (name === "RuleAdopted") {
+    const cmd = seen.find((x) => x.ev === "CmdRule" && x.ts === d.cmd_ts);
+    if (!cmd) return `d.cmd_ts: names no CmdRule in the ledger, got ${quote(d.cmd_ts)}; a rule rests on the owner's CmdRule`;
+    if (cmd.d.quoted !== d.quoted) return "d.quoted: must equal the text of that CmdRule exactly";
+    return null;
+  }
+  if (!seen.some((x) => x.ev === "OwnerItemQueued" && x.d.item === d.item)) return `d.item: ${quote(d.item)} is not an item in the ledger`;
+  if (!seen.some((x) => x.ev === "RuleAdopted" && x.ts === d.rule)) return `d.rule: names no RuleAdopted line, got ${quote(d.rule)}; a decision for the owner needs a rule`;
+  return null;
 }

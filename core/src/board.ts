@@ -38,6 +38,14 @@ export function board(state: State, anomalies: Anomaly[], now: string): string {
     .filter((i) => i.state === "queued" || i.state === "sent")
     .map((i) => `${i.id} ${i.title ?? ""}${i.minutes !== undefined ? ` (${i.minutes}m)` : ""}`));
 
+  // Decided for you: the backend took these under an owner rule. Never shown as the owner's answers.
+  section("DECIDED FOR YOU", Object.values(state.items)
+    .filter((i) => {
+      const at = parseTs(i.decision?.ts);
+      return i.state === "decided" && at !== null && nowMs - at <= 24 * 3_600_000;
+    })
+    .map((i) => `${i.id} ${i.decision?.choice ?? ""} ${i.title ?? ""}`));
+
   section("RUNNING", Object.values(state.runs).filter((r) => r.open).map((r) => {
     const t = parseTs(r.ts);
     return `${r.key} ${t === null ? "?" : Math.max(0, Math.floor((nowMs - t) / 60000))}m`;
@@ -48,7 +56,7 @@ export function board(state: State, anomalies: Anomaly[], now: string): string {
   section("HELD", Object.values(state.holds).map((h) => `${h.scope}${h.end ? ` until ${h.end}` : ""}`));
 
   // LATE: runs over budget, commands stuck, items unanswered for a day, backend silent.
-  const late = new Set(["open-run", "pending-cmd", "old-item", "stale-backend"]);
+  const late = new Set(["open-run", "pending-cmd", "old-item", "stale-backend", "unsent-item", "idle-with-work", "budget-cap"]);
   section("LATE", anomalies.filter((a) => late.has(a.code)).map((a) => `${a.code} ${a.subject}`));
 
   const day = now.slice(0, 10);

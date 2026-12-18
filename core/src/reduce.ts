@@ -11,14 +11,17 @@ export type Task = {
   id: string; goal?: string; state: string; title?: string; rank?: number;
   deps: string[]; owned_paths: string[]; items: string[];
   wait: unknown; waitTs: string | null; waitLine: number; ts: string;
+  produces?: Obj; origin?: string; capRuns?: number;
 };
 export type Run = {
   key: string; task: string; run: string; open: boolean; ts: string;
   agent?: string; budget_min?: number; endTs?: string; endEv?: string; status?: string;
+  exit?: number; tests?: { passed: number; failed: number }; cost?: number;
 };
 export type Item = {
   id: string; state: string; ts: string; kind?: string; title?: string; place?: string;
   minutes?: number; goal?: string; task?: string; sentTs?: string;
+  decision?: { choice: string; rule: string; ts: string };
 };
 export type Hold = { scope: string; end?: string; ts: string };
 export type Command = { ts: string; ev: string; d: Obj; pending: boolean; line: number };
@@ -39,6 +42,8 @@ export type State = {
     taskDone: Dict<number>;
     itemClosed: Dict<number>;
     runEnd: Dict<number>;
+    sittingStepDone: Dict<number>;
+    judged: { task: string; line: number }[];
     notes: { line: number; d: Obj }[];
   };
 };
@@ -51,7 +56,7 @@ export function emptyState(): State {
     lines: 0, goals: dict(), tasks: dict(), runs: dict(), items: dict(), holds: dict(),
     commands: [], priority: null, backend: { lastTs: null, lastTickTs: null },
     bad: [], bypass: [], backwards: [],
-    marks: { taskDone: dict(), itemClosed: dict(), runEnd: dict(), notes: [] },
+    marks: { taskDone: dict(), itemClosed: dict(), runEnd: dict(), sittingStepDone: dict(), judged: [], notes: [] },
   };
 }
 
@@ -140,10 +145,10 @@ export function reduce(lines: string[]): State {
       s.backend.lastTs = ts;
       if (o.ev === "BackendTick") s.backend.lastTickTs = ts;
     }
-    apply(o.ev, d, ts, n, itemIds);
+    apply(o.ev, d, ts, n, itemIds, o.by);
   }
 
-  function apply(ev: string, d: Obj, ts: string, n: number, itemIds: string[]) {
+  function apply(ev: string, d: Obj, ts: string, n: number, itemIds: string[], by: unknown) {
     if (ev.startsWith("Cmd") && ev !== "CmdDone" && ev !== "CmdRefused") {
       s.commands.push({ ts, ev, d, pending: true, line: n });
       return;
@@ -173,12 +178,15 @@ export function reduce(lines: string[]): State {
         const t = task(d.task, ts);
         t.goal = str(d.goal); t.title = str(d.title); t.rank = num(d.rank);
         t.deps = strs(d.deps); t.owned_paths = strs(d.owned_paths); t.items = strs(d.items);
+        if (isObj(d.produces)) t.produces = d.produces;
+        t.origin = str(d.origin); t.capRuns = num(d.cap_runs);
         if (typeof d.state === "string" && TASK_STATES.includes(d.state) && d.state !== "waiting") t.state = d.state;
         return;
       }
       case "TaskReady": setTask(d.task, "ready", ts); return;
       case "TaskStarted": {
-        setTask(d.task, "running", ts);
+        const st = setTask(d.task, "running", ts);
+        if (st && isObj(d.produces)) st.produces = d.produces;
         if (typeof d.task === "string" && typeof d.run === "string") {
           const key = `${d.task}/${d.run}`;
           s.runs[key] = { key, task: d.task, run: d.run, open: true, ts, agent: str(d.agent), budget_min: num(d.budget_min) };
@@ -200,6 +208,10 @@ export function reduce(lines: string[]): State {
         const key = `${d.task}/${d.run}`;
         const r = (s.runs[key] ??= { key, task: d.task, run: d.run, open: true, ts });
         r.open = false; r.endTs = ts; r.endEv = ev; r.status = str(d.status);
+        if (ev === "RunEnded") {
+          r.exit = num(d.exit); r.cost = num(d.cost);
+          if (isObj(d.tests) && typeof d.tests.passed === "number" && typeof d.tests.failed === "number") r.tests = { passed: d.tests.passed, failed: d.tests.failed };
+        }
         s.marks.runEnd[key] = n;
         return;
       }
@@ -224,8 +236,21 @@ export function reduce(lines: string[]): State {
         }
         return;
       }
+      case "SittingStepDone":
+        if (typeof d.sitting_step === "string") s.marks.sittingStepDone[d.sitting_step] = n;
+        return;
+      case "JudgeChose":
+        if (typeof d.task === "string") s.marks.judged.push({ task: d.task, line: n });
+        return;
       case "Note":
         s.marks.notes.push({ line: n, d });
+        // A decision taken for the owner closes the item as decided, never as answered.
+        if (d.kind === "decision" && by === "backend" && typeof d.item === "string" && typeof d.choice === "string" && typeof d.rule === "string") {
+          const it = (s.items[d.item] ??= { id: d.item, state: "queued", ts });
+          it.state = "decided";
+          it.decision = { choice: d.choice, rule: d.rule, ts };
+          s.marks.itemClosed[d.item] = n;
+        }
         return;
       default:
         return;

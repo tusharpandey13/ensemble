@@ -1,6 +1,7 @@
 // The only module that touches the clock or the disk. Everything stays inside ENS_DIR.
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { parsePins } from "./pins.ts";
 
 export class LedgerError extends Error {}
 
@@ -63,27 +64,78 @@ export function readLines(dir: string): string[] {
   return lines;
 }
 
-/** mtime in ms of a file inside ENS_DIR, or null when absent or outside. */
-export function statFile(dir: string, rel: string): number | null {
+export type Config = { pins?: string; roots: string[] };
+
+/** ENS_DIR/ens.config.json: {"pins": "<abs path>", "roots": ["<abs dir>", ...]}. Missing: null. Anything else wrong: LedgerError. */
+export function readConfig(dir: string): Config | null {
+  const p = path.join(realDir(dir), "ens.config.json");
+  let st: fs.Stats;
+  try { st = fs.lstatSync(p); } catch { return null; }
+  if (st.isSymbolicLink() || !st.isFile()) throw new LedgerError("ens.config.json must be a regular file inside ENS_DIR");
+  if (st.size > 64 * 1024) throw new LedgerError("ens.config.json is larger than 64 KiB");
+  let o: unknown;
+  try { o = JSON.parse(fs.readFileSync(p, "utf8")); } catch { throw new LedgerError("ens.config.json is not valid JSON"); }
+  if (typeof o !== "object" || o === null || Array.isArray(o)) throw new LedgerError('ens.config.json must be an object like {"pins":"/abs/PINS.md","roots":["/abs/dir"]}');
+  for (const k of Object.keys(o)) if (k !== "pins" && k !== "roots") throw new LedgerError(`ens.config.json: unknown key ${JSON.stringify(k.slice(0, 40))}; allowed: pins, roots`);
+  const cfg: Config = { roots: [] };
+  if (Object.hasOwn(o, "pins")) {
+    const v = (o as any).pins;
+    if (typeof v !== "string" || !path.isAbsolute(v)) throw new LedgerError("ens.config.json: pins must be an absolute path");
+    cfg.pins = v;
+  }
+  if (Object.hasOwn(o, "roots")) {
+    const v = (o as any).roots;
+    if (!Array.isArray(v) || !v.every((x) => typeof x === "string" && path.isAbsolute(x))) throw new LedgerError("ens.config.json: roots must be an array of absolute directory paths");
+    cfg.roots = v;
+  }
+  return cfg;
+}
+
+/** Real paths of ENS_DIR and every configured root that exists. */
+function allowedRoots(dir: string, cfg: Config | null): string[] {
+  const out = [realDir(dir)];
+  for (const r of cfg?.roots ?? []) {
+    try { out.push(fs.realpathSync(r)); } catch { /* a missing root allows nothing */ }
+  }
+  return out;
+}
+const insideAny = (roots: string[], p: string) => roots.some((r) => inside(r, p));
+
+/** mtime in ms of a file inside ENS_DIR or a configured root, or null when absent or outside. A relative path is relative to ENS_DIR. */
+export function statFile(dir: string, rel: string, cfg: Config | null = null): number | null {
   try {
-    const root = realDir(dir);
-    const r = fs.realpathSync(path.resolve(root, rel));
-    if (!inside(root, r)) return null;
+    const roots = allowedRoots(dir, cfg);
+    const r = fs.realpathSync(path.resolve(roots[0], rel));
+    if (!insideAny(roots, r)) return null;
     return fs.statSync(r).mtimeMs;
   } catch {
     return null;
   }
 }
 
-/** True when a file wait path stays inside ENS_DIR after resolving `..` and symlinks (absent file: parent checked). */
-export function confined(dir: string, rel: string): boolean {
+/** The pins file named by the config: step -> sha256 of each table row, or null (no config, no pins path, unreadable). */
+export function readPinsFile(cfg: Config | null): { [step: string]: string[] } | null {
+  if (!cfg?.pins) return null;
   try {
-    const root = realDir(dir);
-    const full = path.resolve(root, rel);
-    if (!inside(root, full)) return false;
+    const fd = fs.openSync(cfg.pins, fs.constants.O_RDONLY);
+    try {
+      const st = fs.fstatSync(fd);
+      if (!st.isFile() || st.size > 4 * 1024 * 1024) return null;
+      return parsePins(fs.readFileSync(fd, "utf8"));
+    } finally { fs.closeSync(fd); }
+  } catch {
+    return null;
+  }
+}
+
+/** True when a file wait path stays inside ENS_DIR or a configured root after resolving `..` and symlinks (absent file: nearest parent checked). */
+export function confined(dir: string, rel: string, cfg: Config | null = null): boolean {
+  try {
+    const roots = allowedRoots(dir, cfg);
+    const full = path.resolve(roots[0], rel);
     let probe = full;
     for (;;) {
-      try { return inside(root, fs.realpathSync(probe)); } catch (e: any) {
+      try { return insideAny(roots, fs.realpathSync(probe)) && (insideAny(roots, full)); } catch (e: any) {
         if (e?.code !== "ENOENT") return false;
         const up = path.dirname(probe);
         if (up === probe) return false;
