@@ -9,10 +9,13 @@ description: Write the ensemble ledger and read derived views with the `ens` com
 
 ## Commands
 
-- `ens append <Event> '<json d>' [--by lead|backend]` validates, stamps `ts`, appends under a lock and prints the written line. `--by` defaults to `backend`; `lead` writes only `Cmd*` events (not `CmdDone` or `CmdRefused`).
+- `ens append <Event> '<json d>' [--by lead|backend|leader|backend:<goal>]` validates, stamps `ts`, appends under a lock and prints the written line. `--by` defaults to `backend`; `lead` writes only `Cmd*` events (not `CmdDone` or `CmdRefused`); `leader` writes only the prioritizer events marked leader below; `backend:G3` is the backend that owns G3.
 - `ens state [--json]` prints the state derived from the ledger.
 - `ens check [--json] [--run-minutes N]` prints anomalies, one per line: `<severity> <code> <subject> <detail>`.
 - `ens board [--write]` prints the 40-column board; `--write` replaces `$ENS_DIR/BOARD.md`.
+- `ens rank [--json]` prints the goals in priority order with their scores.
+- `ens focus --agent leader|backend|backend:<goal>` prints your turn header (at most 6 lines): the goals that matter most now, or the goal you own, its score, its next milestone and what blocks it. Read it first each turn.
+- `ens next-deadline [--json]` prints the next time a priority clock changes (`<time> <code> <subject>`), or `none`.
 
 Never put `ts` or a leading clock time ("10:30 ...") in `d`, `why`, `note`, `text` or `what`: the tool stamps times.
 
@@ -21,6 +24,17 @@ Never put `ts` or a leading clock time ("10:30 ...") in `d`, `why`, `note`, `tex
 The event table (required and optional fields, who may write each) is in `core/SPEC.md`. A rejection names the field and what is allowed; fix the call and retry.
 
 Ids: goal `G1`, task `G1.T2`, run `r1`, item `I23`. An old item or task already in the ledger under an odd id (like `M4`) is named by that exact id when you answer, withdraw or close it; new ones always use the pattern.
+
+## Priorities (optional fields and events)
+
+A goal's score rises the longer it goes without an outcome. Nobody writes a score: `ens rank` computes it. Everything below is optional; leave it out and nothing changes.
+
+- `GoalAdded` may carry `kind` (`owner`, the default, or `internal`), `serves` (required for `internal`: the owner goals it serves, like `["G3"]`) and `owner_rank` (only from the owner's words: it needs the `cmd_ts` of the `CmdGoal` that carried them). An internal goal has no rate of its own; it ranks through the goals it serves or blocks.
+- The leader sets value with `PrioritySet` `{"goal":"G3","rate":8,"why":"<evidence from the record>"}` (`rate` 1-10; `why` is required with a rate or profile). `profile` is `standard`, `fixed_date` (needs `date`) or `expedite` (needs `cmd_ts` of the owner's `CmdPriority`; the newest expedite wins). A rate that breaks the owner's order (`owner_rank`) is rejected, and the message names the goal to change first.
+- `MilestoneSet` `{"goal","milestone":"M1","outcome":"what the owner would recognise","check":"how you prove it"}` at planning: outcomes, never tasks. `MilestoneReached` `{"goal","milestone","evidence"}` after running the check. Only `MilestoneReached` is progress; `TaskDone` is not. Both need the goal to be open; a milestone is reached once.
+- `GoalOwnerSet` `{"goal","agent":"backend:G3","why"}` (`--by leader`) gives a goal to its own backend; `"agent":"backend"` gives it back. A `backend:G3` may write task, run and milestone events only for goals it owns.
+- `PriorityReviewed` `{"goal","outcome":"next_step|rate_changed|shelved|owner_item","why"}` (`--by leader`) answers an alarm; `next_step` needs `what` (and `agent`), `owner_item` needs `item`.
+- `check` reports `goal-cycle` when goals serve or block each other in a loop. `ens.config.json` may set `"tau_hours"` (default 12).
 
 ## Typed waits
 
@@ -66,6 +80,10 @@ When `check` reports `stalled-goal`, an open goal has no running, ready or waiti
 ```
 ens append TaskStarted '{"task":"G3.T2","run":"r1","agent":"w1","budget_min":45}'
 ens append TaskWaiting '{"task":"G3.T3","on":[{"task":"G3.T2"},{"item":"I23"}]}'
+ens append GoalAdded '{"goal":"G8","kind":"internal","serves":["G3"],"text":"runner"}'
+ens append PrioritySet '{"goal":"G3","rate":8,"why":"asked first, three times"}' --by leader
+ens append MilestoneReached '{"goal":"G3","milestone":"M1","evidence":"drill passed, run r4"}' --by backend:G3
+ens focus --agent backend:G3
 ens append CmdHold '{"scope":"G3","end":"2026-12-19T09:00:00+05:30","now":true}' --by lead
 ens check --json
 ```
