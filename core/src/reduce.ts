@@ -39,6 +39,8 @@ export type Run = {
   key: string; task: string; run: string; open: boolean; ts: string;
   agent?: string; budget_min?: number; endTs?: string; endEv?: string; status?: string;
   exit?: number; tests?: { passed: number; failed: number }; cost?: number;
+  task_class?: string; model?: string; effort?: string; skill?: string; brief?: string; skill_hash?: string; brief_hash?: string; // from TaskStarted
+  session?: string; api_ms?: number; tokens?: Obj; lines?: Obj; cost_missing?: boolean; session_shared?: boolean; // from RunEnded
 };
 export type Item = {
   id: string; state: string; ts: string; kind?: string; title?: string; place?: string;
@@ -286,7 +288,7 @@ export function reduce(lines: string[]): State {
         if (st && isObj(d.produces)) st.produces = d.produces;
         if (typeof d.task === "string" && typeof d.run === "string") {
           const key = `${d.task}/${d.run}`;
-          s.runs[key] = { key, task: d.task, run: d.run, open: true, ts, agent: str(d.agent), budget_min: num(d.budget_min) };
+          s.runs[key] = { key, task: d.task, run: d.run, open: true, ts, agent: str(d.agent), budget_min: num(d.budget_min), task_class: str(d.task_class), model: str(d.model), effort: str(d.effort), skill: str(d.skill), brief: str(d.brief), skill_hash: str(d.skill_hash), brief_hash: str(d.brief_hash) };
         }
         return;
       }
@@ -307,6 +309,11 @@ export function reduce(lines: string[]): State {
         r.open = false; r.endTs = ts; r.endEv = ev; r.status = str(d.status);
         if (ev === "RunEnded") {
           r.exit = num(d.exit); r.cost = num(d.cost);
+          r.session = str(d.session); r.api_ms = num(d.api_ms);
+          if (isObj(d.tokens)) r.tokens = d.tokens;
+          if (isObj(d.lines)) r.lines = d.lines;
+          if (d.cost_missing === true) r.cost_missing = true;
+          if (d.session_shared === true) r.session_shared = true;
           if (isObj(d.tests) && typeof d.tests.passed === "number" && typeof d.tests.failed === "number") r.tests = { passed: d.tests.passed, failed: d.tests.failed };
         }
         s.marks.runEnd[key] = n;

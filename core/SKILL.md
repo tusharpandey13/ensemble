@@ -24,6 +24,12 @@ description: Write the ensemble ledger and read derived views with the `ens` com
 
 Never put `ts` or a leading clock time ("10:30 ...") in `d`, `why`, `note`, `text` or `what`: the tool stamps times.
 
+## Run data
+
+- Spawn every worker with the label `ens.task=<task>/<run>` (for example `ens.task=G3.T2/r1`).
+- `TaskStarted`: `agent` is the full Paseo agent id (36-char UUID; a short id warns, or is rejected under `enforce`). Optional: `task_class` (`build|fix|research|review|mechanical|other`), `model`, `effort` (`low|medium|high|xhigh|max`), `skill` and `brief` (paths of the files the worker was started from). `ens` computes `skill_hash` and `brief_hash` itself; do not write them. `arm`, `trait_set`, `ch_id`, `p_arm` and `rule_version` are rejected.
+- `RunEnded`: give `session` (a session id in UUID form, the log file name) and `agent`. `ens` reads `cost`, `api_ms`, `tokens` (`in`, `out`, `cache_read`, `cache_write`) and `lines` (`added`, `removed`) from the session log under `ens.config.json` `"transcripts"`. Never write those fields, or `cost_missing` and `session_shared`, by hand. `cost_missing: true` means the session log had no cost line; `session_shared: true` means an earlier run used the same session.
+
 ## Events
 
 The event table (required and optional fields, who may write each) is in `core/SPEC.md`. A rejection names the field and what is allowed; fix the call and retry.
@@ -68,7 +74,7 @@ An owner's answer is `OwnerItemAnswered` with the `cmd_ts` of the `CmdAnswer` (o
 
 New errors from `check`: `unsent-item` (an item queued and not sent within 30 min: send it), `idle-with-work` (no run open while a goal has work: start it), `budget-cap` (a task family past its `cap_runs`: ask a judge, record `JudgeChose`). Optional fields for them: `origin` and `cap_runs` on `TaskAdded`.
 
-Decisions for the owner: only the backend, under a rule, as `Note {"kind":"decision","item":"I1","choice":"A","rule":"<RuleAdopted ts>"}`. A `RuleAdopted` needs `cmd_ts` and `quoted` copied exactly from the owner's `CmdRule`. The lead's `CmdAnswer` carries `owner_words`, the owner's own text. `RunEnded` may carry `exit`, `tests` `{passed,failed}` and `cost`, from parsed logs, never from a free-text summary.
+Decisions for the owner: only the backend, under a rule, as `Note {"kind":"decision","item":"I1","choice":"A","rule":"<RuleAdopted ts>"}`. A `RuleAdopted` needs `cmd_ts` and `quoted` copied exactly from the owner's `CmdRule`. The lead's `CmdAnswer` carries `owner_words`, the owner's own text. `RunEnded` may carry `exit` and `tests` `{passed,failed}`, from parsed logs, never from a free-text summary; its cost fields come from `session` (see Run data).
 
 When `check` reports `dead-wait`, the wait names a task, item or run that does not exist or had already closed before the wait line: it can never clear. Write a new `TaskWaiting` on a real target, or `TaskReady` if the condition already held.
 
@@ -91,7 +97,7 @@ The lead arms a Sentinel `log_line` watch on `ENS_DIR/LEDGER-ALARM.log` for each
 ## Examples
 
 ```
-ens append TaskStarted '{"task":"G3.T2","run":"r1","agent":"w1","budget_min":45}'
+ens append TaskStarted '{"task":"G3.T2","run":"r1","agent":"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d","task_class":"build","budget_min":45}'
 ens append TaskWaiting '{"task":"G3.T3","on":[{"task":"G3.T2"},{"item":"I23"}]}'
 ens append GoalAdded '{"goal":"G8","kind":"internal","serves":["G3"],"text":"runner"}'
 ens append CmdPriority '{"goal":"G3","rate":8,"why":"asked first, three times"}' --by lead

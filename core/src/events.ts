@@ -43,6 +43,15 @@ export function sideOf(by: unknown): Side | null {
   return null;
 }
 
+export const TASK_CLASSES = ["build", "fix", "research", "review", "mechanical", "other"];
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+export const RE_UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+/** Set by code only. On TaskStarted: E1b's fields (not built yet). On RunEnded: the numbers read from the transcript. */
+export const CODE_ONLY: { [ev: string]: string[] } = {
+  TaskStarted: ["arm", "trait_set", "ch_id", "p_arm", "rule_version"],
+  RunEnded: ["cost", "api_ms", "tokens", "lines", "cost_missing", "session_shared"],
+};
+
 export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null), {
   GoalAdded: B({ goal: "goal" }, { cmd_ts: "s", rank: "n", text: "s", kind: "e:owner|internal|program", serves: "[goal]", ledger: "s+", owner_rank: "n" }),
   GoalDone: B({ goal: "goal" }),
@@ -50,13 +59,13 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   GoalCancelled: B({ goal: "goal" }, { cmd_ts: "s" }),
   TaskAdded: B({ task: "task", goal: "goal" }, { deps: "[task]", owned_paths: "[s]", rank: "n", state: "s", title: "s", items: "[s]", plan: "s", produces: "produces", origin: "task", cap_runs: "int+" }),
   TaskReady: B({ task: "task" }),
-  TaskStarted: B({ task: "task", run: "run", agent: "s" }, { model: "s", budget_min: "n", produces: "produces" }),
+  TaskStarted: B({ task: "task", run: "run", agent: "s" }, { model: "s", budget_min: "n", produces: "produces", task_class: "e:" + TASK_CLASSES.join("|"), effort: "e:" + EFFORTS.join("|"), skill: "path", brief: "path", skill_hash: "sha", brief_hash: "sha" }),
   TaskWaiting: B({ task: "task", on: "wait" }),
   TaskDone: B({ task: "task", check: "s" }),
   TaskFailed: B({ task: "task", why: "s" }),
   TaskCancelled: B({ task: "task" }, { cmd_ts: "s" }),
   PlanningMiss: B({ task: "task" }, { item: "item" }),
-  RunEnded: B({ task: "task", run: "run", status: "e:done|needs_owner|needs_job|blocked_by|failed" }, { commit: "s", commits: "[s]", verdict: "s", exit: "int", tests: "tests", cost: "n" }),
+  RunEnded: B({ task: "task", run: "run", status: "e:done|needs_owner|needs_job|blocked_by|failed" }, { commit: "s", commits: "[s]", verdict: "s", exit: "int", tests: "tests", cost: "n", agent: "s", session: "uuid", api_ms: "n", tokens: "tokens", lines: "lines", cost_missing: "b", session_shared: "b" }),
   RunLost: B({ task: "task", run: "run" }),
   RunError: B({ task: "task", run: "run" }),
   RunStopped: B({ task: "task", run: "run" }),
@@ -307,6 +316,17 @@ function checkType(field: string, type: string, v: unknown): string | null {
     case "agent": return typeof v === "string" && RE_AGENT.test(v) ? null : bad("backend, backend:<goal> like backend:G3, or leader:<name> for a sub-program's leader");
     case "[goal]": return Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string" && RE_GOAL.test(x)) && new Set(v).size === v.length ? null : bad(`a non-empty array of distinct goal ids matching ${RE_GOAL}`);
     case "sitting": return typeof v === "string" && RE_SITTING.test(v) ? null : bad(`a sitting step id matching ${RE_SITTING}`);
+    case "path": return typeof v === "string" && v !== "" && !v.includes("\0") && !v.split("/").includes("..") ? null : bad("a non-empty path without NUL or ..");
+    case "sha": return typeof v === "string" && RE_SHA.test(v) ? null : bad("a lowercase sha256 (64 hex)");
+    case "uuid": return typeof v === "string" && RE_UUID.test(v) ? null : bad("a session id in UUID form (36 chars)");
+    case "tokens": {
+      const ok = isObj(v) && Object.keys(v).length > 0 && Object.keys(v).every((k) => ["in", "out", "cache_read", "cache_write"].includes(k) && typeof v[k] === "number" && Number.isFinite(v[k]) && v[k] >= 0);
+      return ok ? null : bad('an object with some of in, out, cache_read, cache_write (non-negative numbers)');
+    }
+    case "lines": {
+      const ok = isObj(v) && Object.keys(v).length > 0 && Object.keys(v).every((k) => ["added", "removed"].includes(k) && typeof v[k] === "number" && Number.isFinite(v[k]) && v[k] >= 0);
+      return ok ? null : bad('an object with some of added, removed (non-negative numbers)');
+    }
     case "for": {
       const okKeys = isObj(v) && Object.keys(v).every((k) => k === "ledger" || k === "goal" || k === "task");
       if (!okKeys || !isObj(v) || typeof v.ledger !== "string") return bad('an object {"ledger":"<abs ENS_DIR>","goal":"G1","task":"G1.T1"} (goal and task optional)');
@@ -371,6 +391,9 @@ export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = f
     if (has(d, "decided")) return "d.decided: not allowed; a choice taken for the owner is a Note kind=decision, not an answer";
     if (typeof d.cmd_ts !== "string") return "d.cmd_ts: required (s); an answer names the CmdAnswer (the owner's words) it came from";
   }
+  if (!legacy && has(CODE_ONLY, name)) {
+    for (const f of name === "TaskStarted" ? CODE_ONLY[name] : []) if (has(d, f)) return `d.${f}: not allowed; the tool sets it (a caller cannot give it)`;
+  }
   const pe = priorityShape(name, d);
   if (pe) return pe;
   if (name === "Note" && d.kind === "decision" && d.basis === "recommended") {
@@ -398,6 +421,39 @@ export function ownerItemRules(name: string, d: Obj): string | null {
   if (d.kind === "decision") return "d.kind: decision is not an owner item; nothing waits on the owner for a preference. Take the recommended default and record it: Note {\"kind\":\"decision\",\"basis\":\"recommended\",\"choice\":...,\"why\":...}";
   if (!has(d, "class")) return `d.class: required (one of ${OWNER_CLASSES.join("|")}); an owner item is only for what only the owner can give`;
   if (has(d, "for") && !has(d, "goal")) return "d.goal: an item with for needs goal, the program goal of this ledger it holds up";
+  return null;
+}
+
+/**
+ * Run-data rules that the ledger's `prioritizer` setting turns into a warning or a rejection (see ens.ts): a full agent id,
+ * a hash given without its path, and numbers a caller wrote by hand that only the transcript reader may write.
+ */
+export function runDataRules(name: string, d: Obj): string[] {
+  const out: string[] = [];
+  if ((name === "TaskStarted" || name === "RunEnded") && has(d, "agent") && !(typeof d.agent === "string" && RE_UUID.test(d.agent))) {
+    out.push(`d.agent: must be the full Paseo agent id (36-char UUID), got ${quote(d.agent)}`);
+  }
+  if (name === "TaskStarted") {
+    for (const k of ["skill", "brief"]) if (has(d, `${k}_hash`) && !has(d, k)) out.push(`d.${k}_hash: give d.${k} (the path) and let the tool compute the hash; a hash alone is self-declared`);
+  }
+  if (name === "RunEnded") {
+    for (const f of CODE_ONLY.RunEnded) if (has(d, f)) out.push(`d.${f}: set by the tool from the session transcript (give d.session); a hand-written value is not accepted`);
+  }
+  return out;
+}
+
+/** RunEnded.agent must be the agent the run's TaskStarted named. Needs the ledger. */
+export function endCheck(name: string, d: Obj, lines: string[]): string | null {
+  if (name !== "RunEnded" || typeof d.agent !== "string") return null;
+  let started: unknown;
+  let seen = false;
+  for (const raw of lines) {
+    let o: unknown;
+    try { o = JSON.parse(raw); } catch { continue; }
+    if (!isObj(o) || !("v" in o) || o.ev !== "TaskStarted" || !isObj(o.d) || o.d.task !== d.task || o.d.run !== d.run) continue;
+    started = o.d.agent; seen = true;
+  }
+  if (seen && started !== d.agent) return `d.agent: ${quote(d.agent)} is not the agent ${quote(started)} that TaskStarted named for ${quote(`${d.task}/${d.run}`)}`;
   return null;
 }
 
@@ -499,9 +555,11 @@ export function eventHelp(name?: string): string | null {
   return `usage: ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]\n${Object.keys(EVENTS).map(one).join("\n")}\n${TYPES}`;
 }
 const HELP_NOTES: { [ev: string]: string } = {
+  TaskStarted: 'agent is the full Paseo agent id (36-char UUID; a short id is a warning, or a rejection under "prioritizer":"enforce"). skill and brief are paths of the skill and brief files; ens computes skill_hash and brief_hash (sha256) from them. arm, trait_set, ch_id, p_arm and rule_version are rejected: the tool sets them',
+  RunEnded: 'give session (the Claude Code session id) and ens reads cost, api_ms, tokens and lines from the transcript named in ens.config.json "transcripts"; no cost line there: cost_missing. Those fields are set by the tool only. agent, if given, must equal the TaskStarted agent',
   OwnerItemQueued: 'unless ens.config.json sets "prioritizer":"off", class is required and kind "decision" is refused (a warning under the default "warn", a rejection under "enforce"): only what only the owner can give waits on them. A preference takes the recommended default: Note {"kind":"decision","basis":"recommended","choice":"..","why":".."}. With for, the item serves a sub-program (goal = its program goal here)',
   TaskWaiting: 'on may be {"item":"I3","ledger":"<abs ENS_DIR of the ledger that holds the item>"}: a tap queued in the top ledger',
   TamperAcknowledged: 'the lead or the backend writes it: it clears the ledger-tampered error once the cause is known and the lost lines are recovered or written off',
   Note: 'a default taken: {"kind":"decision","basis":"recommended","choice":"..","why":".."} (no item, no rule); {"kind":"default-taken",...} is accepted too',
 };
-const TYPES = "types: s string, s+ non-empty string, n number, int integer, int+ positive integer, b boolean, o object, any any value, [x] array of x, at ISO time with offset, e:a|b one of a,b, goal G1, task G1.T1, run r1, item I1, milestone M1, agent backend|backend:G1|leader:<name>, rate 1-10, wait typed wait object(s), for {ledger,goal?,task?}, tests {passed,failed}, produces {pin}|{sitting_step}";
+const TYPES = "types: s string, s+ non-empty string, n number, int integer, int+ positive integer, b boolean, o object, any any value, [x] array of x, at ISO time with offset, e:a|b one of a,b, goal G1, task G1.T1, run r1, item I1, milestone M1, agent backend|backend:G1|leader:<name>, rate 1-10, wait typed wait object(s), for {ledger,goal?,task?}, tests {passed,failed}, produces {pin}|{sitting_step}, path a file path without .., sha lowercase sha256, uuid 36-char session id, tokens {in,out,cache_read,cache_write}, lines {added,removed}";

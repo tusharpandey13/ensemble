@@ -1,5 +1,6 @@
 // The only module that touches the clock or the disk. Everything stays inside ENS_DIR.
 import * as fs from "node:fs";
+import { createHash } from "node:crypto";
 import * as path from "node:path";
 import { parsePins } from "./pins.ts";
 import { buildLine } from "./events.ts";
@@ -70,7 +71,7 @@ export function readLines(dir: string): string[] {
 }
 
 export type PrioMode = "off" | "warn" | "enforce";
-export type Config = { pins?: string; roots: string[]; tau_hours?: number; prioritizer?: PrioMode };
+export type Config = { pins?: string; roots: string[]; transcripts: string[]; tau_hours?: number; prioritizer?: PrioMode };
 /** The prioritizer setting of a ledger: "warn" when the config or the key is missing. */
 export const prioMode = (cfg: Config | null | undefined): PrioMode => cfg?.prioritizer ?? "warn";
 
@@ -84,8 +85,8 @@ export function readConfig(dir: string): Config | null {
   let o: unknown;
   try { o = JSON.parse(fs.readFileSync(p, "utf8")); } catch { throw new LedgerError("ens.config.json is not valid JSON"); }
   if (typeof o !== "object" || o === null || Array.isArray(o)) throw new LedgerError('ens.config.json must be an object like {"pins":"/abs/PINS.md","roots":["/abs/dir"]}');
-  for (const k of Object.keys(o)) if (k !== "pins" && k !== "roots" && k !== "tau_hours" && k !== "prioritizer") throw new LedgerError(`ens.config.json: unknown key ${JSON.stringify(k.slice(0, 40))}; allowed: pins, roots, tau_hours, prioritizer`);
-  const cfg: Config = { roots: [] };
+  for (const k of Object.keys(o)) if (k !== "pins" && k !== "roots" && k !== "tau_hours" && k !== "prioritizer" && k !== "transcripts") throw new LedgerError(`ens.config.json: unknown key ${JSON.stringify(k.slice(0, 40))}; allowed: pins, roots, transcripts, tau_hours, prioritizer`);
+  const cfg: Config = { roots: [], transcripts: [] };
   if (Object.hasOwn(o, "pins")) {
     const v = (o as any).pins;
     if (typeof v !== "string" || !path.isAbsolute(v)) throw new LedgerError("ens.config.json: pins must be an absolute path");
@@ -105,6 +106,11 @@ export function readConfig(dir: string): Config | null {
     const v = (o as any).roots;
     if (!Array.isArray(v) || !v.every((x) => typeof x === "string" && path.isAbsolute(x))) throw new LedgerError("ens.config.json: roots must be an array of absolute directory paths");
     cfg.roots = v.map((x: string) => { try { return fs.realpathSync(x); } catch { return x; } }); // a symlinked root works: its real path is the root
+  }
+  if (Object.hasOwn(o, "transcripts")) {
+    const v = (o as any).transcripts;
+    if (!Array.isArray(v) || !v.every((x) => typeof x === "string" && path.isAbsolute(x))) throw new LedgerError("ens.config.json: transcripts must be an array of absolute directory paths");
+    cfg.transcripts = v;
   }
   return cfg;
 }
@@ -443,4 +449,102 @@ export function readOther(topDir: string, d: string, cfg: Config | null): string
   } catch {
     return null;
   }
+}
+
+const HASH_MAX = 1024 * 1024;
+const TAIL_MAX = 64 * 1024;
+
+/** Open a regular file without following a final symlink and without blocking on a FIFO. Returns the fd and its stat, or null. */
+function openPlain(p: string): { fd: number; size: number } | null {
+  let fd: number;
+  try { fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK); } catch { return null; }
+  try {
+    const st = fs.fstatSync(fd);
+    if (st.isFile()) return { fd, size: st.size };
+  } catch { /* fall through */ }
+  fs.closeSync(fd);
+  return null;
+}
+
+/** sha256 hex of a brief or skill file inside ENS_DIR or a configured root: a regular file of at most 1 MiB. Throws AppendRefused otherwise. */
+export function hashConfined(dir: string, rel: string, cfg: Config | null, field: string): string {
+  if (!confined(dir, rel, cfg)) throw new AppendRefused(`d.${field}: must stay inside ENS_DIR or a root listed in ENS_DIR/ens.config.json, got ${JSON.stringify(rel.slice(0, 200))}`);
+  const full = path.resolve(realDir(dir), rel);
+  const f = openPlain(full);
+  if (!f) throw new AppendRefused(`d.${field}: ${JSON.stringify(rel.slice(0, 200))} is not a readable plain file (no symlink, FIFO or directory)`);
+  try {
+    if (f.size > HASH_MAX) throw new AppendRefused(`d.${field}: file is larger than 1 MiB`);
+    const buf = Buffer.alloc(HASH_MAX + 1);
+    let n = 0;
+    while (n < buf.length) {
+      const r = fs.readSync(f.fd, buf, n, buf.length - n, null);
+      if (r === 0) break;
+      n += r;
+    }
+    if (n > HASH_MAX) throw new AppendRefused(`d.${field}: file is larger than 1 MiB`);
+    return createHash("sha256").update(buf.subarray(0, n)).digest("hex");
+  } catch (e: any) {
+    if (e instanceof AppendRefused) throw e;
+    throw new AppendRefused(`d.${field}: cannot read the file: ${e?.code ?? "error"}`);
+  } finally { fs.closeSync(f.fd); }
+}
+
+export type RunNumbers = { cost?: number; api_ms?: number; tokens?: { in?: number; out?: number; cache_read?: number; cache_write?: number }; lines?: { added?: number; removed?: number } };
+const goodNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+
+/**
+ * The last `cost-state` line in the last 64 KiB of `<root>/<session>.jsonl`, for the first configured root that has the file.
+ * Never throws: null means no usable cost-state (no root, no file, not a plain file, no such line).
+ * Each number is present only when the transcript has it.
+ */
+export function readCostState(cfg: Config | null, session: string): RunNumbers | null {
+  for (const root of cfg?.transcripts ?? []) {
+    const f = openPlain(path.join(root, `${session}.jsonl`));
+    if (!f) continue;
+    try {
+      const start = Math.max(0, f.size - TAIL_MAX);
+      const buf = Buffer.alloc(f.size - start);
+      let n = 0;
+      while (n < buf.length) {
+        let r: number;
+        try { r = fs.readSync(f.fd, buf, n, buf.length - n, start + n); } catch (e: any) {
+          if (e?.code === "EAGAIN") { sleep(5); continue; }
+          break;
+        }
+        if (r === 0) break;
+        n += r;
+      }
+      const lines = buf.subarray(0, n).toString("utf8").split("\n");
+      if (start > 0) lines.shift(); // the first piece may be cut in the middle
+      for (let i = lines.length - 1; i >= 0; i--) {
+        if (!lines[i].includes('"cost-state"')) continue;
+        let o: any;
+        try { o = JSON.parse(lines[i]); } catch { continue; }
+        if (o === null || typeof o !== "object" || o.type !== "cost-state") continue;
+        return costNumbers(o);
+      }
+    } finally { fs.closeSync(f.fd); }
+  }
+  return null;
+}
+
+function costNumbers(o: any): RunNumbers {
+  const out: RunNumbers = {};
+  if (goodNum(o.totalCostUSD)) out.cost = o.totalCostUSD;
+  if (goodNum(o.totalAPIDuration)) out.api_ms = o.totalAPIDuration;
+  const sum = (key: string) => {
+    let total: number | undefined;
+    const mu = o.modelUsage;
+    if (mu !== null && typeof mu === "object") for (const m of Object.values(mu) as any[]) if (m && goodNum(m[key])) total = (total ?? 0) + m[key];
+    return total;
+  };
+  const tokens: NonNullable<RunNumbers["tokens"]> = {};
+  const buckets: [keyof typeof tokens, string][] = [["in", "inputTokens"], ["out", "outputTokens"], ["cache_read", "cacheReadInputTokens"], ["cache_write", "cacheCreationInputTokens"]];
+  for (const [k, src] of buckets) { const v = sum(src); if (v !== undefined) tokens[k] = v; }
+  if (Object.keys(tokens).length > 0) out.tokens = tokens;
+  const lines: NonNullable<RunNumbers["lines"]> = {};
+  if (goodNum(o.totalLinesAdded)) lines.added = o.totalLinesAdded;
+  if (goodNum(o.totalLinesRemoved)) lines.removed = o.totalLinesRemoved;
+  if (Object.keys(lines).length > 0) out.lines = lines;
+  return out;
 }
