@@ -29,22 +29,10 @@ flowchart LR
 - **The ledger is the only truth.** It is an append-only JSONL file in the program folder, committed to git after every tick. Every line is written with `date`, so no model writes a time. The lead writes only your commands to it; the backend writes everything else.
 - **Your chat reads the record directly.** The lead answers from the ledger and the board, so it can't report work that isn't recorded.
 - **Workers are created by the backend,** so their finish notices go to the backend's chat and never to yours.
-- **Every wait is a watch.** The backend arms a Sentinel watch for each thing it waits on: a worker's time budget, the file an owner step writes, a hold's end, a due sitting. Sentinel checks them in code every minute and wakes the backend only when one fires. Your messages wake it through the lead's nudge, and finished workers through Paseo's notices. A daily heartbeat is the safety net. Sittings are flexible: one is offered when queued items block the top goal or have waited 4 hours, at most twice a day, or whenever you ask.
+- **Every wait is a watch.** The backend arms a Sentinel watch for each thing it waits on: a worker's time budget, the file an owner step writes, a hold's end, a due sitting. Sentinel checks them in code every minute and wakes the backend only when one fires. Your messages wake it through the lead's nudge, and finished workers through Paseo's notices. A daily heartbeat is the safety net. Each wake starts from `ens state` and the board, not from memory, and the harness compacts a long-lived agent's context at a set size. Sittings are flexible: one is offered when queued items block the top goal or have waited 4 hours, at most twice a day, or whenever you ask.
 - **Every loop has a budget:** 2 failed runs, 3 handoffs, 3 infra kills, then 2 judge calls. After that it becomes your decision.
 - **Holds have a scope and an end.** Only `HoldSet` lines in the ledger stop work; nothing remembered does.
-- **The backend's turn is a fixed tick:**
-  1. load
-  2. commands
-  3. reconcile
-  4. prompts
-  5. holds
-  6. budgets
-  7. starts
-  8. sitting
-  9. board
-  10. close
-
-  The skill lists the exact steps.
+- **Skills give goals, authority and hard limits, not steps.** Skills written as step-by-step scripts produced rule-following with bad outcomes in the first run: ticks that recorded "unchanged" to the log, "not recorded" as an answer, an answer recorded on the owner's behalf. Mechanics live in the `ens` command instead: it validates every log line, derives state, and reports cleared waits, cycles and stalls.
 
 ## Coverage of v0.8
 
@@ -70,11 +58,13 @@ flowchart LR
 |---|---|
 | The backend misapplies a rule, or loses track | It starts every turn from the ledger. The lead nudges the backend when its newest ledger line is more than 40 minutes old while a run is open. The judge and budgets bound every loop. |
 | A model writes a wrong fact into the ledger | Every result is checked against the task's done-checks by the backend, not taken on trust | <!-- polish:allow SESSION_REF -->
-| The backend's context grows | It writes a handoff file and compacts at about 60%. Its memory has no authority. |
+| The backend's context grows | The harness compacts it at a set size; every wake starts from `ens state`. Its memory has no authority. |
+| False test results reach the owner | A claim of test results that reaches the owner cites a log the core parsed (exit code and counts), not a summary. |
 | A prompt shows on your phone before the backend stops the worker | Workers follow the gate's rules to avoid prompts. At most one tick of exposure. |
 
 ## Setting it up
 
+0. Send a test notice to the owner's phone and run one test suite through the sanctioned runner. Don't start the program until both work: without them, machine work lands on the owner and cards go unseen.
 1. Install the three skills where the program's agents run.
 2. Create the program folder:
    - `ledger.jsonl`
@@ -82,7 +72,7 @@ flowchart LR
    - `CONSTITUTION.md`, with the deny list and an auto-take list that starts empty
    - `briefs/`
    - `results/`
-3. Start the backend with its daily heartbeat, then start the lead chat. Both run on Opus: the backend plans, re-checks waits and decides open items, and the lead reads intent and answers status. Workers run on Sonnet; planning and judging runs on Opus.
+3. Start the backend with its daily heartbeat, then start the lead chat. Both run on Opus: the backend plans, re-checks waits and decides open items, and the lead reads intent and answers status. Workers run on Sonnet; planning and judging runs on Opus. Switching models is a measured change ([EVOLUTION.md](EVOLUTION.md)).
 4. Load the current work as goals and let the backend plan it. The first sitting follows.
 
 About an hour, with no new code.
