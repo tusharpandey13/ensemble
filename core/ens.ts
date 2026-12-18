@@ -94,7 +94,7 @@ function main(argv: string[]): number {
       try { d = JSON.parse(pos[1]); } catch { return reject(`d: not valid JSON: ${quote(pos[1])}`); }
       if (tooDeep(d)) return reject("d: nested too deeply (at most 32 levels)");
       let ids: ReturnType<typeof legacyIds> | undefined;
-      const err = validateEvent(by, pos[0], d, false, () => (ids ??= legacyIds(readLines(dir))));
+      const err = validateEvent(by, pos[0], d, false, () => (ids ??= legacyIds(readLines(dir))), true);
       if (err) return reject(err);
       if (!isObj(d)) return reject("d: must be a JSON object");
       const needCfg = waitFilePaths(d.on).some((p) => p.startsWith("/")) || waitPins(d.on).length > 0;

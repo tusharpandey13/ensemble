@@ -36,8 +36,11 @@ export type Run = {
 export type Item = {
   id: string; state: string; ts: string; kind?: string; title?: string; place?: string;
   minutes?: number; goal?: string; task?: string; sentTs?: string;
+  class?: string; forLedger?: string; check?: string; command?: string; closedTs?: string; v?: boolean; // v: queued on a line the tool wrote
   decision?: { choice: string; rule: string; ts: string };
 };
+/** A default taken for the owner: a decision Note with basis "recommended" (or the alias Note kind default-taken). */
+export type Default = { ts: string; choice: string; why?: string; title?: string };
 export type Hold = { scope: string; end?: string; ts: string };
 export type Command = { ts: string; ev: string; d: Obj; pending: boolean; line: number };
 export type State = {
@@ -48,6 +51,7 @@ export type State = {
   items: Dict<Item>;
   holds: Dict<Hold>;
   commands: Command[];
+  defaults: Default[];
   priority: string | null;
   prio: Prio;
   backend: { lastTs: string | null; lastTickTs: string | null };
@@ -70,7 +74,7 @@ const BACKWARDS_MS = 5 * 60 * 1000;
 export function emptyState(): State {
   return {
     lines: 0, goals: dict(), tasks: dict(), runs: dict(), items: dict(), holds: dict(),
-    commands: [], priority: null, prio: { sets: [], milestones: dict(), lastReached: dict(), noteReached: dict(), owners: dict(), reviews: [], used: false }, backend: { lastTs: null, lastTickTs: null },
+    commands: [], defaults: [], priority: null, prio: { sets: [], milestones: dict(), lastReached: dict(), noteReached: dict(), owners: dict(), reviews: [], used: false }, backend: { lastTs: null, lastTickTs: null },
     bad: [], bypass: [], backwards: [],
     marks: { taskDone: dict(), itemClosed: dict(), runEnd: dict(), sittingStepDone: dict(), judged: [], notes: [] },
   };
@@ -282,11 +286,12 @@ export function reduce(lines: string[]): State {
           let it = s.items[id];
           if (!it) it = s.items[id] = { id, state: "queued", ts };
           if (ev === "OwnerItemQueued") {
-            Object.assign(it, { state: "queued", ts, kind: str(d.kind), title: str(d.title), place: str(d.place), minutes: num(d.minutes), goal: str(d.goal), task: str(d.task) });
+            Object.assign(it, { state: "queued", ts, kind: str(d.kind), title: str(d.title), place: str(d.place), minutes: num(d.minutes), goal: str(d.goal), task: str(d.task), class: str(d.class), forLedger: isObj(d.for) ? str(d.for.ledger) : undefined, check: str(d.check), command: str(d.command), v: !curLegacy });
           } else if (ev === "OwnerItemSent") {
             it.state = "sent"; it.sentTs = ts;
           } else {
             it.state = ev === "OwnerItemAnswered" ? "answered" : "withdrawn";
+            it.closedTs = ts;
             s.marks.itemClosed[id] = n;
           }
         }
@@ -301,6 +306,9 @@ export function reduce(lines: string[]): State {
       case "Note":
         s.marks.notes.push({ line: n, d });
         if (d.kind === "milestone-reached" && typeof d.goal === "string") s.prio.noteReached[d.goal] = ts;
+        if ((d.kind === "decision" && d.basis === "recommended") || d.kind === "default-taken") {
+          if (typeof d.choice === "string") s.defaults.push({ ts, choice: d.choice, why: str(d.why), title: str(d.title) });
+        }
         // A decision taken for the owner closes the item as decided, never as answered.
         if (d.kind === "decision" && by === "backend" && typeof d.item === "string" && typeof d.choice === "string" && typeof d.rule === "string") {
           const it = (s.items[d.item] ??= { id: d.item, state: "queued", ts });

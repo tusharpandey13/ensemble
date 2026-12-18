@@ -33,6 +33,8 @@ const L = (req: Fields = {}, opt: Fields = {}) => mk("lead", req, opt);
 export const RE_AGENT = /^(backend(:G\d+)?|leader:[A-Za-z0-9][A-Za-z0-9._-]{0,31})$/;
 export const RE_BY_BACKEND = /^backend:G\d+$/;
 export const RE_MILESTONE = /^M\d+$/;
+/** What only the owner can give: the closed set an owner tap may name. A preference is not one; it takes the recommended default. */
+export const OWNER_CLASSES = ["identity", "root_host", "secret", "physical", "money", "message_to_people", "deploy_publish_irreversible"];
 
 /** The side a `--by` value belongs to, or null when it is not one. `backend:<goal>` is a backend. */
 export function sideOf(by: unknown): Side | null {
@@ -70,7 +72,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   PriorityReviewed: B({ goal: "goal", outcome: "e:next_step|rate_changed|shelved|owner_item", why: "s+", cmd_ts: "s" }, { what: "s", agent: "agent", item: "item" }),
   OwnerItemQueued: B(
     { item: "item", kind: "e:identity|decision|secret|manual", title: "s", place: "s", minutes: "n" },
-    { goal: "s", task: "task", why_you: "s", options: "o", recommended: "s", blocks: "s", check: "s", preflight: "s", command: "s" },
+    { goal: "s", task: "task", why_you: "s", options: "o", recommended: "s", blocks: "s", check: "s", preflight: "s", command: "s", class: "e:" + OWNER_CLASSES.join("|"), for: "for" },
   ),
   OwnerItemSent: B({ item: "item" }, { sitting: "s" }),
   OwnerItemAnswered: B({ item: "item" }, { choice: "s", answer: "s", cmd_ts: "s", decided: "s" }),
@@ -157,14 +159,21 @@ function checkWait(w: unknown): string | null {
   if (!isObj(w)) return `on: each wait must be a typed object like {"task":"G1.T1"}; free text is rejected, got ${quote(w)}`;
   const keys = Object.keys(w);
   const pinPair = keys.length === 2 && has(w, "pin") && has(w, "was");
-  if (keys.length !== 1 && !pinPair) return `on: a wait has exactly one key of task|item|run|at|file|note|pin|sitting_step|owner (pin may add "was"), got ${quote(keys)}`;
-  const k = pinPair ? "pin" : keys[0];
+  const itemPair = keys.length === 2 && has(w, "item") && has(w, "ledger");
+  if (keys.length !== 1 && !pinPair && !itemPair) return `on: a wait has exactly one key of task|item|run|at|file|note|pin|sitting_step|owner (pin may add "was"; item may add "ledger", an absolute ENS_DIR), got ${quote(keys)}`;
+  const k = pinPair ? "pin" : itemPair ? "item" : keys[0];
   const v = w[k];
   switch (k) {
     case "task":
       return typeof v === "string" && RE_TASK.test(v) ? null : `on.task: must match ${RE_TASK}, got ${quote(v)}`;
-    case "item":
-      return typeof v === "string" && RE_ITEM.test(v) ? null : `on.item: must match ${RE_ITEM}, got ${quote(v)}`;
+    case "item": {
+      if (!(typeof v === "string" && RE_ITEM.test(v))) return `on.item: must match ${RE_ITEM}, got ${quote(v)}`;
+      if (itemPair) {
+        const l = w.ledger;
+        if (!(typeof l === "string" && l.startsWith("/") && !l.includes("\0") && !l.split("/").includes(".."))) return `on.ledger: must be an absolute ENS_DIR without .., got ${quote(l)}`;
+      }
+      return null;
+    }
     case "run":
       return typeof v === "string" && RE_TASK_RUN.test(v) ? null : `on.run: must look like G3.T2/r1, got ${quote(v)}`;
     case "at":
@@ -268,6 +277,14 @@ function checkType(field: string, type: string, v: unknown): string | null {
     case "agent": return typeof v === "string" && RE_AGENT.test(v) ? null : bad("backend, backend:<goal> like backend:G3, or leader:<name> for a sub-program's leader");
     case "[goal]": return Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string" && RE_GOAL.test(x)) && new Set(v).size === v.length ? null : bad(`a non-empty array of distinct goal ids matching ${RE_GOAL}`);
     case "sitting": return typeof v === "string" && RE_SITTING.test(v) ? null : bad(`a sitting step id matching ${RE_SITTING}`);
+    case "for": {
+      const okKeys = isObj(v) && Object.keys(v).every((k) => k === "ledger" || k === "goal" || k === "task");
+      if (!okKeys || !isObj(v) || typeof v.ledger !== "string") return bad('an object {"ledger":"<abs ENS_DIR>","goal":"G1","task":"G1.T1"} (goal and task optional)');
+      if (!v.ledger.startsWith("/") || v.ledger.includes("\0") || v.ledger.split("/").includes("..")) return bad("a for.ledger that is an absolute path without ..");
+      if (has(v, "goal") && !(typeof v.goal === "string" && RE_GOAL.test(v.goal))) return bad(`a for.goal matching ${RE_GOAL}`);
+      if (has(v, "task") && !(typeof v.task === "string" && RE_TASK.test(v.task))) return bad(`a for.task matching ${RE_TASK}`);
+      return null;
+    }
     case "tests": {
       const ok = isObj(v) && Object.keys(v).length === 2 && ["passed", "failed"].every((k) => has(v, k) && Number.isInteger(v[k]) && v[k] >= 0);
       return ok ? null : bad('an object {"passed": int, "failed": int}');
@@ -288,7 +305,8 @@ function checkType(field: string, type: string, v: unknown): string | null {
 }
 
 /** Validate an event as `append` does. Returns an error message or null. */
-export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = false, known?: LegacyLookup): string | null {
+/** `append` is true for a line being written now: it adds the rules that only bind new lines (an owner tap needs a class). */
+export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = false, known?: LegacyLookup, append = false): string | null {
   lookupCtx = { name: typeof name === "string" ? name : "", known };
   const side = sideOf(by);
   if (side === null) return `by: must be lead, backend or backend:<goal> like backend:G3, got ${quote(by)}`;
@@ -326,7 +344,15 @@ export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = f
   }
   const pe = priorityShape(name, d);
   if (pe) return pe;
-  if (name === "Note" && d.kind === "decision") {
+  if (append && !legacy && name === "OwnerItemQueued") {
+    if (d.kind === "decision") return "d.kind: decision is not an owner item; nothing waits on the owner for a preference. Take the recommended default and record it: Note {\"kind\":\"decision\",\"basis\":\"recommended\",\"choice\":...,\"why\":...}";
+    if (!has(d, "class")) return `d.class: required (one of ${OWNER_CLASSES.join("|")}); an owner item is only for what only the owner can give`;
+    if (has(d, "for") && !has(d, "goal")) return "d.goal: an item with for needs goal, the program goal of this ledger it holds up";
+  }
+  if (name === "Note" && d.kind === "decision" && d.basis === "recommended") {
+    if (typeof d.choice !== "string" || d.choice.trim() === "") return "d.choice: a default-taken decision needs the option taken, a non-empty string";
+    if (has(d, "item") || has(d, "rule")) return 'd.basis: "recommended" is a default taken with no owner item and no rule; leave out item and rule';
+  } else if (name === "Note" && d.kind === "decision") {
     if (typeof d.item !== "string" || !(RE_ITEM.test(d.item) || legacyOk("item", "item", d.item))) return `d.item: a decision note needs the item it closes, matching ${RE_ITEM} or an id a legacy line already holds (unknown legacy id)`;
     if (typeof d.choice !== "string" || d.choice === "") return "d.choice: a decision note needs the option taken, a non-empty string";
     if (parseTs(d.rule) === null) return "d.rule: a decision note needs the ts of the RuleAdopted line it acts under";
@@ -436,4 +462,4 @@ export function eventHelp(name?: string): string | null {
   if (name !== undefined) return has(EVENTS, name) ? one(name) + "\n" + TYPES : null;
   return `usage: ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]\n${Object.keys(EVENTS).map(one).join("\n")}\n${TYPES}`;
 }
-const TYPES = "types: s string, s+ non-empty string, n number, int integer, int+ positive integer, b boolean, o object, any any value, [x] array of x, at ISO time with offset, e:a|b one of a,b, goal G1, task G1.T1, run r1, item I1, milestone M1, agent backend|backend:G1|leader:<name>, rate 1-10, wait typed wait object(s), tests {passed,failed}, produces {pin}|{sitting_step}";
+const TYPES = "types: s string, s+ non-empty string, n number, int integer, int+ positive integer, b boolean, o object, any any value, [x] array of x, at ISO time with offset, e:a|b one of a,b, goal G1, task G1.T1, run r1, item I1, milestone M1, agent backend|backend:G1|leader:<name>, rate 1-10, wait typed wait object(s), for {ledger,goal?,task?}, tests {passed,failed}, produces {pin}|{sitting_step}";
