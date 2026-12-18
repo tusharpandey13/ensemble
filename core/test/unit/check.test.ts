@@ -1,0 +1,116 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { reduce } from "../../src/reduce.ts";
+import { check, filesToStat, describeWait } from "../../src/check.ts";
+import type { Facts } from "../../src/check.ts";
+
+const L = (ts: string, ev: string, d: object, by = "backend", v: number | null = 1) =>
+  JSON.stringify(v === null ? { ts, by, ev, d } : { ts, by, ev, d, v });
+const T = (h: number, m = 0) => `2026-12-18T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00+05:30`;
+const codes = (lines: string[], facts: Partial<Facts> = {}) =>
+  check(reduce(lines), { now: T(12), ...facts }).map((a) => `${a.severity} ${a.code} ${a.subject}`);
+const wait = (on: unknown, at = T(10)) => L(at, "TaskWaiting", { task: "G1.A", on });
+
+test("clean ledger has no anomalies", () => {
+  assert.deepEqual(codes([L(T(10), "GoalAdded", { goal: "G1" })]), []);
+});
+
+test("cleared-wait for each typed wait", () => {
+  const done = L(T(10, 5), "TaskDone", { task: "G1.B", check: "x" });
+  assert.deepEqual(codes([wait({ task: "G1.B" }), done]), ["error cleared-wait G1.A"]);
+  assert.deepEqual(codes([done, wait({ task: "G1.B" })]), []); // done before the wait: not "later"
+  assert.deepEqual(codes([wait({ item: "I1" }), L(T(11), "OwnerItemWithdrawn", { item: "I1" })]), ["error cleared-wait G1.A"]);
+  assert.deepEqual(codes([wait({ run: "G1.B/r1" }), L(T(11), "RunStopped", { task: "G1.B", run: "r1" })]), ["error cleared-wait G1.A"]);
+  assert.deepEqual(codes([wait({ at: T(11) })]), ["error cleared-wait G1.A"]);
+  assert.deepEqual(codes([wait({ at: T(13) })]), []);
+  assert.deepEqual(codes([wait({ note: { kind: "k", n: 1 } }), L(T(11), "Note", { kind: "k", n: 1, more: 2 })]), ["error cleared-wait G1.A"]);
+  assert.deepEqual(codes([wait({ note: { kind: "k", n: 1 } }), L(T(11), "Note", { kind: "k", n: 2 })]), []);
+});
+
+test("file wait uses mtime after the wait was recorded", () => {
+  const lines = [wait({ file: "out.txt" })];
+  assert.deepEqual(filesToStat(reduce(lines)), ["out.txt"]);
+  const since = Date.parse(T(10));
+  assert.deepEqual(codes(lines, { files: { "out.txt": since + 1000 } }), ["error cleared-wait G1.A"]);
+  assert.deepEqual(codes(lines, { files: { "out.txt": since - 1000 } }), []);
+  assert.deepEqual(codes(lines, { files: { "out.txt": null } }), []);
+  assert.deepEqual(codes(lines, { files: {} }), []);
+});
+
+test("array waits need all; owner and legacy never hold", () => {
+  const done = L(T(11), "TaskDone", { task: "G1.B", check: "x" });
+  assert.deepEqual(codes([wait([{ task: "G1.B" }, { item: "I1" }]), done]), []);
+  assert.deepEqual(codes([wait([{ task: "G1.B" }, { item: "I1" }]), done, L(T(11, 1), "OwnerItemAnswered", { item: "I1" })]), ["error cleared-wait G1.A"]);
+  assert.deepEqual(codes([wait({ owner: "x" })]), ["warn untyped-wait G1.A"]);
+  assert.deepEqual(codes([wait("legacy", T(10))]).filter((c) => c.includes("untyped")), ["warn untyped-wait G1.A"]);
+});
+
+test("no cleared-wait once the task moved on", () => {
+  assert.deepEqual(codes([wait({ at: T(9) }), L(T(11), "TaskReady", { task: "G1.A" })]), []);
+});
+
+test("wait-cycle via waits and deps", () => {
+  const a = L(T(9), "TaskAdded", { task: "G1.A", goal: "G1" });
+  const b = L(T(9), "TaskAdded", { task: "G1.B", goal: "G1" });
+  const r = codes([a, b, wait({ task: "G1.B" }), L(T(10), "TaskWaiting", { task: "G1.B", on: { task: "G1.A" } })]);
+  assert.equal(r.length, 1);
+  assert.equal(r.filter((x) => x.includes("wait-cycle")).length, 1);
+  const deps = codes([
+    L(T(9), "TaskAdded", { task: "G1.A", goal: "G1", deps: ["G1.B"] }),
+    L(T(9), "TaskAdded", { task: "G1.B", goal: "G1", deps: ["G1.A"] }),
+  ]);
+  assert.equal(deps.filter((x) => x.includes("wait-cycle")).length, 1);
+  const none = codes([
+    L(T(9), "TaskAdded", { task: "G1.A", goal: "G1", deps: ["G1.B"] }),
+    L(T(9), "TaskAdded", { task: "G1.B", goal: "G1" }),
+  ]);
+  assert.deepEqual(none, []);
+  const self = codes([L(T(9), "TaskAdded", { task: "G1.A", goal: "G1", deps: ["G1.A"] })]);
+  assert.equal(self.filter((x) => x.includes("wait-cycle")).length, 1);
+});
+
+test("open-run uses budget_min, else run minutes", () => {
+  const backend = L(T(11, 50), "BackendTick", { runs: 1, ready: 0, waiting_owner: 0 });
+  const run = (extra: object) => L(T(10), "TaskStarted", { task: "G1.A", run: "r1", agent: "w", ...extra });
+  assert.deepEqual(codes([run({ budget_min: 30 }), backend]), ["error open-run G1.A/r1"]);
+  assert.deepEqual(codes([run({ budget_min: 300 }), backend]), []);
+  assert.deepEqual(codes([run({}), backend]), []); // 120 min default, run is 120 min old: not over
+  assert.deepEqual(codes([run({}), backend], { runMinutes: 60 }), ["error open-run G1.A/r1"]);
+});
+
+test("pending-cmd, stale-backend", () => {
+  assert.deepEqual(codes([L(T(11, 51), "CmdGoal", { text: "x" }, "lead")]), []);
+  assert.deepEqual(codes([L(T(11, 40), "CmdGoal", { text: "x" }, "lead")]), ["error pending-cmd CmdGoal@" + T(11, 40)]);
+  const run = L(T(11), "TaskStarted", { task: "G1.A", run: "r1", agent: "w" });
+  assert.deepEqual(codes([run]), ["error stale-backend backend"]);
+  assert.deepEqual(codes([run, L(T(11, 30), "BackendTick", { runs: 1, ready: 0, waiting_owner: 0 })]), []);
+  assert.deepEqual(codes([run], { now: T(11, 30) }), []);
+});
+
+test("bypass, bad-line severity, old-item, time-backwards", () => {
+  assert.deepEqual(codes([L(T(9), "Note", { kind: "k" }), L(T(9, 1), "Note", { kind: "k" }, "backend", null)]), ["error bypass line:2"]);
+  assert.deepEqual(codes(["junk"]), ["error bad-line line:1"]);
+  assert.deepEqual(codes([L(T(9), "Bogus", {}, "backend", null)]), ["warn bad-line line:1"]);
+  const q = L(T(9), "OwnerItemQueued", { item: "I1", kind: "manual", title: "t", place: "p", minutes: 1 });
+  assert.deepEqual(codes([q, L(T(9), "OwnerItemSent", { item: "I1" })], { now: "2026-12-19T10:00:00+05:30" }), ["warn old-item I1"]);
+  assert.deepEqual(codes([q, L(T(9), "OwnerItemSent", { item: "I1" })]), []);
+  assert.deepEqual(codes([L(T(10), "Note", { kind: "k" }), L(T(9), "Note", { kind: "k" })]), ["warn time-backwards line:2"]);
+});
+
+test("errors sort before warnings", () => {
+  const r = check(reduce(["junk", L(T(9), "Bogus", {}, "backend", null)]), { now: T(12) });
+  assert.deepEqual(r.map((a) => a.severity), ["error", "warn"]);
+});
+
+test("describeWait", () => {
+  assert.equal(describeWait([{ task: "G1.B" }, { note: { kind: "k" } }]), "task:G1.B+note:k");
+  assert.equal(describeWait("txt"), "?txt");
+});
+
+test("scale: 100000 lines check quickly", () => {
+  const lines: string[] = [];
+  for (let i = 0; i < 100000; i++) lines.push(L(T(9), "Note", { kind: "k", i }));
+  const t0 = Date.now();
+  check(reduce(lines), { now: T(12) });
+  assert.ok(Date.now() - t0 < 2000, `took ${Date.now() - t0} ms`);
+});

@@ -1,0 +1,96 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { validateEvent, parseTs, buildLine, lineTooLong, quote } from "../../src/events.ts";
+
+const ok = (by: string, ev: string, d: unknown) => assert.equal(validateEvent(by, ev, d), null);
+const no = (by: string, ev: string, d: unknown, re: RegExp) => assert.match(validateEvent(by, ev, d) ?? "OK", re);
+
+test("accepts valid events", () => {
+  ok("backend", "GoalAdded", { goal: "G1", text: "x", rank: 1 });
+  ok("backend", "TaskStarted", { task: "G3.T2", run: "r1", agent: "w" });
+  ok("backend", "RunEnded", { task: "G3.T2", run: "r1", status: "done", commits: ["a"] });
+  ok("backend", "Note", { kind: "x", anything: [1, 2] });
+  ok("lead", "CmdSet", { key: "k", value: null });
+  ok("backend", "CmdDone", { cmd_ts: "2026-12-18T10:00:00+05:30" });
+});
+
+test("unknown event, wrong side, bad d", () => {
+  no("backend", "Nope", {}, /unknown event/);
+  no("lead", "TaskDone", { task: "G1.A", check: "x" }, /written by backend/);
+  no("backend", "CmdGoal", { text: "x" }, /written by lead/);
+  no("lead", "CmdDone", { cmd_ts: "x" }, /written by backend/);
+  no("root", "GoalDone", { goal: "G1" }, /by:/);
+  no("backend", "GoalDone", [], /JSON object/);
+  no("backend", "GoalDone", null, /JSON object/);
+});
+
+test("required, optional and extra fields", () => {
+  no("backend", "GoalDone", {}, /d\.goal: required/);
+  no("backend", "GoalDone", { goal: "G1", extra: 1 }, /not allowed/);
+  ok("backend", "GoalDone", { goal: "G1", why: "w", note: "n" });
+  no("backend", "GoalDone", { goal: "G1", why: 3 }, /must be a string/);
+  no("backend", "Note", {}, /d\.kind: required/);
+  no("backend", "Note", { kind: 1 }, /string/);
+  no("backend", "RunEnded", { task: "G1.A", run: "r1", status: "weird" }, /one of done\|/);
+  no("backend", "TaskAdded", { task: "G1.A", goal: "G1", deps: ["bad"] }, /task ids/);
+});
+
+test("id patterns", () => {
+  no("backend", "GoalDone", { goal: "g1" }, /goal id/);
+  no("backend", "TaskReady", { task: "G1.a" }, /task id/);
+  no("backend", "TaskReady", { task: "G1" }, /task id/);
+  no("backend", "RunLost", { task: "G1.A", run: "1" }, /run id/);
+  no("backend", "OwnerItemSent", { item: "I" }, /item id/);
+  ok("backend", "TaskReady", { task: "G12.T3x" });
+});
+
+test("no ts, no clock-time text", () => {
+  no("backend", "GoalDone", { goal: "G1", ts: "x" }, /d\.ts/);
+  no("backend", "Note", { kind: "k", ts: "x" }, /d\.ts/);
+  no("backend", "GoalFailed", { goal: "G1", why: "10:30 it broke" }, /clock time/);
+  no("backend", "Note", { kind: "k", text: " 9:05 ok" }, /clock time/);
+  no("backend", "Note", { kind: "k", what: "12:00" }, /clock time/);
+  ok("backend", "GoalFailed", { goal: "G1", why: "broke at 10:30" });
+});
+
+test("typed waits", () => {
+  const w = (on: unknown) => validateEvent("backend", "TaskWaiting", { task: "G1.A", on });
+  assert.equal(w({ task: "G1.B" }), null);
+  assert.equal(w({ item: "I23" }), null);
+  assert.equal(w({ run: "G3.T2/r1" }), null);
+  assert.equal(w({ at: "2026-12-18T10:59:37+05:30" }), null);
+  assert.equal(w({ file: "out/done.txt" }), null);
+  assert.equal(w({ note: { kind: "k", a: 1 } }), null);
+  assert.equal(w({ owner: "the owner" }), null);
+  assert.equal(w([{ task: "G1.B" }, { item: "I1" }]), null);
+  assert.match(w("G1.B") ?? "", /object/);
+  assert.match(w([]) ?? "", /empty/);
+  assert.match(w({ task: "x" }) ?? "", /on\.task/);
+  assert.match(w({ at: "tomorrow" }) ?? "", /on\.at/);
+  assert.match(w({ at: "2026-12-18T10:59:37" }) ?? "", /on\.at/);
+  assert.match(w({ file: "../x" }) ?? "", /inside/);
+  assert.match(w({ file: "a/../../x" }) ?? "", /inside/);
+  assert.match(w({ file: "/etc/passwd" }) ?? "", /relative/);
+  assert.match(w({ note: {} }) ?? "", /kind/);
+  assert.match(w({ task: "G1.B", item: "I1" }) ?? "", /exactly one/);
+  assert.match(w({ bogus: 1 }) ?? "", /unknown wait/);
+});
+
+test("parseTs, buildLine, size, quote", () => {
+  assert.equal(parseTs("2026-12-18T10:59:37+05:30"), Date.parse("2026-12-18T05:29:37Z"));
+  assert.equal(parseTs("2026-12-18"), null);
+  assert.equal(parseTs(5), null);
+  assert.equal(buildLine("T", "lead", "CmdGoal", { text: "x" }), '{"ts":"T","by":"lead","ev":"CmdGoal","d":{"text":"x"},"v":1}');
+  assert.equal(lineTooLong("x".repeat(16384)), false);
+  assert.equal(lineTooLong("x".repeat(16385)), true);
+  assert.equal(lineTooLong("é".repeat(8193)), true);
+  assert.ok(quote("a".repeat(500)).length <= 201);
+  assert.ok(!quote("a\nb").includes("\n"));
+});
+
+test("hostile keys do not pollute", () => {
+  const d = JSON.parse('{"kind":"k","__proto__":{"x":1}}');
+  no("backend", "Note", d, /__proto__/);
+  assert.equal(({} as any).x, undefined);
+  no("backend", "GoalDone", JSON.parse('{"goal":"G1","constructor":1}'), /not allowed/);
+});
