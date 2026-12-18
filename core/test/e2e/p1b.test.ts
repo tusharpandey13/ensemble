@@ -74,7 +74,7 @@ describe("p1b programs of programs", { skip }, () => {
   });
   it("check: no-outcome on the program goal from the sub-ledger", () => {
     const { top } = setup([L(3000, "GoalAdded", { goal: "G1", text: "checkout" })]);
-    assert.match(ens(top, ["check"]).out, /error no-outcome G1 no outcome for 50h/);
+    assert.match(ens(top, ["check"]).out, /alarm no-outcome G1 no outcome for 50h/);
   });
   it("an unreadable sub-ledger opens program-unreadable after one retry", () => {
     const { top, sub } = setup([L(10, "GoalAdded", { goal: "G1" })]);
