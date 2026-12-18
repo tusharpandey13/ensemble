@@ -417,7 +417,7 @@ export function lineTooLong(line: string): boolean {
 
 /** Checks that need the ledger as it stands (append reads it): a rule must rest on an owner's CmdRule, an answer on a CmdAnswer or CmdFeedback, a decision on a rule. */
 export function crossCheck(name: string, d: Obj, lines: string[]): string | null {
-  if (name !== "RuleAdopted" && name !== "OwnerItemAnswered" && !(name === "Note" && d.kind === "decision")) return null;
+  if (name !== "RuleAdopted" && name !== "OwnerItemAnswered" && !(name === "Note" && d.kind === "decision" && d.basis !== "recommended")) return null;
   const seen: { ts: string; ev: string; d: Obj }[] = [];
   for (const raw of lines) {
     let o: unknown;

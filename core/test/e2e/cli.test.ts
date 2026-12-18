@@ -61,7 +61,7 @@ describe("cli basics", { skip }, () => {
       ["HoldSet", { scope: "G1", end: "2099-01-01T00:00:00+00:00", cmd_ts: "2026-01-01T00:00:00+00:00" }],
       ["HoldEnded", { scope: "G1" }],
       ["PrioritySet", { goal: "G1" }],
-      ["OwnerItemQueued", { item: "I1", kind: "manual", title: "t", place: "desk", minutes: 3, goal: "G1", task: "G1.A", why_you: "w", options: { a: 1 }, recommended: "a", blocks: "G1.A", check: "c", preflight: "p", command: "cmd" }],
+      ["OwnerItemQueued", { item: "I1", kind: "manual", class: "physical", title: "t", place: "desk", minutes: 3, goal: "G1", task: "G1.A", why_you: "w", options: { a: 1 }, recommended: "a", blocks: "G1.A", check: "c", preflight: "p", command: "cmd" }],
       ["OwnerItemSent", { item: "I1", sitting: "s" }],
       ["OwnerItemWithdrawn", { item: "I1" }],
       ["NoticeFailed", {}],
