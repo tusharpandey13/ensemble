@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { spawnSync } from "node:child_process";
 import { FIXTURES, append, ens, line, must, skip, tmp, writeLedger } from "../helpers.ts";
 
 const H = 60; // minutes per hour
@@ -155,5 +156,28 @@ describe("prioritizer CLI", { skip }, () => {
     must(d, "CmdPriority", { goal: "G1", profile: "expedite" }, "lead");
     must(d, "PrioritySet", { goal: "G1", profile: "expedite", cmd_ts: cmdTs(d, "CmdPriority"), why: "owner: G1 first" }, "leader");
     assert.equal(JSON.parse(ens(d, ["rank", "--json"]).out).expedite, "G1");
+  });
+
+  it("hook script: prints the header, and never fails or prints for a bad agent or a missing ledger", () => {
+    const hook = path.resolve(FIXTURES, "..", "..", "hooks", "ens-turn-header.sh");
+    const d = tmp();
+    const run = (agent: string | undefined, dir: string) =>
+      spawnSync("bash", [hook, ...(agent ? [agent] : [])], { env: { ...process.env, ENS_DIR: dir, ENS_AGENT: "" }, encoding: "utf8" });
+    let r = run("leader", d);
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout, "", "no ledger: silent");
+    writeLedger(d, [line(30 * H, "backend", "GoalAdded", { goal: "G1", text: "gate" })]);
+    r = run("leader", d);
+    assert.equal(r.status, 0);
+    assert.match(r.stdout, /^PRIORITIES · /);
+    assert.ok(r.stdout.trimEnd().split("\n").length <= 6);
+    r = spawnSync("bash", [hook], { env: { ...process.env, ENS_DIR: d, ENS_AGENT: "backend" }, encoding: "utf8" });
+    assert.match(r.stdout, /YOU OWN G1/);
+    r = run("nobody", d);
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout, "");
+    r = run(undefined, d);
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout, "");
   });
 });
