@@ -214,7 +214,7 @@ describe("e1b seal-brief", { skip }, () => {
     assert.equal(d.planted, "item-3");
     assert.equal(d.trait_set, CHALL.trait_set);
     assert.match(text(dir, "b.md"), /TRAIT challenger line/);
-    assert.equal(seal(dir, "G1.T2/r1", brief(dir, "c.md"), ["--planted", "item-4", "--arm", "none"]).code, 0);
+    assert.equal(seal(dir, `${taskWhere(true)}/r1`, brief(dir, "c.md"), ["--planted", "item-4", "--arm", "none"]).code, 0);
     assert.equal(seals(dir)[1].d.trait_set, "none");
     assert.equal(seal(dir, "G1.T3/r1", brief(dir, "d.md"), ["--planted", "x"]).code, 2);
     assert.equal(seal(dir, "G1.T3/r1", brief(dir, "d.md"), ["--planted", "x", "--arm", "bogus"]).code, 2);
@@ -222,7 +222,7 @@ describe("e1b seal-brief", { skip }, () => {
 
   it("no ledger line carries arm or p_arm, and ens append refuses to write the seal or to carry them", () => {
     const { dir } = setup();
-    assert.equal(seal(dir, "G1.T1/r1", brief(dir)).code, 0);
+    assert.equal(seal(dir, `${taskWhere(false)}/r1`, brief(dir)).code, 0);
     assert.equal(seal(dir, taskWhere(true) + "/r1", brief(dir, "c.md")).code, 0);
     for (const l of readLedger(dir)) assert.ok(!/"p?_?arm"/.test(l), l);
     assert.equal(append(dir, "BriefSealed", { task: "G1.T4", run: "r1", model: MODEL, trait_set: "none", brief_hash: "0".repeat(64) }).code, 2);
