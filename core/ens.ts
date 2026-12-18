@@ -11,7 +11,7 @@ import { alarmSet, nextDeadline } from "./src/alarms.ts";
 import { loadTree, neglectOverrides } from "./src/tree.ts";
 import type { Tree } from "./src/tree.ts";
 import { inGoalTree, ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
-import { AppendRefused, LedgerError, appendLine, confined, hashConfined, initLedger, readActiveText, readCostState, readFloors, nowIso, prioMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
+import { AppendRefused, LedgerError, appendLine, confined, hashConfined, initLedger, ignoreAnchor, anchorNote, readActiveText, readCostState, readFloors, nowIso, prioMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
 import { ARMS, AlreadySealed, MARKER, RE_PLANTED_ITEM, decide, fill, findSeal, insertion, parseActive, runOk, scopesActive, seals, sha256, startSealCheck, taskOk } from "./src/seal.ts";
 
 const USAGE = `usage:
@@ -131,10 +131,14 @@ function main(argv: string[]): number {
     case "init": {
       const r = initLedger(dir);
       out(r.created ? `ens: created ${r.path}` : `ens: ledger already exists at ${r.path}; nothing changed`);
+      const ig = ignoreAnchor(dir);
+      if (ig) process.stderr.write(`ens: ${ig}\n`);
       return 0;
     }
     case "verify": {
       const v = verifyLedger(dir);
+      const an = anchorNote(dir);
+      if (an) process.stderr.write(`ens: warning: ${an}\n`);
       if (opt.json) out(JSON.stringify(v));
       else if (v.status === "ok") out(`ok: ${v.lines} lines match the anchor`);
       else if (v.status === "unanchored") out(`ok: no anchor yet (${v.lines} lines); the next append seeds it from the ledger as it is`);
@@ -294,6 +298,8 @@ function main(argv: string[]): number {
         since = t;
       }
       const { anomalies } = load(dir, rm, um, since, true);
+      const an = anchorNote(dir);
+      if (an) process.stderr.write(`ens: warning: ${an}\n`);
       if (opt.json) out(JSON.stringify(anomalies));
       else for (const a of anomalies) out(`${a.severity} ${a.code} ${a.subject} ${a.detail}`);
       return anomalies.some((a) => a.severity === "error") ? 1 : 0;
