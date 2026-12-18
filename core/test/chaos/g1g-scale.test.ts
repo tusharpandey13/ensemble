@@ -61,11 +61,8 @@ describe("g1g scale", { skip }, () => {
     const full = jsonOf(["verify", "--json", "--full"]);
     assert.deepEqual([stat.mode, stat.bytes_read], ["stat", 0]);
     assert.equal(full.mode, "full");
-    assert.ok(full.bytes_read >= fs.statSync(ledgerPath(d)).size - 200, `full pass read ${full.bytes_read} bytes`);
-    const statCpu = cpuOf(d, ["verify"]);
-    const fullCpu = cpuOf(d, ["verify", "--full"]);
-    console.log(`G1v: stat path ${statCpu.cpuMs} ms CPU, ${stat.bytes_read} bytes read; full path ${fullCpu.cpuMs} ms CPU, ${full.bytes_read} bytes read`);
-    assert.equal(statCpu.code, 0);
-    assert.ok(statCpu.cpuMs < fullCpu.cpuMs || statCpu.cpuMs < 150, "the stat path costs less than the full pass");
+    // Cost is asserted by bytes read, not by timing: the stat path reads none of the ledger, the full pass reads all of it.
+    assert.equal(full.bytes_read, fs.statSync(ledgerPath(d)).size, `full pass read ${full.bytes_read} bytes`);
+    console.log(`G1v: stat path ${stat.bytes_read} bytes read; full path ${full.bytes_read} bytes read`);
   });
 });
