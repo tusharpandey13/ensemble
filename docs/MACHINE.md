@@ -156,7 +156,7 @@ One object for every judgment, whoever makes it. `open → decided(choice, by)`.
 
 The menu is the moves legal for the shape, intersected with the moves legal in the current state, then filtered by caps, scope, budget and the deny class. Per-subject menus are generated test output, not spec.
 
-**Decider.** The owner, when an option is irreversible, raises the budget past `budget_raise`, widens scope, or the subject is owner-only: a plan approval, a merge under `owner`, a step the owner denied. The oracle otherwise.
+**Decider.** The owner, when an option is irreversible, raises the budget past `budget_raise`, widens scope, or the subject is owner-only: a plan approval, a merge under `owner`, a step the owner denied. The oracle otherwise; it is the only decider that isn't the owner. This is the owner's default delegation: the oracle decides what is reversible, within budget and inside an owner goal, and its choice reaches the owner in the next batch marked "decided for you", never as an owner answer. The oracle may also `escalate` a choice it judges high-impact or low-confidence. A delegation rule never lifts a cap unless it names budgets (§3.4). The front agent never decides: it can only ask for a decision, which opens one for the oracle.
 
 **Irreversibility comes from action classes, never from planner text.** These classes are irreversible: deploys, identity steps not declared idempotent, deletes outside a clone, sending or publishing outside the box, secret rotation and force pushes. Planner text can add the label, never remove it.
 
@@ -584,9 +584,7 @@ Every deadline's move either ends an attempt, which strictly uses budget, or end
   3. rule changes and irreversible answers must quote those raw words;
   4. every answer can be replaced until its effect starts.
 
-  The front agent may read the whole record and every agent's status, investigate, and steer the work; none of that changes what it may write. Its writes are owner commands and investigation notes. Where the host doesn't record who wrote a chat message (in the bootstrap, owner and operator messages reach the front agent the same way), bound 2 is unmet: the front agent quotes the owner's words verbatim and the receipt echoes the quote. A choice taken for the owner under a delegation rule is its own event, shown as "decided for you", and is never written as the owner's answer.
-
-  *Open, pending the owner's decision: whether the front agent may itself take delegated choices, or only the oracle does. The bounds above hold either way.*
+  The front agent may read the whole record and every agent's status, investigate, steer the work, and ask the oracle to decide; none of that changes what it may write. Its writes are owner commands and investigation notes, never decisions. Where the host doesn't record who wrote a chat message (in the bootstrap, owner and operator messages reach the front agent the same way), bound 2 is unmet: the front agent quotes the owner's words verbatim and the receipt echoes the quote. A choice taken for the owner under a delegation rule is the oracle's decision, shown as "decided for you", and is never written as the owner's answer.
 
   A misparse can still do a reversible wrong thing once.
 - **The planner's labels.** Irreversibility comes from action classes. Planner text can only add the label, so a planner mistake can make the owner decide more, never less.

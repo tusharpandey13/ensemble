@@ -18,7 +18,7 @@ Ensemble runs AI agents on long, complex work for one owner on one small server.
 ### Decided
 
 1. One verifiable state machine: a pure Rust `step(state, event) → (state, effects)`, an outbox, Stateright on the real function. The TypeScript adapter and plugin hold no state.
-2. Chat is a Paseo agent with two tools, `status` and `submit`. No worker traffic reaches it. Rules change in chat after you confirm the exact wording.
+2. **Your lead investigates and steers; it never decides.** Chat is a Paseo agent that reads the whole record and every agent's status, finds out what is true, pushes stalled work, and can ask the backend to decide. It never records a decision itself: its writes are your commands, carrying your words verbatim, and its investigation notes. No worker traffic reaches it. A rule you set takes effect at once and comes back on the next card for you to correct; there is no confirmation round.
 3. The kernel log is the only truth, with its own backup. A private state repo is a read-only view. GitHub is a one-way projection; your comments there are input.
 4. You're involved only for identity, blocking decisions, secrets and, as a last resort, manual steps. At most two sittings a day of 15-20 minutes. σ stays. Before a program announces sittings or plans steps that need tests, a test notice has reached your phone and agents have a sanctioned way to run test suites and heavy jobs; without that, machine work lands on you.
 5. Planning, reviewing and deciding sit behind one interface. Warm or fresh agents: decided by measurement.
@@ -27,7 +27,7 @@ Ensemble runs AI agents on long, complex work for one owner on one small server.
 8. The repo is public; host details stay in a private appendix.
 9. **Priority uses idle capacity.** While the top goal waits only on you, lower goals use the box, and they yield the moment it can run. An idle box while some goal has work that isn't waiting on a delivered owner item is a fault the coordinator owns.
 10. **Deploy repos merge on review and passing tests.** Only the deploy is gated, by a release window or your tap, after draining.
-11. **Unanswered decisions carry over.** A recommended option is taken for you only for decision kinds you list; the list starts empty. "you decide" takes it, but never for an irreversible option.
+11. **One decider, with a default delegation.** The backend decides what is reversible, within budget and inside one of your goals, and reports it. It relays irreversible, high-impact or low-confidence choices to you. A choice taken for you is shown as "decided for you", never as your answer. No delegation lifts a budget unless it names budgets. Decisions relayed to you and left unanswered carry over; a recommended option is taken for you only for decision kinds you list, and that list starts empty. "you decide" takes it, but never for an irreversible option.
 12. **Every wait is a watch.** No clock wakes the oracle. The kernel wakes on log appends, host events, watched files and jobs, and the earliest deadline it computes from state; `Tick` drives the kernel, never an oracle call. The oracle is called only as an effect that needs judgment: planning, briefs, judging, writing cards.
 13. **The running system changes through one door.** Every change to skills, wakes, models or code is a change record with a metric, guards and a prepared revert, approved by its class; host and outward-facing changes are yours. See [EVOLUTION.md](EVOLUTION.md).
 
