@@ -57,7 +57,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 
 1. `Ev` is in the event table. `by` may write it (`lead` writes only `Cmd*` except `CmdDone` and `CmdRefused`; `backend` writes everything else).
 2. `d` is a JSON object. Required fields present with the right type; no field outside required + optional + the common optional fields `why` and `note`. `Note` takes any fields but needs `kind`.
-3. Ids match their patterns: goal `^G\d+$`; task `^G\d+\.[A-Z][A-Za-z0-9]*$`; run `^r\d+$`; item `^I\d+$`.
+3. Ids match their patterns: goal `^G\d+$`; task `^G\d+\.[A-Z][A-Za-z0-9]*$`; run `^r\d+$`; item `^I\d+$`. An event that only references an item or task (not `OwnerItemQueued` or `TaskAdded`) also accepts an id that fails its pattern when a legacy line (no `v`) already holds that exact id; otherwise the rejection names the field and says "unknown legacy id".
 4. `d` holds no `ts`, and no free-text field (`why`, `note`, `text`, `what`) starts with a clock time (`^\s*\d{1,2}:\d{2}\b`). Times come from the tool.
 5. `TaskWaiting.on` is a typed wait (below). Strings are rejected, and so is an `owner` wait with no `item` wait beside it.
 6. The serialised line is at most 16 KiB.

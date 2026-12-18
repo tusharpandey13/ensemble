@@ -20,7 +20,7 @@ Never put `ts` or a leading clock time ("10:30 ...") in `d`, `why`, `note`, `tex
 
 The event table (required and optional fields, who may write each) is in `core/SPEC.md`. A rejection names the field and what is allowed; fix the call and retry.
 
-Ids: goal `G1`, task `G1.T2`, run `r1`, item `I23`.
+Ids: goal `G1`, task `G1.T2`, run `r1`, item `I23`. An old item or task already in the ledger under an odd id (like `M4`) is named by that exact id when you answer, withdraw or close it; new ones always use the pattern.
 
 ## Typed waits
 
