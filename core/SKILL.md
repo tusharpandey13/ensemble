@@ -86,6 +86,8 @@ Every command but `init` exits 3 when there is no ledger yet; only `ens init` cr
 
 The lead arms a Sentinel `log_line` watch on `ENS_DIR/LEDGER-ALARM.log` for each ledger it owns; a new line there means lines of the ledger vanished or changed. When `append` meets a break it logs it once, writes a `LedgerTampered` event, re-anchors and still writes your line. `check` then reports `ledger-tampered` (error). Find the cause (what wrote to the file, which lines are gone), recover the lines from the board, the git history or the agents that wrote them, then append `TamperAcknowledged '{"cause":"...","recovered":"..."}'` (the lead or the backend may). Never edit `ledger.jsonl` or `.ledger-anchor` by hand; a hand edit is exactly what the guard reports.
 
+Keep `.ledger-anchor` out of git. If it is committed, a checkout or reset that restores an old ledger restores the anchor that matches it, and the guard misses exactly that loss. `ens init` adds `.ledger-anchor` and `.ledger-anchor.*` to `ENS_DIR/.gitignore` when `ENS_DIR` is inside a git work tree; `verify` and `check` print an `anchor-not-ignored` warning on stderr (exit codes unchanged) when no `.gitignore` from `ENS_DIR` up to the work tree root ignores it. Add the lines, or run `ens init`.
+
 ## Exit codes
 
 - `append`: 0 written; 2 rejected (reason on stderr, nothing written); 3 I/O or lock failure.

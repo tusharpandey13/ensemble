@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { parsePins } from "./pins.ts";
 import { buildLine } from "./events.ts";
 import * as guard from "./guard.ts";
+import { anchorWarning, ensureAnchorIgnored } from "./gitignore.ts";
 import type { Io } from "./tree.ts";
 
 export class LedgerError extends Error {}
@@ -408,6 +409,16 @@ export function initLedger(dir: string): { path: string; created: boolean } {
     created = true;
   });
   return { path: p, created };
+}
+
+/** `ens init`: keep the anchor out of git. Returns what it did, or null. */
+export function ignoreAnchor(dir: string): string | null {
+  try { return ensureAnchorIgnored(realDir(dir)); } catch (e: any) { throw new LedgerError(`cannot write .gitignore: ${e?.code ?? e}`); }
+}
+
+/** `ens verify` and `ens check`: a warning text when the anchor is not ignored by git, else null. Never fails. */
+export function anchorNote(dir: string): string | null {
+  try { return anchorWarning(realDir(dir)); } catch { return null; }
 }
 
 /** Replace BOARD.md atomically: temp file in the same folder, then rename. */
