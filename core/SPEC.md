@@ -20,7 +20,7 @@ TypeScript, run directly by Node 24 (type stripping), no dependencies, no build 
 | `test/chaos/` | Concurrency, torn writes, stale locks, hostile input. |
 | `SKILL.md` | The agent-facing reference, installed next to the other ens skills. | <!-- polish:allow SESSION_REF -->
 
-Tests run with `node --test core/test/`. The whole suite finishes in under 60 s on a slow laptop.
+Tests run with `node --test core/test/*/*.test.ts`. The whole suite finishes in under 60 s on a slow laptop.
 
 ## Ledger line
 
@@ -65,7 +65,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `GoalDone` | `goal` | |
 | `GoalFailed` | `goal`, `why` | |
 | `GoalCancelled` | `goal` | `cmd_ts` s |
-| `TaskAdded` | `task`, `goal` | `deps` [task], `owned_paths` [s], `rank` n, `state` s, `title` s, `items` [s] |
+| `TaskAdded` | `task`, `goal` | `deps` [task], `owned_paths` [s], `rank` n, `state` s, `title` s, `items` [s], `plan` s |
 | `TaskReady` | `task` | |
 | `TaskStarted` | `task`, `run`, `agent` s | `model` s, `budget_min` n |
 | `TaskWaiting` | `task`, `on` wait | |
@@ -82,15 +82,15 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `PrioritySet` | `goal` | `cmd_ts` s |
 | `OwnerItemQueued` | `item`, `kind` (`identity\|decision\|secret\|manual`), `title` s, `place` s, `minutes` n | `goal` s, `task`, `why_you` s, `options` o, `recommended` s, `blocks` s, `check` s, `preflight` s, `command` s |
 | `OwnerItemSent` | `item` | `sitting` s |
-| `OwnerItemAnswered` | `item` | `choice` s, `answer` s, `cmd_ts` s |
+| `OwnerItemAnswered` | `item` | `choice` s, `answer` s, `cmd_ts` s, `decided` s |
 | `OwnerItemWithdrawn` | `item` | |
-| `NoticeFailed` | | `card` s |
-| `JudgeAsked` | `task`, `menu` [s] | |
+| `NoticeFailed` | | `card` s, `item` |
+| `JudgeAsked` | `task`, `menu` [s] | `brief` s |
 | `JudgeChose` | `task`, `choice` s | |
 | `RuleAdopted` | `quoted` s | `rule` s, `cmd_ts` s, `where` s |
 | `BackendInit`, `BackendHandoff` | | |
 | `BackendTick` | `runs` n, `ready` n, `waiting_owner` n | |
-| `CmdDone` | `cmd_ts` s | |
+| `CmdDone` | `cmd_ts` s | `applied` s |
 | `CmdRefused` | `cmd_ts` s, `why` | |
 | `Note` | `kind` s | any |
 | `CmdGoal` (lead) | `text` s | `rank` n |
@@ -115,7 +115,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `{"at": "<ISO time with offset>"}` | `now` is at or past it |
 | `{"file": "<path relative to ENS_DIR>"}` | the file exists and was modified after the wait was recorded |
 | `{"note": {"kind": "...", ...}}` | a later `Note` whose fields include every given key with the same value |
-| `{"owner": "<what>"}` | never by itself: it waits for an owner item to be linked; `check` reports it as `warn untyped-owner-wait` |
+| `{"owner": "<what>"}` | never by itself: it waits for an owner item to be linked; `check` reports it as `warn untyped-wait` |
 
 A `file` path must stay inside `ENS_DIR` after resolving `..` and symlinks; otherwise `append` rejects it.
 
