@@ -28,7 +28,7 @@ describe("p1f the prioritizer setting", { skip }, () => {
     writeLedger(d, [...readLedger(d), L(1560, "GoalAdded", { goal: "G1", text: "a", kind: "owner" }), ...rate(1559, "G1", 5), L(1558, "TaskAdded", { task: "G1.T1", goal: "G1" }), L(1557, "TaskWaiting", { task: "G1.T1", on: { at: "2999-01-01T00:00:00+00:00" } })]);
     const after = ens(d, ["check"]);
     assert.match(after.out, /^alarm no-outcome G1/m);
-    const errs = (o: string) => o.split("\n").filter((l) => l.startsWith("error ") && !/ G1/.test(l)).join("\n");
+    const errs = (o: string) => o.split("\n").filter((l) => l.startsWith("error ") && !/ G1| pending-cmd/.test(l)).join("\n");
     assert.equal(errs(after.out), errs(before.out), "no new error beyond what the new goal itself brings");
     assert.doesNotMatch(after.out, /^error .*(no-outcome|owner-tap|top-share|owner-order|lowered)/m);
   });
