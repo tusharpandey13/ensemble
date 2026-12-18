@@ -34,6 +34,16 @@ export function board(state: State, anomalies: Anomaly[], now: string): string {
     ? ["clean"]
     : [`${errors.length} error${errors.length === 1 ? "" : "s"}`, ...errors.slice(0, 3).map((a) => `${a.code} ${a.subject}`)]);
 
+  // GOALS: one line per open goal: id, rate, hours since its last milestone (ms) or since it was added (add), owner.
+  section("GOALS", Object.values(state.goals).filter((g) => g.state === "open").map((g) => {
+    let rate: number | undefined;
+    for (const p of state.prio.sets) if (p.goal === g.id && p.rate !== undefined) rate = p.rate;
+    const hours = (ts: string) => { const t = parseTs(ts); return t === null ? "?" : `${Math.max(0, Math.floor((nowMs - t) / 3_600_000))}h`; };
+    const ms = [state.prio.lastReached[g.id], state.prio.noteReached[g.id]].filter((x): x is string => !!x).sort((a, b) => (parseTs(a) ?? 0) - (parseTs(b) ?? 0)).pop();
+    const since = ms ? `${hours(ms)} ms` : `${hours(g.opened ?? g.ts)} add`;
+    return `${g.id} ${rate === undefined ? "-" : `r${rate}`} ${since} ${state.prio.owners[g.id]?.agent ?? "backend"} ${g.text ?? ""}`;
+  }));
+
   section("WAITING ON YOU", Object.values(state.items)
     .filter((i) => i.state === "queued" || i.state === "sent")
     .map((i) => `${i.id} ${i.title ?? ""}${i.minutes !== undefined ? ` (${i.minutes}m)` : ""}`));

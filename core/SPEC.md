@@ -44,7 +44,8 @@ Tests run with `node --test core/test/*/*.test.ts`. The whole suite finishes in 
 
 | Command | Does | Exit |
 |---|---|---|
-| `ens append <Ev> '<json d>' [--by lead\|backend\|backend:<goal>]` | Validate, stamp, append one line under the lock. Prints the written line. | 0 written; 2 rejected (reason on stderr, nothing written); 3 I/O or lock failure |
+| `ens append <Ev> '<json d>' [--by lead\|backend\|backend:<goal>]` | Validate, stamp, append one line under the lock, then rebuild `$ENS_DIR/BOARD.md` under the same lock (see Board). Prints the written line. | 0 written; 2 rejected (reason on stderr, nothing written); 3 I/O or lock failure |
+| `ens append --help`, `ens append <Ev> --help` | List every event (or one) with its writer, required and optional fields and their types. Generated from the table that validates, so it cannot drift. Writes nothing. | 0; 2 unknown event |
 | `ens state [--json]` | Reduce the ledger and print the state (JSON with `--json`, else a short summary). | 0; 3 I/O |
 | `ens check [--json] [--run-minutes N] [--unsent-minutes N]` | Print anomalies, one per line (`<severity> <code> <subject> <detail>`), or JSON. | 0 none at `error`; 1 at least one `error`; 3 I/O |
 | `ens rank [--json]` | The prioritizer's ranking of open, unheld goals (table, or JSON `{ranked, held, tau_hours, expedite}`). | 0; 3 I/O |
@@ -229,7 +230,13 @@ Leader (at most 6 lines): `PRIORITIES · <dd-Mon HH:MM>`, then one row per goal 
 
 ## Board
 
-At most 40 columns, plain text, sections in order: `AS OF · <dd-Mon HH:MM>`, `CHECK` (error count and the first three error lines, or `clean`), `WAITING ON YOU`, `DECIDED FOR YOU` (items the backend decided under a rule in the last 24 hours, never shown as owner answers), `RUNNING` (task/run, minutes), `WAITING` (task, what it waits on), `HELD`, `LATE`, `TODAY`. Text wider than 40 columns is cut with `…`.
+At most 40 columns, plain text, sections in order: `AS OF · <dd-Mon HH:MM>`, `CHECK` (error count and the first three error lines, or `clean`), `GOALS` (one line per open goal: `<goal> <rate> <hours> <ms|add> <owner> <text>`; rate is `r<n>` from the latest `PrioritySet` with a rate, else `-`; hours run from the latest `MilestoneReached` or `Note {"kind":"milestone-reached","goal":...}` (`ms`), else from `GoalAdded` (`add`); owner is the latest `GoalOwnerSet` agent, else `backend`; read-only), `WAITING ON YOU`, `DECIDED FOR YOU` (items the backend decided under a rule in the last 24 hours, never shown as owner answers), `RUNNING` (task/run, minutes), `WAITING` (task, what it waits on), `HELD`, `LATE`, `TODAY`. Text wider than 40 columns is cut with `…`.
+
+Every accepted `append` rebuilds `BOARD.md` (temp file in `ENS_DIR`, then rename) while still holding the ledger lock, from one read of the ledger, so the board never lags the record. A failed board write prints a warning on stderr and never fails the append: the line is already written. `ens board --write` stays for a manual rebuild.
+
+### TaskStarted
+
+On `v` lines `append` rejects `TaskStarted` (exit 2) when the ledger holds no `TaskAdded` for `d.task` (the reason names `d.task` and says to add it first), unless only legacy (non-`v`) lines name the task; and when the same task and run is already open (a `TaskStarted` with no later `RunEnded`, `RunLost`, `RunError` or `RunStopped` for it).
 
 ## Append under concurrency
 

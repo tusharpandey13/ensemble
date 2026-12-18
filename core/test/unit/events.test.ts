@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { validateEvent, parseTs, buildLine, lineTooLong, quote, tooDeep } from "../../src/events.ts";
+import { eventHelp, startCheck, validateEvent, parseTs, buildLine, lineTooLong, quote, tooDeep } from "../../src/events.ts";
 
 const ok = (by: string, ev: string, d: unknown) => assert.equal(validateEvent(by, ev, d), null);
 const no = (by: string, ev: string, d: unknown, re: RegExp) => assert.match(validateEvent(by, ev, d) ?? "OK", re);
@@ -113,4 +113,38 @@ test("F6: tooDeep handles a very wide array and object without throwing", () => 
   const o: Record<string, number> = {};
   for (let i = 0; i < 300000; i++) o["k" + i] = i;
   assert.equal(tooDeep(o), false);
+});
+
+const V = (ev: string, d: object) => JSON.stringify({ ts: "2026-12-18T10:00:00+05:30", by: "backend", ev, d, v: 1 });
+const OLD = (ev: string, d: object) => JSON.stringify({ ts: "2026-12-18T10:00:00+05:30", by: "backend", ev, d });
+const start = { task: "G1.A", run: "r1", agent: "w" };
+
+test("startCheck: TaskStarted needs a TaskAdded on a v line; legacy tasks stay startable", () => {
+  assert.match(startCheck("TaskStarted", start, []) ?? "OK", /d\.task: G1\.A has no TaskAdded.*first/);
+  assert.equal(startCheck("TaskStarted", start, [V("TaskAdded", { task: "G1.A", goal: "G1" })]), null);
+  assert.equal(startCheck("TaskStarted", start, [OLD("TaskAdded", { task: "G1.A", goal: "G1" })]), null);
+  assert.equal(startCheck("TaskStarted", start, [OLD("TaskReady", { task: "G1.A" })]), null);
+  assert.match(startCheck("TaskStarted", start, [V("TaskAdded", { task: "G1.B", goal: "G1" })]) ?? "OK", /no TaskAdded/);
+  assert.equal(startCheck("TaskDone", start, []), null);
+});
+
+test("startCheck: a duplicate TaskStarted of an open run is rejected, a new or closed run is not", () => {
+  const added = V("TaskAdded", { task: "G1.A", goal: "G1" });
+  const opened = V("TaskStarted", start);
+  assert.match(startCheck("TaskStarted", start, [added, opened]) ?? "OK", /G1\.A\/r1 is already open/);
+  assert.equal(startCheck("TaskStarted", { ...start, run: "r2" }, [added, opened]), null);
+  assert.equal(startCheck("TaskStarted", start, [added, opened, V("RunEnded", { task: "G1.A", run: "r1", status: "done" })]), null);
+  assert.equal(startCheck("TaskStarted", start, [added, opened, V("RunLost", { task: "G1.A", run: "r1" })]), null);
+});
+
+test("eventHelp is generated from the table: every event, writer, fields", () => {
+  const all = eventHelp() ?? "";
+  for (const n of ["GoalAdded", "TaskStarted", "CmdHold", "Note"]) assert.match(all, new RegExp(`^${n} \\(written by`, "m"));
+  const one = eventHelp("TaskStarted") ?? "";
+  assert.match(one, /written by backend/);
+  assert.match(one, /required: task:task run:run agent:s/);
+  assert.match(one, /optional: model:s budget_min:n produces:produces/);
+  assert.match(eventHelp("CmdHold") ?? "", /written by lead/);
+  assert.equal(eventHelp("Nope"), null);
+  assert.equal(eventHelp("__proto__"), null);
 });

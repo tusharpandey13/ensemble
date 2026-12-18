@@ -12,9 +12,12 @@ description: Write the ensemble ledger and read derived views with the `ens` com
 - `ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]` validates, stamps `ts`, appends under a lock and prints the written line. `--by` defaults to `backend`; `lead` writes only `Cmd*` events (not `CmdDone` or `CmdRefused`); `backend:G3` is the backend that owns G3.
 - `ens state [--json]` prints the state derived from the ledger.
 - `ens check [--json] [--run-minutes N]` prints anomalies, one per line: `<severity> <code> <subject> <detail>`.
-- `ens board [--write]` prints the 40-column board; `--write` replaces `$ENS_DIR/BOARD.md`.
+- `ens board [--write]` prints the 40-column board (with one `GOALS` line per open goal: rate, hours since milestone, owner); `--write` replaces `$ENS_DIR/BOARD.md`. Every accepted `append` already rebuilds it, so it is never stale.
+- `ens append --help` lists every event with its writer and fields; `ens append <Event> --help` shows one. Use it instead of guessing field names.
 - `ens rank [--json]` prints the goals in priority order with their scores.
 - `ens focus --agent leader|backend|backend:<goal>` prints your turn header (at most 6 lines): the goals that matter most now, or the goal you own, its score, its next milestone and what blocks it. Read it first each turn.
+
+`TaskStarted` is rejected until the task has a `TaskAdded`, and while the same task and run is still open: add the task first, and give a new run a new id.
 
 Never put `ts` or a leading clock time ("10:30 ...") in `d`, `why`, `note`, `text` or `what`: the tool stamps times.
 

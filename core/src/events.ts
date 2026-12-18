@@ -405,3 +405,35 @@ export function crossCheck(name: string, d: Obj, lines: string[]): string | null
   if (!seen.some((x) => x.ev === "RuleAdopted" && x.ts === d.rule)) return `d.rule: names no RuleAdopted line, got ${quote(d.rule)}; a decision for the owner needs a rule`;
   return null;
 }
+
+/** TaskStarted needs the ledger: the task was added (TaskAdded on a `v` line), or only legacy lines name it; and the same task+run is not already open. */
+export function startCheck(name: string, d: Obj, lines: string[]): string | null {
+  if (name !== "TaskStarted" || typeof d.task !== "string") return null;
+  let added = false;
+  let legacySeen = false;
+  let open = false;
+  for (const raw of lines) {
+    let o: unknown;
+    try { o = JSON.parse(raw); } catch { continue; }
+    if (!isObj(o) || !isObj(o.d) || o.d.task !== d.task) continue;
+    if (!("v" in o)) { legacySeen = true; continue; }
+    if (o.ev === "TaskAdded") added = true;
+    else if (o.ev === "TaskStarted" && o.d.run === d.run) open = true;
+    else if (["RunEnded", "RunLost", "RunError", "RunStopped"].includes(String(o.ev)) && o.d.run === d.run) open = false;
+  }
+  if (open) return `d.run: ${quote(`${d.task}/${d.run}`)} is already open (TaskStarted without a RunEnded, RunLost, RunError or RunStopped); use a new run id`;
+  if (!added && !legacySeen) return `d.task: ${quote(d.task)} has no TaskAdded in the ledger; append TaskAdded for it first`;
+  return null;
+}
+
+/** Help text generated from the event table that validates. One event, or all. Null for an unknown name. */
+export function eventHelp(name?: string): string | null {
+  const fmt = (f: Fields) => Object.entries(f).map(([k, t]) => `${k}:${t}`).join(" ") || "-";
+  const one = (n: string) => {
+    const s = EVENTS[n];
+    return `${n} (written by ${s.side})\n  required: ${fmt(s.req)}\n  optional: ${fmt(s.opt)} + ${fmt(COMMON_OPT)}${s.anyFields ? " + any other field" : ""}`;
+  };
+  if (name !== undefined) return has(EVENTS, name) ? one(name) + "\n" + TYPES : null;
+  return `usage: ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]\n${Object.keys(EVENTS).map(one).join("\n")}\n${TYPES}`;
+}
+const TYPES = "types: s string, s+ non-empty string, n number, int integer, int+ positive integer, b boolean, o object, any any value, [x] array of x, at ISO time with offset, e:a|b one of a,b, goal G1, task G1.T1, run r1, item I1, milestone M1, agent backend|backend:G1|leader:<name>, rate 1-10, wait typed wait object(s), tests {passed,failed}, produces {pin}|{sitting_step}";

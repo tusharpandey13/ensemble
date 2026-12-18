@@ -14,7 +14,7 @@ const render = (lines: string[], now = T(12)) => {
 test("empty board has all sections in order", () => {
   const out = render([]);
   const heads = out.split("\n").filter((l) => /^[A-Z]/.test(l));
-  assert.deepEqual(heads, ["AS OF · 18-Dec 12:00", "CHECK", "WAITING ON YOU", "DECIDED FOR YOU", "RUNNING", "WAITING", "HELD", "LATE", "TODAY"]);
+  assert.deepEqual(heads, ["AS OF · 18-Dec 12:00", "CHECK", "GOALS", "WAITING ON YOU", "DECIDED FOR YOU", "RUNNING", "WAITING", "HELD", "LATE", "TODAY"]);
   assert.match(out, /CHECK\n {2}clean/);
 });
 
@@ -53,4 +53,23 @@ test("every line is at most 40 columns; long text is cut with an ellipsis", () =
   const out = render([L(T(9), "OwnerItemQueued", { item: "I1", kind: "manual", title, place: "p", minutes: 1 })]);
   for (const line of out.split("\n")) assert.ok([...line].length <= 40, line);
   assert.match(out, /x…\n/);
+});
+
+test("GOALS: one line per open goal with rate, hours since milestone, owner", () => {
+  const out = render([
+    L(T(1), "GoalAdded", { goal: "G1", text: "alpha" }),
+    L(T(1), "GoalAdded", { goal: "G2", text: "beta" }),
+    L(T(1), "GoalAdded", { goal: "G3", text: "gamma" }),
+    L(T(1), "GoalAdded", { goal: "G4", text: "closed" }),
+    L(T(2), "GoalDone", { goal: "G4" }),
+    L(T(3), "PrioritySet", { goal: "G1", rate: 6, why: "w", cmd_ts: T(3) }),
+    L(T(4), "PrioritySet", { goal: "G1", rate: 8, why: "w", cmd_ts: T(4) }),
+    L(T(6), "MilestoneSet", { goal: "G1", milestone: "M1", outcome: "o", check: "c" }),
+    L(T(7), "MilestoneReached", { goal: "G1", milestone: "M1", evidence: "e" }),
+    L(T(8), "Note", { kind: "milestone-reached", goal: "G2" }),
+    L(T(9), "GoalOwnerSet", { goal: "G2", agent: "backend:G2", why: "w", cmd_ts: T(9) }),
+  ], T(12));
+  const rows = out.split("\n").slice(out.split("\n").indexOf("GOALS") + 1).filter((l) => l.startsWith("  ")).slice(0, 3);
+  assert.deepEqual(rows, ["  G1 r8 5h ms backend alpha", "  G2 - 4h ms backend:G2 beta", "  G3 - 11h add backend gamma"]);
+  assert.ok(!out.includes("closed"));
 });
