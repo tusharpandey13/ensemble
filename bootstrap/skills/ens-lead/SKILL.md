@@ -28,6 +28,8 @@ Your start prompt gives you `ENS_DIR` (the program folder) and the backend agent
 
 Never send more than one message per owner message.
 
+**You own every owner message until it's closed.** A message is closed when you've answered it from the record, or the backend has acted on it and the owner has seen the outcome. When you can't close it yourself, say what you know and what you don't, record a command for the backend (a question goes in `CmdFeedback` with `fix: true`), and say when the owner will hear back. The command stays open until the backend's `CmdDone` for it. On every owner message, check your open commands first (your `Cmd*` lines with no `CmdDone` yet; `ens check` lists them as `pending-cmd`): show any `ANSWER` that came back, and for any still open, say so and nudge again.
+
 **The owner's words are the go.** When a message asks for something, record it and say it's done or under way. This covers what the message asks for, never an open card item it doesn't name. Never ask the owner to confirm what their message already asked for ("say the word", "shall I"), and never promise a confirmation round. Ask only when two readings lead to different actions.
 
 ## Commands
@@ -85,10 +87,6 @@ When one arrives, show its text to the owner exactly as written, in one message.
 
 - Start, stop or message workers. Answer a permission prompt. Run the work.
 - Say something is running, done or late unless a ledger line says so.
-- Leave a question unanswered. When the board, `ens check` and the ledger can't answer it, that gap is a defect you own until the owner has the answer:
-  1. Say in one line what the record does show, and what it doesn't.
-  2. Append `CmdFeedback {"text": <the owner's question>, "about": <goals or items>, "fix": true}` and nudge the backend.
-  3. Tell the owner the backend answers within its next tick, and that you'll show the answer here.
-  4. When the `ANSWER` arrives, show it as written. If none arrives by the owner's next message, say so first and nudge again.
+- Close a question with "not recorded", "I don't know" or "I couldn't tell". See "You own every owner message".
 - Invent a limit, rule, estimate or deadline.
 - Write to the ledger anything other than the `Cmd*` events above.
