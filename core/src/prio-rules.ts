@@ -51,11 +51,13 @@ function baseRate(state: State, goal: string): number {
 }
 
 /** The lead's command at `ts` for this event, or an explanation. */
-function command(state: State, d: Obj, ev: string): { c?: Obj; err?: string } {
+function command(state: State, d: Obj, ev: string, keys: string[] = []): { c?: Obj; err?: string } {
   const same = typeof d.cmd_ts === "string" ? state.commands.filter((x) => x.ev === ev && x.ts === d.cmd_ts) : [];
   if (same.length === 0) return { err: `d.cmd_ts: names no ${ev} in the ledger, got ${quote(d.cmd_ts)}; this event settles the lead's ${ev}` };
-  const c = same.find((x) => x.d.goal === d.goal);
-  if (!c) return { err: `d.goal: ${quote(d.goal)} differs from the ${ev}'s goal ${quote(same[0].d.goal)}` };
+  const ofGoal = same.filter((x) => x.d.goal === d.goal);
+  if (ofGoal.length === 0) return { err: `d.goal: ${quote(d.goal)} differs from the ${ev}'s goal ${quote(same[0].d.goal)}` };
+  // Commands stamped in the same second are told apart by the fields the event copies.
+  const c = ofGoal.find((x) => keys.every((k) => d[k] === undefined || JSON.stringify(d[k]) === JSON.stringify(x.d[k]))) ?? ofGoal[0];
   return { c: c.d };
 }
 
@@ -68,7 +70,10 @@ export function prioCheck(by: By, name: string, d: Obj, state: State): string | 
       const owner = state.prio.owners[goal]?.agent;
       const restricted = owner !== undefined || by.startsWith("backend:");
       const owns = (owner ?? "backend") === by;
-      const draining = DRAIN_EVENTS.has(name) && typeof d.task === "string" && state.tasks[d.task]?.state === "running";
+      const t = typeof d.task === "string" ? state.tasks[d.task] : undefined;
+      const handedOver = state.prio.owners[goal]?.line;
+      // The previous owner closes out only a task whose latest run it started: before the hand-over line.
+      const draining = DRAIN_EVENTS.has(name) && t?.state === "running" && t.runLine !== undefined && handedOver !== undefined && t.runLine < handedOver;
       if (restricted && !owns && !draining) {
         return `by: ${quote(by)} does not own ${goal}; its owner is ${owner ?? "backend (the remainder backend; no GoalOwnerSet for it)"}. Only the owner writes ${name} for it`;
       }
@@ -94,7 +99,7 @@ export function prioCheck(by: By, name: string, d: Obj, state: State): string | 
       const e = openGoal(state, "goal", d.goal);
       if (e) return e;
       const g = state.goals[d.goal as string];
-      const cmd = command(state, d, "CmdPriority");
+      const cmd = command(state, d, "CmdPriority", ["rate", "profile", "date", "sub_order"]);
       if (cmd.err) return cmd.err;
       for (const k of ["rate", "profile", "date"]) if (d[k] !== undefined && d[k] !== cmd.c![k]) return `d.${k}: ${quote(d[k])} differs from the CmdPriority's ${quote(cmd.c![k])}; write what the lead commanded`;
       if (d.sub_order !== undefined && JSON.stringify(d.sub_order) !== JSON.stringify(cmd.c!.sub_order)) return "d.sub_order: differs from the CmdPriority's sub_order; write what the lead commanded";
@@ -133,7 +138,7 @@ export function prioCheck(by: By, name: string, d: Obj, state: State): string | 
     case "GoalOwnerSet": {
       const e = openGoal(state, "goal", d.goal);
       if (e) return e;
-      const cmd = command(state, d, "CmdGoalOwner");
+      const cmd = command(state, d, "CmdGoalOwner", ["agent"]);
       if (cmd.err) return cmd.err;
       if (cmd.c!.agent !== d.agent) return `d.agent: ${quote(d.agent)} differs from the CmdGoalOwner's ${quote(cmd.c!.agent)}; write what the lead commanded`;
       const isLeader = typeof d.agent === "string" && d.agent.startsWith("leader:");
@@ -143,7 +148,7 @@ export function prioCheck(by: By, name: string, d: Obj, state: State): string | 
     }
     case "PriorityReviewed": {
       if (!state.goals[d.goal as string]) return `d.goal: ${quote(d.goal)} is not a goal in the ledger`;
-      const cmd = command(state, d, "CmdReview");
+      const cmd = command(state, d, "CmdReview", ["outcome"]);
       if (cmd.err) return cmd.err;
       if (cmd.c!.outcome !== d.outcome) return `d.outcome: ${quote(d.outcome)} differs from the CmdReview's ${quote(cmd.c!.outcome)}; write what the lead commanded`;
       if (d.outcome === "owner_item" && d.item === undefined) return 'd.item: an owner_item review names the item, like {"item":"I23"}';

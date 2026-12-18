@@ -153,8 +153,10 @@ describe("prioritizer CLI", { skip }, () => {
     r = append(d, "TaskStarted", { task: "G1.T1", run: "r1", agent: "w" }, "backend:G1");
     assert.equal(r.code, 0, r.err);
     assert.equal(JSON.parse(r.out.trim()).by, "backend:G1");
-    // the remainder backend may still close what it had started
+    // a run the owner started is the owner's to end, not the remainder backend's
     r = append(d, "RunEnded", { task: "G1.T1", run: "r1", status: "done" });
+    assert.equal(r.code, 2);
+    r = append(d, "RunEnded", { task: "G1.T1", run: "r1", status: "done" }, "backend:G1");
     assert.equal(r.code, 0, r.err);
     r = append(d, "TaskAdded", { task: "G2.T1", goal: "G2" }, "backend:G1");
     assert.equal(r.code, 2);
@@ -173,6 +175,58 @@ describe("prioritizer CLI", { skip }, () => {
     assert.equal(s.prio.owners.G1.agent, "backend:G1");
     assert.equal(s.prio.milestones.G1[0].reached.evidence, "drill output ok");
     assert.doesNotMatch(ens(d, ["check"]).out, /bad-line|goal-cycle|bypass/);
+  });
+
+  it("start ownership over the CLI: refusals exit 2 with a reason; the remainder path and hand-backs work", () => {
+    const d = tmp();
+    for (const g of ["G1", "G2"]) must(d, "GoalAdded", { goal: g });
+    must(d, "TaskAdded", { task: "G1.T1", goal: "G1" });
+    must(d, "TaskAdded", { task: "G2.T1", goal: "G2" });
+    // (2) before any owner line, the plain backend works exactly as it always did
+    assert.equal(append(d, "TaskStarted", { task: "G2.T1", run: "r1", agent: "w" }).code, 0);
+    assert.equal(append(d, "RunEnded", { task: "G2.T1", run: "r1", status: "done" }).code, 0);
+    const hand = (agent: string) => {
+      const c = lead(d, "CmdGoalOwner", { goal: "G1", agent, why: "move " + agent });
+      return must(d, "GoalOwnerSet", { goal: "G1", agent, why: "move " + agent, cmd_ts: c });
+    };
+    hand("backend:G1");
+    // (1) a caller that does not own G1 is refused for a start, a run event and a milestone event
+    const attempts: [string, object][] = [
+      ["TaskStarted", { task: "G1.T1", run: "r1", agent: "w" }],
+      ["MilestoneSet", { goal: "G1", milestone: "M1", outcome: "o", check: "c" }],
+    ];
+    for (const by of ["backend", "backend:G2"]) {
+      for (const [ev, body] of attempts) {
+        const r = append(d, ev, body, by);
+        assert.equal(r.code, 2, `${by} ${ev}`);
+        assert.match(r.err, /does not own G1; its owner is backend:G1/);
+      }
+    }
+    assert.equal(append(d, "TaskStarted", { task: "G1.T1", run: "r1", agent: "w" }, "backend:G1").code, 0);
+    must(d, "MilestoneSet", { goal: "G1", milestone: "M1", outcome: "o", check: "c" }, "backend:G1");
+    for (const by of ["backend", "backend:G2"]) {
+      for (const [ev, body] of [["RunEnded", { task: "G1.T1", run: "r1", status: "done" }], ["MilestoneReached", { goal: "G1", milestone: "M1", evidence: "e" }]] as [string, object][]) {
+        const r = append(d, ev, body, by);
+        assert.equal(r.code, 2, `${by} ${ev}`);
+        assert.match(r.err, /does not own G1/);
+      }
+    }
+    // the remainder backend still owns G2
+    assert.equal(append(d, "TaskStarted", { task: "G2.T1", run: "r2", agent: "w" }).code, 0);
+    assert.equal(append(d, "TaskStarted", { task: "G2.T1", run: "r3", agent: "w" }, "backend:G1").code, 2);
+    // (3) a later GoalOwnerSet moves the right: the old owner is refused, the new one works
+    hand("backend:G2");
+    assert.equal(append(d, "RunEnded", { task: "G1.T1", run: "r1", status: "done" }, "backend:G1").code, 0, "the old owner may still end the run it started");
+    let r = append(d, "MilestoneReached", { goal: "G1", milestone: "M1", evidence: "e" }, "backend:G1");
+    assert.equal(r.code, 2);
+    assert.match(r.err, /its owner is backend:G2/);
+    assert.equal(append(d, "MilestoneReached", { goal: "G1", milestone: "M1", evidence: "e" }, "backend:G2").code, 0);
+    // handed back to the remainder backend: it works again, backend:G2 is refused
+    hand("backend");
+    assert.equal(append(d, "TaskStarted", { task: "G1.T1", run: "r4", agent: "w" }).code, 0);
+    r = append(d, "TaskStarted", { task: "G1.T1", run: "r5", agent: "w" }, "backend:G2");
+    assert.equal(r.code, 2);
+    assert.match(r.err, /its owner is backend\b/);
   });
 
   it("expedite rests on the owner's words, and the newest one wins", () => {

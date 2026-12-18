@@ -15,7 +15,7 @@ export type Prio = {
   sets: PrioSet[];
   milestones: Dict<Milestone[]>; // goal -> milestones in first-set order
   lastReached: Dict<string>; // goal -> ts of its latest MilestoneReached
-  owners: Dict<{ agent: string; ts: string }>; // goal -> latest GoalOwnerSet
+  owners: Dict<{ agent: string; ts: string; line: number }>; // goal -> latest GoalOwnerSet
   reviews: Review[];
   used: boolean; // any prioritizer field or event is in the ledger
 };
@@ -25,6 +25,7 @@ export type Task = {
   wait: unknown; waitTs: string | null; waitLine: number; ts: string;
   produces?: Obj; origin?: string; capRuns?: number;
   legacy?: boolean; // the line that last set the task's state had no v
+  runLine?: number; // line of the latest TaskStarted
 };
 export type Run = {
   key: string; task: string; run: string; open: boolean; ts: string;
@@ -220,7 +221,7 @@ export function reduce(lines: string[]): State {
         return;
       }
       case "GoalOwnerSet":
-        if (typeof d.goal === "string" && typeof d.agent === "string") { s.prio.used = true; s.prio.owners[d.goal] = { agent: d.agent, ts }; }
+        if (typeof d.goal === "string" && typeof d.agent === "string") { s.prio.used = true; s.prio.owners[d.goal] = { agent: d.agent, ts, line: n }; }
         return;
       case "PriorityReviewed":
         if (typeof d.goal === "string" && typeof d.outcome === "string") { s.prio.used = true; s.prio.reviews.push({ goal: d.goal, outcome: d.outcome, ts, line: n, why: str(d.why) }); }
@@ -239,6 +240,7 @@ export function reduce(lines: string[]): State {
       case "TaskReady": setTask(d.task, "ready", ts); return;
       case "TaskStarted": {
         const st = setTask(d.task, "running", ts);
+        if (st) st.runLine = n;
         if (st && isObj(d.produces)) st.produces = d.produces;
         if (typeof d.task === "string" && typeof d.run === "string") {
           const key = `${d.task}/${d.run}`;

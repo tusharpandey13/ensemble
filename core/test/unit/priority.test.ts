@@ -306,6 +306,44 @@ describe("append rules (prio-rules)", () => {
     assert.equal(prioCheck("backend", "TaskDone", { task: "G1.T1", check: "ok" }, s), null);
     assert.match(prioCheck("backend", "TaskReady", { task: "G1.T1" }, s) ?? "", /does not own G1/);
     assert.match(prioCheck("backend", "TaskStarted", { task: "G1.T1", run: "r2", agent: "w" }, s) ?? "", /does not own G1/);
+    // a run the new owner started is not the old owner's to end
+    const mine = st(L(T(45), "backend", "TaskAdded", { task: "G1.T2", goal: "G1" }), ...owner(50, "G1", "backend:G1"), L(T(51), "backend:G1", "TaskStarted", { task: "G1.T2", run: "r1", agent: "w" }));
+    assert.match(prioCheck("backend", "RunEnded", { task: "G1.T2", run: "r1", status: "done" }, mine) ?? "", /does not own G1/);
+    assert.match(prioCheck("backend", "TaskDone", { task: "G1.T2", check: "ok" }, mine) ?? "", /does not own G1/);
+  });
+  it("start ownership refuses TaskStarted, a run event and a milestone event from a non-owner, each with a reason", () => {
+    // G1 is owned by backend:G1; its task T1 was started by the new owner after the hand-over.
+    const s = st(L(T(45), "backend", "TaskAdded", { task: "G1.T1", goal: "G1" }), ...owner(50, "G1", "backend:G1"), L(T(51), "backend:G1", "TaskStarted", { task: "G1.T1", run: "r1", agent: "w" }), L(T(52), "backend:G1", "MilestoneSet", { goal: "G1", milestone: "M1", outcome: "o", check: "c" }));
+    const events: [string, object][] = [
+      ["TaskStarted", { task: "G1.T1", run: "r2", agent: "w" }],
+      ["RunEnded", { task: "G1.T1", run: "r1", status: "done" }],
+      ["RunLost", { task: "G1.T1", run: "r1" }],
+      ["MilestoneReached", { goal: "G1", milestone: "M1", evidence: "e" }],
+      ["MilestoneSet", { goal: "G1", milestone: "M2", outcome: "o", check: "c" }],
+    ];
+    for (const by of ["backend", "backend:G2", "backend:G9"]) {
+      for (const [ev, d] of events) assert.match(prioCheck(by, ev, d, s) ?? "", /does not own G1; its owner is backend:G1/, `${by} ${ev}`);
+    }
+    for (const [ev, d] of events) assert.equal(prioCheck("backend:G1", ev, d, s), null, `owner ${ev}`);
+  });
+  it("remainder path: a goal with no GoalOwnerSet accepts the plain backend, unchanged", () => {
+    const s = st(...owner(50, "G1", "backend:G1"));
+    for (const [ev, d] of [
+      ["TaskAdded", { task: "G2.T1", goal: "G2" }], ["TaskStarted", { task: "G2.T1", run: "r1", agent: "w" }], ["RunEnded", { task: "G2.T1", run: "r1", status: "done" }],
+      ["MilestoneSet", { goal: "G2", milestone: "M1", outcome: "o", check: "c" }],
+    ] as [string, object][]) assert.equal(prioCheck("backend", ev, d, s), null, ev);
+    // and with no owner line anywhere the plain backend is not even looked at
+    assert.equal(ledgerUsesOwnership(rows.map((r) => JSON.stringify(r))), false);
+  });
+  it("ownership moves: a later GoalOwnerSet to another backend moves the right and the old owner is refused", () => {
+    const s = st(...owner(50, "G1", "backend:G1"), ...owner(55, "G1", "backend:G2"));
+    const start = { task: "G1.T1", run: "r1", agent: "w" };
+    assert.match(prioCheck("backend:G1", "TaskStarted", start, s) ?? "", /does not own G1; its owner is backend:G2/);
+    assert.equal(prioCheck("backend:G2", "TaskStarted", start, s), null);
+    assert.match(prioCheck("backend", "TaskStarted", start, s) ?? "", /does not own G1/);
+    const back = st(...owner(50, "G1", "backend:G1"), ...owner(55, "G1", "backend:G2"), ...owner(58, "G1", "backend"));
+    assert.equal(prioCheck("backend", "TaskStarted", start, back), null);
+    assert.match(prioCheck("backend:G2", "TaskStarted", start, back) ?? "", /does not own G1; its owner is backend\b/);
   });
   it("handing a goal back to the remainder backend", () => {
     const s = st(...owner(50, "G1", "backend:G1"), ...owner(55, "G1", "backend"));
