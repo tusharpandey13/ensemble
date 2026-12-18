@@ -85,24 +85,35 @@ export function reduce(lines: string[]): State {
   lines.forEach((raw, i) => {
     const n = i + 1;
     s.lines = n;
+    try {
+      one(raw, n);
+    } catch (e) {
+      s.bad.push({ line: n, reason: `could not be read: ${String((e as Error)?.message ?? e).slice(0, 100)}`, legacy: false });
+    }
+  });
+
+  function one(raw: string, n: number) {
     if (raw.trim() === "") return;
     let o: unknown;
     try { o = JSON.parse(raw); } catch {
       s.bad.push({ line: n, reason: "does not parse as JSON", legacy: prevLegacy });
       return;
     }
+    // Legacy / bypass bookkeeping covers every JSON object line, event-shaped or not.
+    const legacy = !isObj(o) || !("v" in o);
+    if (isObj(o)) {
+      prevLegacy = legacy;
+      if (!legacy) seenV = true;
+      else if (seenV) s.bypass.push(n);
+    }
     if (tooDeep(o)) {
       s.bad.push({ line: n, reason: "nested too deeply", legacy: false });
       return;
     }
     if (!isObj(o) || typeof o.ev !== "string" || !isObj(o.d)) {
-      s.bad.push({ line: n, reason: "not an event line (needs ev and d object)", legacy: !isObj(o) || !("v" in o) });
+      s.bad.push({ line: n, reason: "not an event line (needs ev and d object)", legacy });
       return;
     }
-    const legacy = !("v" in o);
-    prevLegacy = legacy;
-    if (!legacy) seenV = true;
-    else if (seenV) s.bypass.push(n);
 
     // Legacy tolerance: id -> item, ids -> items.
     const d: Obj = o.d;
@@ -130,7 +141,7 @@ export function reduce(lines: string[]): State {
       if (o.ev === "BackendTick") s.backend.lastTickTs = ts;
     }
     apply(o.ev, d, ts, n, itemIds);
-  });
+  }
 
   function apply(ev: string, d: Obj, ts: string, n: number, itemIds: string[]) {
     if (ev.startsWith("Cmd") && ev !== "CmdDone" && ev !== "CmdRefused") {
@@ -140,7 +151,8 @@ export function reduce(lines: string[]): State {
     switch (ev) {
       case "CmdDone":
       case "CmdRefused":
-        for (const c of s.commands) if (c.pending && c.ts === d.cmd_ts) c.pending = false;
+        // One settlement closes one command: the oldest still pending with that cmd_ts.
+        for (const c of s.commands) if (c.pending && c.ts === d.cmd_ts) { c.pending = false; break; }
         return;
       case "GoalAdded":
         if (typeof d.goal === "string") s.goals[d.goal] = { id: d.goal, state: "open", text: str(d.text), rank: num(d.rank), ts };

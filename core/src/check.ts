@@ -36,7 +36,8 @@ function leafHolds(w: unknown, t: Task, state: State, nowMs: number, facts: Fact
   if (typeof w.file === "string") {
     const m = facts.files?.[w.file];
     const since = parseTs(t.waitTs);
-    return typeof m === "number" && since !== null && m > since;
+    // waitTs has whole-second precision: only a change from the next whole second on counts.
+    return typeof m === "number" && since !== null && m >= since + 1000;
   }
   if (isObj(w.note)) {
     const want = Object.entries(w.note);
@@ -70,29 +71,42 @@ function cycles(state: State): string[][] {
     if (t.state === "waiting") for (const w of waitParts(t.wait)) if (isObj(w) && typeof w.task === "string") out.push(w.task);
     edges[t.id] = out;
   }
-  // Tarjan SCC, iterative-safe sizes are small; recursion depth is bounded by task count.
+  // Tarjan SCC with an explicit stack: a long chain of tasks must not exhaust the call stack.
   let idx = 0;
   const index: { [k: string]: number } = Object.create(null);
   const low: { [k: string]: number } = Object.create(null);
   const on: { [k: string]: boolean } = Object.create(null);
   const stack: string[] = [];
   const found: string[][] = [];
-  const visit = (v: string) => {
-    index[v] = low[v] = idx++;
-    stack.push(v); on[v] = true;
-    for (const w of edges[v] ?? []) {
-      if (!(w in edges)) continue;
-      if (!(w in index)) { visit(w); low[v] = Math.min(low[v], low[w]); }
-      else if (on[w]) low[v] = Math.min(low[v], index[w]);
+  for (const root of Object.keys(edges)) {
+    if (root in index) continue;
+    const work: { v: string; i: number }[] = [{ v: root, i: 0 }];
+    index[root] = low[root] = idx++;
+    stack.push(root); on[root] = true;
+    while (work.length > 0) {
+      const f = work[work.length - 1];
+      const v = f.v;
+      const outs = edges[v] ?? [];
+      if (f.i < outs.length) {
+        const w = outs[f.i++];
+        if (!(w in edges)) continue;
+        if (!(w in index)) {
+          index[w] = low[w] = idx++;
+          stack.push(w); on[w] = true;
+          work.push({ v: w, i: 0 });
+        } else if (on[w]) low[v] = Math.min(low[v], index[w]);
+        continue;
+      }
+      work.pop();
+      if (work.length > 0) { const p = work[work.length - 1].v; low[p] = Math.min(low[p], low[v]); }
+      if (low[v] === index[v]) {
+        const comp: string[] = [];
+        let w: string;
+        do { w = stack.pop() as string; on[w] = false; comp.push(w); } while (w !== v);
+        if (comp.length > 1 || outs.includes(v)) found.push(comp.reverse());
+      }
     }
-    if (low[v] === index[v]) {
-      const comp: string[] = [];
-      let w: string;
-      do { w = stack.pop() as string; on[w] = false; comp.push(w); } while (w !== v);
-      if (comp.length > 1 || (edges[v] ?? []).includes(v)) found.push(comp.reverse());
-    }
-  };
-  for (const v of Object.keys(edges)) if (!(v in index)) visit(v);
+  }
   return found;
 }
 
@@ -110,6 +124,7 @@ function stalledGoals(state: State, add: (s: Anomaly["severity"], c: string, sub
     if (tg) owned.add(tg);
   }
   for (const g of Object.values(state.goals)) {
+    if (state.holds.all || state.holds[g.id]) continue; // an owner hold stops the work on purpose
     if (g.state === "open" && !moving.has(g.id) && !owned.has(g.id)) {
       add("error", "stalled-goal", g.id, "open goal with no running, ready or waiting task and no open owner item");
     }
@@ -117,6 +132,26 @@ function stalledGoals(state: State, add: (s: Anomaly["severity"], c: string, sub
 }
 
 const oneLine =(s: string) => s.replace(/\s+/g, " ").trim();
+
+/** A wait on a task, item or run that does not exist, or that closed at or before the wait line, can never hold. */
+function deadWaits(state: State, add: (s: Anomaly["severity"], c: string, subj: string, d: string) => void) {
+  for (const t of Object.values(state.tasks)) {
+    if (t.state !== "waiting") continue;
+    for (const w of waitParts(t.wait)) {
+      if (!isObj(w)) continue;
+      let why: string | null = null;
+      if (typeof w.task === "string") why = deadReason(w.task, state.tasks[w.task] !== undefined, state.marks.taskDone[w.task], t.waitLine);
+      else if (typeof w.item === "string") why = deadReason(w.item, state.items[w.item] !== undefined, state.marks.itemClosed[w.item], t.waitLine);
+      else if (typeof w.run === "string") why = deadReason(w.run, state.runs[w.run] !== undefined, state.marks.runEnd[w.run], t.waitLine);
+      if (why) add("error", "dead-wait", t.id, `wait ${describeWait(t.wait)} can never hold: ${why}`);
+    }
+  }
+}
+function deadReason(id: string, known: boolean, closedLine: number | undefined, waitLine: number): string | null {
+  if (!known) return `${id} is unknown`;
+  if (closedLine !== undefined && closedLine < waitLine) return `${id} was already closed when the wait was recorded`;
+  return null;
+}
 
 export function check(state: State, facts: Facts): Anomaly[] {
   const out: Anomaly[] = [];
@@ -129,7 +164,10 @@ export function check(state: State, facts: Facts): Anomaly[] {
     if (t.state !== "waiting") continue;
     if (waitHolds(t, state, facts)) add("error", "cleared-wait", t.id, `wait ${describeWait(t.wait)} holds but the task is still waiting`);
   }
-  for (const c of cycles(state)) add("error", "wait-cycle", c.join(","), `cycle of ${c.length} task${c.length === 1 ? "" : "s"}`);
+  try { deadWaits(state, add); } catch (e) { add("error", "check-failed", "dead-wait", String((e as Error)?.message ?? e).slice(0, 100)); }
+  try {
+    for (const c of cycles(state)) add("error", "wait-cycle", c.join(","), `cycle of ${c.length} task${c.length === 1 ? "" : "s"}`);
+  } catch (e) { add("error", "check-failed", "wait-cycle", String((e as Error)?.message ?? e).slice(0, 100)); }
 
   let anyOpen = false;
   for (const r of Object.values(state.runs)) {

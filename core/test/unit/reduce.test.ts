@@ -124,3 +124,35 @@ test("hostile ids do not pollute prototypes", () => {
   assert.equal(Object.keys(s.goals).length, 1);
   assert.equal(s.tasks["constructor"].state, "ready");
 });
+
+test("F4: one CmdDone settles one of two same-second commands", () => {
+  const s = reduce([
+    L(T(0), "CmdGoal", { text: "a" }, "lead"),
+    L(T(0), "CmdHold", { scope: "all", end: "2099-01-01T00:00:00+05:30", now: true }, "lead"),
+    L(T(1), "CmdDone", { cmd_ts: T(0) }),
+  ]);
+  assert.deepEqual(s.commands.map((c) => c.pending), [false, true]);
+  const s2 = reduce([
+    L(T(0), "CmdGoal", { text: "a" }, "lead"),
+    L(T(0), "CmdGoal", { text: "b" }, "lead"),
+    L(T(1), "CmdDone", { cmd_ts: T(0) }),
+    L(T(1), "CmdRefused", { cmd_ts: T(0), why: "x" }),
+  ]);
+  assert.deepEqual(s2.commands.map((c) => c.pending), [false, false]);
+});
+
+test("F5: a non-event line without v after v lines is a bypass; legacy before v stays a warn", () => {
+  const raw = JSON.stringify({ ts: T(2), by: "backend", ev: "TaskDone", task: "G1.A" });
+  const s = reduce([L(T(0), "BackendInit", {}), raw]);
+  assert.deepEqual(s.bypass, [2]);
+  assert.equal(s.bad[0].legacy, true);
+  const early = reduce([raw, L(T(3), "BackendInit", {})]);
+  assert.deepEqual(early.bypass, []);
+});
+
+test("F6: a very wide stored line does not throw", () => {
+  const wide = JSON.stringify({ ts: T(1), by: "backend", ev: "Note", d: { kind: "x", a: new Array(300000).fill(0) }, v: 1 });
+  const s = reduce([L(T(0), "BackendInit", {}), wide]);
+  assert.equal(s.lines, 2);
+  assert.equal(s.bypass.length, 0);
+});

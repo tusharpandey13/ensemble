@@ -18,7 +18,7 @@ test("clean ledger has no anomalies", () => {
 test("cleared-wait for each typed wait", () => {
   const done = L(T(10, 5), "TaskDone", { task: "G1.B", check: "x" });
   assert.deepEqual(codes([wait({ task: "G1.B" }), done]), ["error cleared-wait G1.A"]);
-  assert.deepEqual(codes([done, wait({ task: "G1.B" })]), []); // done before the wait: not "later"
+  assert.deepEqual(codes([done, wait({ task: "G1.B" })]), ["error dead-wait G1.A"]); // done before the wait: not "later", never holds
   assert.deepEqual(codes([wait({ item: "I1" }), L(T(11), "OwnerItemWithdrawn", { item: "I1" })]), ["error cleared-wait G1.A"]);
   assert.deepEqual(codes([wait({ run: "G1.B/r1" }), L(T(11), "RunStopped", { task: "G1.B", run: "r1" })]), ["error cleared-wait G1.A"]);
   assert.deepEqual(codes([wait({ at: T(11) })]), ["error cleared-wait G1.A"]);
@@ -39,8 +39,9 @@ test("file wait uses mtime after the wait was recorded", () => {
 
 test("array waits need all; owner and legacy never hold", () => {
   const done = L(T(11), "TaskDone", { task: "G1.B", check: "x" });
-  assert.deepEqual(codes([wait([{ task: "G1.B" }, { item: "I1" }]), done]), []);
-  assert.deepEqual(codes([wait([{ task: "G1.B" }, { item: "I1" }]), done, L(T(11, 1), "OwnerItemAnswered", { item: "I1" })]), ["error cleared-wait G1.A"]);
+  const pre = [L(T(9), "TaskAdded", { task: "G1.B", goal: "G1" }), L(T(9), "OwnerItemQueued", { item: "I1", kind: "decision", title: "t", place: "p", minutes: 1 })];
+  assert.deepEqual(codes([...pre, wait([{ task: "G1.B" }, { item: "I1" }]), done]), []);
+  assert.deepEqual(codes([...pre, wait([{ task: "G1.B" }, { item: "I1" }]), done, L(T(11, 1), "OwnerItemAnswered", { item: "I1" })]), ["error cleared-wait G1.A"]);
   assert.deepEqual(codes([wait({ owner: "x" })]), ["warn untyped-wait G1.A"]);
   assert.deepEqual(codes([wait("legacy", T(10))]).filter((c) => c.includes("untyped")), ["warn untyped-wait G1.A"]);
 });
@@ -121,10 +122,49 @@ test("stalled-goal: open goal with nothing moving and no open owner item", () =>
   assert.deepEqual(codes([goal]), ["error stalled-goal G1"]);
   assert.deepEqual(codes([goal, task("added")]), ["error stalled-goal G1"]);
   for (const s of ["running", "ready"]) assert.deepEqual(codes([goal, task(s)]), [], s);
-  assert.deepEqual(codes([goal, task("added"), wait({ task: "G1.B" }, T(10, 2))]), []);
+  assert.deepEqual(codes([goal, task("added"), L(T(10, 1), "TaskAdded", { task: "G1.B", goal: "G1" }), wait({ task: "G1.B" }, T(10, 2))]), []);
   const item = (d: object = {}) => L(T(10, 2), "OwnerItemQueued", { item: "I1", kind: "decision", title: "t", place: "p", minutes: 1, ...d });
   assert.deepEqual(codes([goal, item({ goal: "G1" })]), []);
   assert.deepEqual(codes([goal, task("added"), item({ task: "G1.A" })]), []);
   assert.deepEqual(codes([goal, item({ goal: "G1" }), L(T(10, 3), "OwnerItemAnswered", { item: "I1" })]), ["error stalled-goal G1"]);
   assert.deepEqual(codes([goal, L(T(10, 3), "GoalDone", { goal: "G1" })]), []);
+});
+
+test("F3: a wait on an unknown or already closed target is a dead-wait", () => {
+  const add = (id: string) => L(T(9), "TaskAdded", { task: id, goal: "G1" });
+  const done = L(T(9, 30), "TaskDone", { task: "G1.B", check: "x" });
+  assert.deepEqual(codes([add("G1.A"), add("G1.B"), done, wait({ task: "G1.B" })]), ["error dead-wait G1.A"]);
+  assert.deepEqual(codes([add("G1.A"), wait({ task: "G1.Typo" })]), ["error dead-wait G1.A"]);
+  assert.deepEqual(codes([add("G1.A"), wait({ item: "I9" })]), ["error dead-wait G1.A"]);
+  assert.deepEqual(codes([add("G1.A"), wait({ run: "G1.B/r1" })]), ["error dead-wait G1.A"]);
+  assert.deepEqual(codes([add("G1.A"), add("G1.B"), wait([{ task: "G1.B" }, { task: "G1.Typo" }])]).filter((c) => c.includes("dead-wait")), ["error dead-wait G1.A"]);
+  // a live target is fine
+  assert.deepEqual(codes([add("G1.A"), add("G1.B"), L(T(9, 40), "TaskReady", { task: "G1.B" }), wait({ task: "G1.B" })]).filter((c) => c.includes("dead-wait")), []);
+});
+
+test("F7: a 20000-task deps chain does not overflow the stack", () => {
+  const lines = [L(T(9), "GoalAdded", { goal: "G1" })];
+  const n = 20000;
+  for (let i = 0; i < n; i++) lines.push(L(T(9, 1), "TaskAdded", { task: `G1.T${i}`, goal: "G1", deps: i + 1 < n ? [`G1.T${i + 1}`] : [] }));
+  assert.equal(codes(lines).some((c) => c.includes("wait-cycle")), false);
+  // and a cycle at the end of the chain is still found
+  lines.push(L(T(9, 2), "TaskAdded", { task: `G1.T${n - 1}`, goal: "G1", deps: ["G1.T0"] }));
+  assert.equal(codes(lines).filter((c) => c.includes("wait-cycle")).length, 1);
+});
+
+test("F9: a file touched in the wait's own second does not clear it", () => {
+  const lines = [wait({ file: "out.txt" })];
+  const since = Date.parse(T(10));
+  assert.deepEqual(codes(lines, { files: { "out.txt": since + 540 } }), []);
+  assert.deepEqual(codes(lines, { files: { "out.txt": since + 999 } }), []);
+  assert.deepEqual(codes(lines, { files: { "out.txt": since + 1000 } }), ["error cleared-wait G1.A"]);
+});
+
+test("F10: no stalled-goal under a hold on all or on that goal", () => {
+  const base = [L(T(9), "GoalAdded", { goal: "G1" }), L(T(9), "GoalAdded", { goal: "G2" }), L(T(9, 1), "TaskAdded", { task: "G1.A", goal: "G1" })];
+  const hold = (scope: string) => L(T(9, 2), "HoldSet", { scope, end: "2099-01-01T00:00:00+05:30" });
+  const stalled = (ls: string[]) => codes(ls).filter((c) => c.includes("stalled-goal"));
+  assert.deepEqual(stalled(base), ["error stalled-goal G1", "error stalled-goal G2"]);
+  assert.deepEqual(stalled([...base, hold("all")]), []);
+  assert.deepEqual(stalled([...base, hold("G1")]), ["error stalled-goal G2"]);
 });

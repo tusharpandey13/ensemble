@@ -15,7 +15,7 @@ const RE_CLOCK = /^\s*\d{1,2}:\d{2}\b/;
 export const MAX_LINE_BYTES = 16 * 1024;
 export const FREE_TEXT = ["why", "note", "text", "what"];
 
-// Field types: s n b [s] o any | goal task run item [task] wait | e:a|b|c
+// Field types: s n b [s] o any at | goal task run item [task] wait | e:a|b|c
 type Fields = { [k: string]: string };
 type Spec = { side: Side; req: Fields; opt: Fields; anyFields: boolean };
 
@@ -37,14 +37,14 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   TaskDone: B({ task: "task", check: "s" }),
   TaskFailed: B({ task: "task", why: "s" }),
   TaskCancelled: B({ task: "task" }, { cmd_ts: "s" }),
-  PlanningMiss: B({ task: "task" }, { item: "s" }),
+  PlanningMiss: B({ task: "task" }, { item: "item" }),
   RunEnded: B({ task: "task", run: "run", status: "e:done|needs_owner|needs_job|blocked_by|failed" }, { commit: "s", commits: "[s]", verdict: "s" }),
   RunLost: B({ task: "task", run: "run" }),
   RunError: B({ task: "task", run: "run" }),
   RunStopped: B({ task: "task", run: "run" }),
   RunInterrupted: B({ task: "task", call: "s" }, { run: "run" }),
   RunArchived: B({ agents: "[s]" }),
-  HoldSet: B({ scope: "s", end: "s" }, { cmd_ts: "s" }),
+  HoldSet: B({ scope: "s", end: "at" }, { cmd_ts: "s" }),
   HoldEnded: B({ scope: "s" }),
   PrioritySet: B({ goal: "goal" }, { cmd_ts: "s" }),
   OwnerItemQueued: B(
@@ -65,7 +65,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   CmdRefused: B({ cmd_ts: "s", why: "s" }),
   Note: mk("backend", { kind: "s" }, {}, true),
   CmdGoal: L({ text: "s" }, { rank: "n" }),
-  CmdHold: L({ scope: "s", end: "s", now: "b" }),
+  CmdHold: L({ scope: "s", end: "at", now: "b" }),
   CmdRelease: L({ scope: "s" }),
   CmdCancel: L({ scope: "s" }),
   CmdPriority: L({ goal: "goal" }),
@@ -88,8 +88,7 @@ export function tooDeep(v: unknown, max: number = MAX_DEPTH): boolean {
     const next: unknown[] = [];
     for (const x of level) {
       if (typeof x !== "object" || x === null) continue;
-      if (Array.isArray(x)) next.push(...x);
-      else next.push(...Object.values(x));
+      for (const y of Array.isArray(x) ? x : Object.values(x)) next.push(y);
     }
     level = next;
   }
@@ -193,6 +192,7 @@ function checkType(field: string, type: string, v: unknown): string | null {
     case "task": return typeof v === "string" && RE_TASK.test(v) ? null : bad(`a task id matching ${RE_TASK}`);
     case "run": return typeof v === "string" && RE_RUN.test(v) ? null : bad(`a run id matching ${RE_RUN}`);
     case "item": return typeof v === "string" && RE_ITEM.test(v) ? null : bad(`an item id matching ${RE_ITEM}`);
+    case "at": return parseTs(v) !== null ? null : bad("an ISO time with offset like 2026-12-18T10:59:37+05:30");
     case "wait": return validateWait(v);
     default:
       if (type.startsWith("e:")) {

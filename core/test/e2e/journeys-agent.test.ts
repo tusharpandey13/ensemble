@@ -326,7 +326,7 @@ describe("A5 drift is rejected with a reason naming the field", { skip }, () => 
     ["wrong type: deps string", "TaskAdded", { task: "G1.A", goal: "G1", deps: "G1.B" }, /deps/],
     ["wrong type: deps element id", "TaskAdded", { task: "G1.A", goal: "G1", deps: ["nope"] }, /deps/],
     ["wrong type: agents", "RunArchived", { agents: "agent-1" }, /agents/],
-    ["wrong type: now", "CmdHold", { scope: "x", end: "y", now: "yes" }, /now/, "lead"],
+    ["wrong type: now", "CmdHold", { scope: "x", end: "2099-01-01T00:00:00+00:00", now: "yes" }, /now/, "lead"],
     ["bad enum: status", "RunEnded", { task: "G1.A", run: "r1", status: "ok" }, /status/],
     ["bad enum: kind", "OwnerItemQueued", { item: "I1", kind: "other", title: "t", place: "p", minutes: 1 }, /kind/],
     ["bad goal id: lowercase", "GoalAdded", { goal: "g1" }, /goal/],

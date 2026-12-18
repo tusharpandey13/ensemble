@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { appendLine, readLines, nowIso, statFile, confined, writeBoard } from "../../src/ledger.ts";
+import { appendLine, breakIfStale, readLines, nowIso, statFile, confined, writeBoard } from "../../src/ledger.ts";
 import { parseTs } from "../../src/events.ts";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "ens-ledger-"));
@@ -47,8 +47,8 @@ test("a ledger symlinked outside ENS_DIR is refused", () => {
   const other = tmp();
   fs.writeFileSync(path.join(other, "x.jsonl"), "");
   fs.symlinkSync(path.join(other, "x.jsonl"), path.join(d, "ledger.jsonl"));
-  assert.throws(() => appendLine(d, "{}"), /outside ENS_DIR/);
-  assert.throws(() => readLines(d), /outside ENS_DIR/);
+  assert.throws(() => appendLine(d, "{}"), /symlink/);
+  assert.throws(() => readLines(d), /symlink/);
 });
 
 test("missing ENS_DIR is an error", () => {
@@ -81,4 +81,40 @@ test("writeBoard replaces atomically and leaves no temp file", () => {
   writeBoard(d, "two\n");
   assert.equal(fs.readFileSync(path.join(d, "BOARD.md"), "utf8"), "two\n");
   assert.deepEqual(fs.readdirSync(d).sort(), ["BOARD.md"]);
+});
+
+test("F1: a dangling ledger symlink is refused and nothing is created outside", () => {
+  const d = tmp();
+  const outside = path.join(tmp(), "stolen.jsonl");
+  fs.symlinkSync(outside, path.join(d, "ledger.jsonl"));
+  assert.throws(() => appendLine(d, "{}"), /symlink/);
+  assert.equal(fs.existsSync(outside), false);
+});
+
+test("F2: a lock that is a symlink is refused and the target stays untouched", () => {
+  const d = tmp();
+  const victim = tmp();
+  fs.writeFileSync(path.join(victim, "keep.txt"), "precious");
+  const old = new Date(Date.now() - 3_600_000);
+  fs.utimesSync(victim, old, old);
+  fs.symlinkSync(victim, path.join(d, ".ledger.lock"));
+  assert.throws(() => appendLine(d, "{}"), /not a real directory/);
+  assert.equal(fs.readFileSync(path.join(victim, "keep.txt"), "utf8"), "precious");
+});
+
+test("stale-lock race: a lock swapped in by a rival is put back, not destroyed", () => {
+  const d = tmp();
+  const lock = path.join(d, ".ledger.lock");
+  fs.mkdirSync(lock);
+  fs.writeFileSync(path.join(lock, "owner"), "2147483646 0\n");
+  const old = new Date(Date.now() - 60_000);
+  fs.utimesSync(lock, old, old);
+  const retry = breakIfStale(lock, () => {
+    // rival breaker takes the stale lock; a writer creates a live one
+    fs.renameSync(lock, `${lock}.rival`);
+    fs.mkdirSync(lock);
+    fs.writeFileSync(path.join(lock, "owner"), `${process.pid} ${Date.now()}\n`);
+  });
+  assert.equal(retry, true);
+  assert.equal(fs.readFileSync(path.join(lock, "owner"), "utf8").split(" ")[0], String(process.pid));
 });

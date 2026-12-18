@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { validateEvent, parseTs, buildLine, lineTooLong, quote } from "../../src/events.ts";
+import { validateEvent, parseTs, buildLine, lineTooLong, quote, tooDeep } from "../../src/events.ts";
 
 const ok = (by: string, ev: string, d: unknown) => assert.equal(validateEvent(by, ev, d), null);
 const no = (by: string, ev: string, d: unknown, re: RegExp) => assert.match(validateEvent(by, ev, d) ?? "OK", re);
@@ -93,4 +93,23 @@ test("hostile keys do not pollute", () => {
   no("backend", "Note", d, /__proto__/);
   assert.equal(({} as any).x, undefined);
   no("backend", "GoalDone", JSON.parse('{"goal":"G1","constructor":1}'), /not allowed/);
+});
+
+test("F8: PlanningMiss.item must be an item id", () => {
+  ok("backend", "PlanningMiss", { task: "G1.A", item: "I23" });
+  no("backend", "PlanningMiss", { task: "G1.A", item: "item-23" }, /d\.item: must be an item id/);
+});
+
+test("F11: hold end is an ISO time with offset", () => {
+  ok("backend", "HoldSet", { scope: "all", end: "2099-01-01T00:00:00+05:30" });
+  no("backend", "HoldSet", { scope: "all", end: "tomorrow" }, /d\.end/);
+  ok("lead", "CmdHold", { scope: "G3", end: "2099-01-01T00:00:00+05:30", now: true });
+  no("lead", "CmdHold", { scope: "G3", end: "tomorrow", now: true }, /d\.end/);
+});
+
+test("F6: tooDeep handles a very wide array and object without throwing", () => {
+  assert.equal(tooDeep(new Array(300000).fill(0)), false);
+  const o: Record<string, number> = {};
+  for (let i = 0; i < 300000; i++) o["k" + i] = i;
+  assert.equal(tooDeep(o), false);
 });

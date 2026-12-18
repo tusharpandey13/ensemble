@@ -32,11 +32,13 @@ Ids: goal `G1`, task `G1.T2`, run `r1`, item `I23`.
 | `{"item":"I23"}` | a later `OwnerItemAnswered` or `OwnerItemWithdrawn` |
 | `{"run":"G3.T2/r1"}` | a later `RunEnded`, `RunLost`, `RunError` or `RunStopped` |
 | `{"at":"2026-12-18T10:59:37+05:30"}` | now is at or past the time |
-| `{"file":"out/done.txt"}` | the file (inside ENS_DIR) was modified after the wait was recorded |
+| `{"file":"out/done.txt"}` | the file (inside ENS_DIR) changed in a later whole second than the wait line |
 | `{"note":{"kind":"k"}}` | a later `Note` with those same fields |
 | `{"owner":"what"}` | never; link an owner item (`check` warns `untyped-wait`) |
 
 When `check` reports `cleared-wait`, the wait holds: write `TaskReady` (or `TaskStarted`) for that task.
+
+When `check` reports `dead-wait`, the wait names a task, item or run that does not exist or had already closed before the wait line: it can never clear. Write a new `TaskWaiting` on a real target, or `TaskReady` if the condition already held.
 
 When `check` reports `stalled-goal`, an open goal has no running, ready or waiting task and no open owner item: add or ready a task, queue an owner item, or close the goal.
 
@@ -54,6 +56,6 @@ When `check` reports `stalled-goal`, an open goal has no running, ready or waiti
 ```
 ens append TaskStarted '{"task":"G3.T2","run":"r1","agent":"w1","budget_min":45}'
 ens append TaskWaiting '{"task":"G3.T3","on":[{"task":"G3.T2"},{"item":"I23"}]}'
-ens append CmdHold '{"scope":"G3","end":"tomorrow","now":true}' --by lead
+ens append CmdHold '{"scope":"G3","end":"2026-12-19T09:00:00+05:30","now":true}' --by lead
 ens check --json
 ```
