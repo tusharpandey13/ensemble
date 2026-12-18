@@ -144,6 +144,49 @@ export function readPinsFile(cfg: Config | null): { [step: string]: string[] } |
   }
 }
 
+export const PAYLOAD_MAX = 64 * 1024;
+
+/**
+ * The `d` text of `ens append` from a file (`--file`) or stdin (`-`). Input only, so the path may be anywhere readable.
+ * A plain file only (fstat after a non-blocking open: a FIFO or device is refused, never a hang); at most 64 KiB.
+ * Throws AppendRefused (exit 2) for anything wrong with the input.
+ */
+export function readPayload(file: string | null): string {
+  const over = () => new AppendRefused(`payload: longer than ${PAYLOAD_MAX} bytes (64 KiB)`);
+  const own = file !== null;
+  const who = own ? "--file" : "stdin";
+  let fd = 0;
+  if (own) {
+    try { fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK); } catch (e: any) {
+      throw new AppendRefused(`--file: cannot read ${JSON.stringify(file)}: ${e?.code ?? "error"}`);
+    }
+  }
+  try {
+    const st = fs.fstatSync(fd);
+    if (own && !st.isFile()) throw new AppendRefused(`--file: ${JSON.stringify(file)} is not a plain file`);
+    if (st.isDirectory()) throw new AppendRefused("stdin: is a directory");
+    if (st.isFile() && st.size > PAYLOAD_MAX) throw over();
+    const buf = Buffer.alloc(PAYLOAD_MAX + 1);
+    let n = 0;
+    while (n < buf.length) {
+      let r: number;
+      try { r = fs.readSync(fd, buf, n, buf.length - n, null); } catch (e: any) {
+        if (e?.code === "EAGAIN") { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); continue; }
+        if (e?.code === "EOF") break;
+        throw new AppendRefused(`${who}: read failed: ${e?.code ?? "error"}`);
+      }
+      if (r === 0) break;
+      n += r;
+    }
+    if (n > PAYLOAD_MAX) throw over();
+    let text: string;
+    try { text = new TextDecoder("utf-8", { fatal: true }).decode(buf.subarray(0, n)); } catch {
+      throw new AppendRefused(`${who}: not valid UTF-8`);
+    }
+    return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  } finally { if (own) fs.closeSync(fd); }
+}
+
 /** True when a file wait path stays inside ENS_DIR or a configured root after resolving `..` and symlinks (absent file: nearest parent checked). */
 export function confined(dir: string, rel: string, cfg: Config | null = null): boolean {
   try {

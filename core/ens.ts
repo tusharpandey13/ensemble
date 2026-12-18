@@ -1,4 +1,5 @@
 // ens CLI: argument parsing, exit codes, nothing else.
+import { isatty } from "node:tty";
 import { itemIdsSeen, nextItemId, buildLine, crossCheck, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, parseTs, quote, validateEvent, ownerItemRules, waitFilePaths, waitLedgers, waitPins } from "./src/events.ts";
 import { reduce } from "./src/reduce.ts";
 import type { State } from "./src/reduce.ts";
@@ -10,10 +11,11 @@ import { alarmSet, nextDeadline } from "./src/alarms.ts";
 import { loadTree, neglectOverrides } from "./src/tree.ts";
 import type { Tree } from "./src/tree.ts";
 import { inGoalTree, ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
-import { AppendRefused, LedgerError, appendLine, confined, nowIso, prioMode, readConfig, readLines, readOther, readPinsFile, requireLedger, statFile, treeIo, writeBoard } from "./src/ledger.ts";
+import { AppendRefused, LedgerError, appendLine, confined, nowIso, prioMode, readConfig, readLines, readOther, readPayload, readPinsFile, requireLedger, statFile, treeIo, writeBoard } from "./src/ledger.ts";
 
 const USAGE = `usage:
   ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]
+  ens append <Event> --file <path> [--by ...]   (d from a file; or '-' / piped stdin: d from stdin; at most 64 KiB)
   ens state [--json]
   ens check [--json] [--run-minutes N] [--unsent-minutes N] [--since <ISO time of the previous check>]
   ens board [--write]
@@ -113,12 +115,23 @@ function main(argv: string[]): number {
     out(h);
     return 0;
   }
-  const { pos, opt } = parse(rest, ["dir", "by", "run-minutes", "unsent-minutes", "agent", "since"], ["json", "write"]);
+  const { pos, opt } = parse(rest, ["dir", "by", "file", "run-minutes", "unsent-minutes", "agent", "since"], ["json", "write"]);
   const dir = typeof opt.dir === "string" ? opt.dir : process.env.ENS_DIR || ".";
 
   switch (cmd) {
     case "append": {
-      if (pos.length !== 2) throw new Usage("append takes <Event> and '<json d>'");
+      const fromFile = typeof opt.file === "string";
+      if (pos.length < 1 || pos.length > 2) throw new Usage("append takes <Event> and one payload: '<json d>', --file <path>, or '-' for stdin");
+      if (fromFile && pos.length === 2) return reject("payload: give exactly one of '<json d>', --file <path> and '-' (stdin)");
+      if (!fromFile && pos.length === 1 && isatty(0)) throw new Usage("append needs a payload: '<json d>', --file <path>, or '-' with d piped on stdin");
+      let text: string;
+      if (fromFile || pos.length === 1 || pos[1] === "-") {
+        try { text = readPayload(fromFile ? (opt.file as string) : null); } catch (e) {
+          if (e instanceof AppendRefused) return reject(e.message);
+          throw e;
+        }
+      } else text = pos[1];
+      pos[1] = text;
       const by = typeof opt.by === "string" ? opt.by : "backend";
       let d: unknown;
       try { d = JSON.parse(pos[1]); } catch { return reject(`d: not valid JSON: ${quote(pos[1])}`); }

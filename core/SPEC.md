@@ -47,7 +47,7 @@ Tests run with `node --test core/test/*/*.test.ts`. The whole suite finishes in 
 
 | Command | Does | Exit |
 |---|---|---|
-| `ens append <Ev> '<json d>' [--by lead\|backend\|backend:<goal>]` | Validate, stamp, append one line under the lock, then rebuild `$ENS_DIR/BOARD.md` under the same lock (see Board). Prints the written line. | 0 written; 2 rejected (reason on stderr, nothing written); 3 I/O or lock failure |
+| `ens append <Ev> '<json d>' [--by lead\|backend\|backend:<goal>]`, `ens append <Ev> --file <path> [--by ...]`, `ens append <Ev> - [--by ...]` | Validate, stamp, append one line under the lock, then rebuild `$ENS_DIR/BOARD.md` under the same lock (see Board). Prints the written line. | 0 written; 2 rejected (reason on stderr, nothing written); 3 I/O or lock failure |
 | `ens append --help`, `ens append <Ev> --help` | List every event (or one) with its writer, required and optional fields and their types. Generated from the table that validates, so it cannot drift. Writes nothing. | 0; 2 unknown event |
 | `ens state [--json]` | Reduce the ledger and print the state (JSON with `--json`, else a short summary). | 0; 3 I/O |
 | `ens check [--json] [--run-minutes N] [--unsent-minutes N] [--since <ISO time>]` | Print anomalies, one per line (`<severity> <code> <subject> <detail>`; severity `alarm`, `error` or `warn`, alarms first), or JSON. `--since` is the time of the previous check: a wake is due only if it fell after it. | 0 none at `error` (alarms and warnings do not count); 1 at least one `error`; 3 I/O |
@@ -55,6 +55,8 @@ Tests run with `node --test core/test/*/*.test.ts`. The whole suite finishes in 
 | `ens next-deadline [--json]` | The earliest time after now that any alarm of this ledger can open or wake again (clock-armed: whoever runs `check` arms a wake for it). `none` when nothing is pending or the ledger never used the prioritizer. | 0; 3 I/O |
 | `ens focus --agent <id>` | The turn header: at most 6 lines, for `leader` (the lead; alias `lead`), `backend` (the remainder backend) or `backend:<goal>`. Another id is a usage error (exit 2). | 0; 2 usage; 3 I/O |
 | `ens board [--write]` | Render the board. `--write` replaces `$ENS_DIR/BOARD.md` atomically (temp file in the same folder, then rename). | 0; 3 I/O |
+
+**Payload sources.** `d` comes from exactly one of: the inline argument, `--file <path>` (UTF-8 JSON, one object, a trailing newline is fine), or stdin (the argument `-`, or no payload argument with stdin not a terminal). An inline argument together with `--file` is rejected (exit 2). The input is read before the lock is taken. A file or stdin payload is at most 64 KiB (65536 bytes); more is rejected (exit 2) naming the limit. `--file` must be a plain file (`fstat` after a non-blocking open: a FIFO, device or directory is rejected, never a hang); a missing or unreadable file, invalid UTF-8 and invalid JSON are exit 2 (bad input, nothing written). The path is input, not a write target, so it may be anywhere the caller can read (it is not confined to `ENS_DIR`); a symlink is followed to its target. Validation, lock, stamping, board rebuild and exit codes are the same as for the inline form.
 
 A ledger or lock that is a symlink is refused (exit 3, message names it); the ledger is opened with `O_NOFOLLOW`, and a lock is `lstat`ed before anything is renamed, listed or removed. A missing ledger: `append` creates it; `state`, `check` and `board` exit 3 with a message that names the path and says to run `ens append`, and create nothing.
 
