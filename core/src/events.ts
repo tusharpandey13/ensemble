@@ -238,6 +238,27 @@ export function waitFilePaths(on: unknown): string[] {
 export type LegacyIds = { item: Set<string>; task: Set<string> };
 export type LegacyLookup = () => LegacyIds;
 
+/** Every item id any line of the ledger names (d.item, d.id, d.ids, legacy lines included). */
+export function itemIdsSeen(lines: string[]): Set<string> {
+  const out = new Set<string>();
+  for (const raw of lines) {
+    let o: unknown;
+    try { o = JSON.parse(raw); } catch { continue; }
+    if (!isObj(o) || !isObj(o.d)) continue;
+    if (typeof o.d.item === "string") out.add(o.d.item);
+    if (typeof o.d.id === "string") out.add(o.d.id);
+    if (Array.isArray(o.d.ids)) for (const x of o.d.ids) if (typeof x === "string") out.add(x);
+  }
+  return out;
+}
+
+/** The next free owner item id: I<n+1>, n the highest numeric I<digits> id seen. */
+export function nextItemId(seen: Set<string>): string {
+  let n = 0;
+  for (const id of seen) { const m = /^I(\d+)$/.exec(id); if (m && Number(m[1]) > n) n = Number(m[1]); }
+  return `I${n + 1}`;
+}
+
 /** Ids named by legacy lines: items and tasks named by legacy lines (d.item, d.task). */
 export function legacyIds(lines: string[]): LegacyIds {
   const out: LegacyIds = { item: new Set(), task: new Set() };
