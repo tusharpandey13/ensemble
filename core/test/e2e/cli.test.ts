@@ -161,9 +161,9 @@ describe("cli basics", { skip }, () => {
   });
 
   it("check exits 0 on a clean ledger and when only warnings exist", () => {
-    const clean = withLedger([L(5, "GoalAdded", { goal: "G1" })]);
+    const clean = withLedger([L(5, "GoalAdded", { goal: "G1" }), L(4, "TaskAdded", { task: "G1.A", goal: "G1", state: "ready" })]);
     assert.equal(check(clean).code, 0);
-    const warn = withLedger([L(5, "TaskAdded", { task: "G1.A", goal: "G1" }), L(4, "TaskWaiting", { task: "G1.A", on: { owner: "something" } })]);
+    const warn = withLedger([L(5, "GoalAdded", { goal: "G1" }), L(5, "TaskAdded", { task: "G1.A", goal: "G1" }), L(4, "TaskWaiting", { task: "G1.A", on: { owner: "something" } })]);
     const r = check(warn);
     assert.equal(r.code, 0, r.out);
     assert.ok(anomalies(r).every((a) => a.severity === "warn"));

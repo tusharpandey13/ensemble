@@ -44,6 +44,8 @@ Tests run with `node --test core/test/*/*.test.ts`. The whole suite finishes in 
 | `ens check [--json] [--run-minutes N]` | Print anomalies, one per line (`<severity> <code> <subject> <detail>`), or JSON. | 0 none at `error`; 1 at least one `error`; 3 I/O |
 | `ens board [--write]` | Render the board. `--write` replaces `$ENS_DIR/BOARD.md` atomically (temp file in the same folder, then rename). | 0; 3 I/O |
 
+A missing ledger: `append` creates it; `state`, `check` and `board` exit 3 with a message that names the path and says to run `ens append`, and create nothing.
+
 Rejections name the field and say what is allowed, in one line, so an agent can fix the call without reading this file. <!-- polish:allow SESSION_REF -->
 
 ## Validation (append)
@@ -54,6 +56,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 4. `d` holds no `ts`, and no free-text field (`why`, `note`, `text`, `what`) starts with a clock time (`^\s*\d{1,2}:\d{2}\b`). Times come from the tool.
 5. `TaskWaiting.on` is a typed wait (below). Strings are rejected.
 6. The serialised line is at most 16 KiB.
+7. `d` nests arrays and objects at most 32 levels deep (checked before anything recurses). A stored line nested deeper is a `bad-line`.
 
 ## Event table
 
@@ -142,7 +145,7 @@ Replay every parseable line in order. Lines that don't parse, or legacy lines th
 | `stalled-goal` | error | An open goal with no running, ready or waiting task and no open owner item: nobody can say why it isn't moving |
 | `stale-backend` | error | A run is open and the backend's last line is more than 40 minutes old |
 | `bypass` | error | A line without `v` after the first line with `v` |
-| `bad-line` | error (warn for legacy) | A line that doesn't parse or validate |
+| `bad-line` | error (warn for legacy) | A line that doesn't parse or validate. Legacy: it has no `v`; a line that doesn't parse takes the legacy-ness of the nearest earlier parseable line (the first line counts as not legacy) |
 | `untyped-wait` | warn | A waiting task whose wait is a legacy string or `owner` |
 | `old-item` | warn | An item sent more than 24 hours ago and still open |
 | `time-backwards` | warn | A line's `ts` is earlier than the line before it by more than 5 minutes |
@@ -153,7 +156,7 @@ At most 40 columns, plain text, sections in order: `AS OF · <dd-Mon HH:MM>`, `C
 
 ## Append under concurrency
 
-- Lock: `mkdir $ENS_DIR/.ledger.lock` (atomic). Holder writes its pid and start time into it. Waiters retry every 20 ms for up to 5 s. A lock older than 10 s whose pid is gone is broken and logged to stderr.
+- Lock: `mkdir $ENS_DIR/.ledger.lock` (atomic). Holder writes its pid and start time into it. Waiters retry every 20 ms and give up (exit 3) after 5 s in which the lock did not change hands; the 5 s restarts each time a new holder takes it, so a long queue of writers is served in turn while a stuck holder still ends the wait. A lock older than 10 s whose pid is gone is broken and logged to stderr.
 - Before writing, if the file doesn't end with `\n`, the tool writes `\n` first so a torn line from a crash never joins the next one.
 - One `write` of the whole line with the file opened `O_APPEND`, then `fsync`, then the lock is released.
 

@@ -308,7 +308,7 @@ describe("A4 role violations", { skip }, () => {
 });
 
 describe("A5 drift is rejected with a reason naming the field", { skip }, () => {
-  const rejected: [string, string, unknown, RegExp][] = [
+  const rejected: [string, string, unknown, RegExp, ("lead" | "backend")?][] = [
     ["id instead of item", "OwnerItemAnswered", { id: "I5" }, /\bid\b|\bitem\b/],
     ["ids instead of item", "OwnerItemSent", { ids: ["I5"] }, /\bids\b|\bitem\b/],
     ["ts inside d", "GoalAdded", { goal: "G1", ts: "2026-12-18T10:00:00+05:30" }, /\bts\b/],
@@ -326,7 +326,7 @@ describe("A5 drift is rejected with a reason naming the field", { skip }, () => 
     ["wrong type: deps string", "TaskAdded", { task: "G1.A", goal: "G1", deps: "G1.B" }, /deps/],
     ["wrong type: deps element id", "TaskAdded", { task: "G1.A", goal: "G1", deps: ["nope"] }, /deps/],
     ["wrong type: agents", "RunArchived", { agents: "agent-1" }, /agents/],
-    ["wrong type: now", "CmdHold", { scope: "x", end: "y", now: "yes" }, /now/],
+    ["wrong type: now", "CmdHold", { scope: "x", end: "y", now: "yes" }, /now/, "lead"],
     ["bad enum: status", "RunEnded", { task: "G1.A", run: "r1", status: "ok" }, /status/],
     ["bad enum: kind", "OwnerItemQueued", { item: "I1", kind: "other", title: "t", place: "p", minutes: 1 }, /kind/],
     ["bad goal id: lowercase", "GoalAdded", { goal: "g1" }, /goal/],
@@ -347,10 +347,10 @@ describe("A5 drift is rejected with a reason naming the field", { skip }, () => 
     ["bad task id inside deps", "TaskAdded", { task: "G1.A", goal: "G1", deps: ["G1"] }, /deps/],
     ["empty d for an event with required fields", "GoalAdded", {}, /goal/],
   ];
-  for (const [name, ev, body, re] of rejected) {
+  for (const [name, ev, body, re, by] of rejected) {
     it(`${name}: exit 2, field named, nothing written`, () => {
       const d = tmp();
-      const r = append(d, ev, body);
+      const r = append(d, ev, body, by);
       assert.equal(r.code, 2, `exit ${r.code}; out=${r.out}`);
       assert.match(r.err, re);
       assert.equal(r.err.trim().split("\n").length, 1, "one-line reason");
@@ -433,6 +433,7 @@ describe("A6 legacy replay", { skip }, () => {
     const d = copyFixture();
     must(d, "Note", { kind: "after-switch" });
     must(d, "GoalAdded", { goal: "G3" });
+    must(d, "TaskAdded", { task: "G3.A", goal: "G3", state: "ready" });
     const ok = check(d);
     assert.equal(ok.code, 0, ok.out);
     assert.ok(!codes(ok).includes("bypass"));
@@ -464,7 +465,7 @@ describe("A6 legacy replay", { skip }, () => {
   });
 
   it("untyped waits and legacy string on are warnings", () => {
-    const d = withLedger([task(10, "G1.A"), waiting(9, "G1.A", "waiting for a thing")].map((l, i) => (i === 1 ? l.replace(',"v":1', "") : l)));
+    const d = withLedger([task(10, "G1.A"), waiting(9, "G1.A", "waiting for a thing")].map((l) => l.replace(',"v":1', "")));
     const r = check(d);
     assert.ok(codes(r).includes("untyped-wait"), r.out);
     assert.ok(anomalies(r).filter((a) => a.code === "untyped-wait").every((a) => a.severity === "warn"));

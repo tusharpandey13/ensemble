@@ -38,6 +38,10 @@ Ids: goal `G1`, task `G1.T2`, run `r1`, item `I23`.
 
 When `check` reports `cleared-wait`, the wait holds: write `TaskReady` (or `TaskStarted`) for that task.
 
+When `check` reports `stalled-goal`, an open goal has no running, ready or waiting task and no open owner item: add or ready a task, queue an owner item, or close the goal.
+
+`state`, `check` and `board` exit 3 when there is no ledger yet; the first `append` creates it.
+
 ## Exit codes
 
 - `append`: 0 written; 2 rejected (reason on stderr, nothing written); 3 I/O or lock failure.

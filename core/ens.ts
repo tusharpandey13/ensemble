@@ -1,12 +1,12 @@
 // ens CLI: argument parsing, exit codes, nothing else.
-import { buildLine, isObj, lineTooLong, quote, validateEvent, waitFilePaths } from "./src/events.ts";
+import { buildLine, isObj, tooDeep, lineTooLong, quote, validateEvent, waitFilePaths } from "./src/events.ts";
 import type { Side } from "./src/events.ts";
 import { reduce } from "./src/reduce.ts";
 import type { State } from "./src/reduce.ts";
 import { check, filesToStat } from "./src/check.ts";
 import type { Facts } from "./src/check.ts";
 import { board } from "./src/board.ts";
-import { LedgerError, appendLine, confined, nowIso, readLines, statFile, writeBoard } from "./src/ledger.ts";
+import { LedgerError, appendLine, confined, nowIso, readLines, requireLedger, statFile, writeBoard } from "./src/ledger.ts";
 
 const USAGE = `usage:
   ens append <Event> '<json d>' [--by lead|backend]
@@ -59,6 +59,7 @@ function summary(s: State): string {
 }
 
 function load(dir: string, runMinutes?: number) {
+  requireLedger(dir);
   const state = reduce(readLines(dir));
   const files: { [k: string]: number | null } = Object.create(null);
   for (const p of filesToStat(state)) files[p] = statFile(dir, p);
@@ -78,6 +79,7 @@ function main(argv: string[]): number {
       const by = typeof opt.by === "string" ? opt.by : "backend";
       let d: unknown;
       try { d = JSON.parse(pos[1]); } catch { return reject(`d: not valid JSON: ${quote(pos[1])}`); }
+      if (tooDeep(d)) return reject("d: nested too deeply (at most 32 levels)");
       const err = validateEvent(by, pos[0], d);
       if (err) return reject(err);
       if (!isObj(d)) return reject("d: must be a JSON object");

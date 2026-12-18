@@ -96,7 +96,27 @@ function cycles(state: State): string[][] {
   return found;
 }
 
-const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+/** An open goal with no running/ready/waiting task and no open owner item of its own. */
+function stalledGoals(state: State, add: (s: Anomaly["severity"], c: string, subj: string, d: string) => void) {
+  const moving = new Set<string>();
+  const owned = new Set<string>();
+  for (const t of Object.values(state.tasks)) {
+    if (t.goal && ["running", "ready", "waiting"].includes(t.state)) moving.add(t.goal);
+  }
+  for (const it of Object.values(state.items)) {
+    if (it.state !== "queued" && it.state !== "sent") continue;
+    if (it.goal) owned.add(it.goal);
+    const tg = it.task ? state.tasks[it.task]?.goal : undefined;
+    if (tg) owned.add(tg);
+  }
+  for (const g of Object.values(state.goals)) {
+    if (g.state === "open" && !moving.has(g.id) && !owned.has(g.id)) {
+      add("error", "stalled-goal", g.id, "open goal with no running, ready or waiting task and no open owner item");
+    }
+  }
+}
+
+const oneLine =(s: string) => s.replace(/\s+/g, " ").trim();
 
 export function check(state: State, facts: Facts): Anomaly[] {
   const out: Anomaly[] = [];
@@ -131,6 +151,7 @@ export function check(state: State, facts: Facts): Anomaly[] {
       add("error", "stale-backend", "backend", last === null ? "a run is open and the backend never wrote" : `a run is open and the backend's last line is ${Math.floor((nowMs - last) / MIN)} min old`);
     }
   }
+  stalledGoals(state, add);
   for (const n of state.bypass) add("error", "bypass", `line:${n}`, "line without v after the tool took over the ledger");
   for (const b of state.bad) add(b.legacy ? "warn" : "error", "bad-line", `line:${b.line}`, b.reason);
   for (const t of Object.values(state.tasks)) {

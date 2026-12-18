@@ -45,6 +45,11 @@ function ledgerPath(dir: string): string {
   return p;
 }
 
+/** Throws LedgerError (exit 3) when the ledger file does not exist; only `append` creates it. */
+export function requireLedger(dir: string): void {
+  if (!fs.existsSync(ledgerPath(dir))) throw new LedgerError(`no ledger at ${path.join(realDir(dir), "ledger.jsonl")}; run 'ens append' to create it`);
+}
+
 /** Lines of the ledger (no trailing empty element). A missing ledger is empty. */
 export function readLines(dir: string): string[] {
   const p = ledgerPath(dir);
@@ -124,7 +129,10 @@ function breakIfStale(lock: string): boolean {
 
 function withLock<T>(root: string, fn: () => T): T {
   const lock = path.join(root, ".ledger.lock");
-  const deadline = Date.now() + LOCK_WAIT_MS;
+  // The 5 s budget is for a lock that does not move: it restarts whenever the holder changes, so a long
+  // queue of writers on a slow disk is served in turn while a stuck holder still ends in exit 3.
+  let deadline = Date.now() + LOCK_WAIT_MS;
+  let seen = "";
   for (;;) {
     try {
       fs.mkdirSync(lock, { mode: 0o755 });
@@ -132,6 +140,9 @@ function withLock<T>(root: string, fn: () => T): T {
     } catch (e: any) {
       if (e?.code !== "EEXIST") throw new LedgerError(`cannot create lock: ${e?.code ?? e}`);
       if (breakIfStale(lock)) continue;
+      let holder = "";
+      try { holder = fs.readFileSync(path.join(lock, "owner"), "utf8"); } catch { /* none yet */ }
+      if (holder !== seen) { seen = holder; deadline = Date.now() + LOCK_WAIT_MS; }
       if (Date.now() >= deadline) throw new LedgerError("ledger lock busy for 5 s");
       sleep(LOCK_RETRY_MS);
     }

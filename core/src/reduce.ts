@@ -1,5 +1,5 @@
 // reduce(lines) -> State. Pure: no clock, no I/O.
-import { isObj, parseTs, validateLine, EVENTS } from "./events.ts";
+import { isObj, parseTs, tooDeep, validateLine, EVENTS } from "./events.ts";
 import type { Obj } from "./events.ts";
 
 type Dict<T> = { [k: string]: T };
@@ -62,6 +62,7 @@ const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeo
 export function reduce(lines: string[]): State {
   const s = emptyState();
   let seenV = false;
+  let prevLegacy = false; // legacy-ness of the nearest earlier parseable line; an unparseable line inherits it
   let prevMs: number | null = null;
   let prevTs = "";
 
@@ -87,7 +88,11 @@ export function reduce(lines: string[]): State {
     if (raw.trim() === "") return;
     let o: unknown;
     try { o = JSON.parse(raw); } catch {
-      s.bad.push({ line: n, reason: "does not parse as JSON", legacy: false });
+      s.bad.push({ line: n, reason: "does not parse as JSON", legacy: prevLegacy });
+      return;
+    }
+    if (tooDeep(o)) {
+      s.bad.push({ line: n, reason: "nested too deeply", legacy: false });
       return;
     }
     if (!isObj(o) || typeof o.ev !== "string" || !isObj(o.d)) {
@@ -95,6 +100,7 @@ export function reduce(lines: string[]): State {
       return;
     }
     const legacy = !("v" in o);
+    prevLegacy = legacy;
     if (!legacy) seenV = true;
     else if (seenV) s.bypass.push(n);
 

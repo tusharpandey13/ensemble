@@ -10,7 +10,8 @@ const isRoot = typeof process.getuid === "function" && process.getuid() === 0;
 
 describe("C2 torn last line", { skip }, () => {
   const base = () => [L(10, "GoalAdded", { goal: "G1" }), L(9, "TaskAdded", { task: "G1.A", goal: "G1" }), L(8, "TaskReady", { task: "G1.A" })];
-  const torn = (cut = 40) => L(5, "Note", { kind: "k", text: "a longer payload that will be cut" }).slice(0, cut);
+  const tornLine = L(5, "Note", { kind: "k", text: "a longer payload that will be cut" }); // one clock read, so every torn() is identical
+  const torn = (cut = 40) => tornLine.slice(0, cut);
 
   it("state and check report one bad-line and keep going", () => {
     const d = tmp();
@@ -128,7 +129,7 @@ describe("C3 locks", { skip }, () => {
   });
 
   it("read commands ignore the lock entirely", () => {
-    const d = withLedger([L(5, "GoalAdded", { goal: "G1" })]);
+    const d = withLedger([L(5, "GoalAdded", { goal: "G1" }), L(5, "TaskAdded", { task: "G1.A", goal: "G1", state: "ready" })]);
     makeLock(d, process.pid, 60);
     for (const args of [["state"], ["check"], ["board"]]) assert.equal(ens(d, args).code, 0, args[0]);
   });
@@ -176,7 +177,7 @@ describe("C5 I/O failures", { skip }, () => {
   });
 
   it("read-only ledger: append exits 3 and leaves the file untouched; readers still work", { skip: isRoot && "running as root: permissions do not bind" }, () => {
-    const d = withLedger([L(5, "GoalAdded", { goal: "G1" })]);
+    const d = withLedger([L(5, "GoalAdded", { goal: "G1" }), L(5, "TaskAdded", { task: "G1.A", goal: "G1", state: "ready" })]);
     const before = fs.readFileSync(ledgerPath(d));
     fs.chmodSync(ledgerPath(d), 0o444);
     const r = append(d, "GoalAdded", { goal: "G2" });
@@ -223,7 +224,8 @@ describe("C5 I/O failures", { skip }, () => {
 
 describe("C6 clock", { skip }, () => {
   it("a line 10 minutes earlier than its predecessor is a time-backwards warning", () => {
-    const d = withLedger([L(30, "GoalAdded", { goal: "G1" }), L(20, "GoalAdded", { goal: "G2" }), L(30, "GoalAdded", { goal: "G3" })]);
+    const d = withLedger([L(30, "GoalAdded", { goal: "G1" }), L(20, "GoalAdded", { goal: "G2" }), L(30, "GoalAdded", { goal: "G3" }),
+      ...["G1", "G2", "G3"].map((g) => L(30, "TaskAdded", { task: `${g}.A`, goal: g, state: "ready" }))]);
     const r = check(d);
     assert.equal(r.code, 0, "a warning does not fail check");
     const hit = find(r, "time-backwards");
