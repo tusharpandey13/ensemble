@@ -20,23 +20,24 @@ Ensemble runs AI agents on long, complex work for one owner on one small server.
 1. One verifiable state machine: a pure Rust `step(state, event) → (state, effects)`, an outbox, Stateright on the real function. The TypeScript adapter and plugin hold no state.
 2. Chat is a Paseo agent with two tools, `status` and `submit`. No worker traffic reaches it. Rules change in chat after you confirm the exact wording.
 3. The kernel log is the only truth, with its own backup. A private state repo is a read-only view. GitHub is a one-way projection; your comments there are input.
-4. You're involved only for identity, blocking decisions, secrets and, as a last resort, manual steps. At most two sittings a day of 15-20 minutes. σ stays.
+4. You're involved only for identity, blocking decisions, secrets and, as a last resort, manual steps. At most two sittings a day of 15-20 minutes. σ stays. Before a program announces sittings or plans steps that need tests, a test notice has reached your phone and agents have a sanctioned way to run test suites and heavy jobs; without that, machine work lands on you.
 5. Planning, reviewing and deciding sit behind one interface. Warm or fresh agents: decided by measurement.
 6. Workers are Paseo agents, one per task attempt, isolated by the OS.
 7. You see the exact list of host changes before any root step.
 8. The repo is public; host details stay in a private appendix.
-9. **Priority uses idle capacity.** While the top goal waits only on you, lower goals use the box, and they yield the moment it can run.
+9. **Priority uses idle capacity.** While the top goal waits only on you, lower goals use the box, and they yield the moment it can run. An idle box while some goal has work that isn't waiting on a delivered owner item is a fault the coordinator owns.
 10. **Deploy repos merge on review and passing tests.** Only the deploy is gated, by a release window or your tap, after draining.
 11. **Unanswered decisions carry over.** A recommended option is taken for you only for decision kinds you list; the list starts empty. "you decide" takes it, but never for an irreversible option.
 12. **Every wait is a watch.** No clock wakes the oracle. The kernel wakes on log appends, host events, watched files and jobs, and the earliest deadline it computes from state; `Tick` drives the kernel, never an oracle call. The oracle is called only as an effect that needs judgment: planning, briefs, judging, writing cards.
+13. **The running system changes through one door.** Every change to skills, wakes, models or code is a change record with a metric, guards and a prepared revert, approved by its class; host and outward-facing changes are yours. See [EVOLUTION.md](EVOLUTION.md).
 
 ### Needed from you
 
 Reply like a sitting, e.g. "1A 2A 3A 4A 5A".
 
-1. **Stage A, the overnight skeleton** (below).
-   A) go after this review (suggested)
-   B) change its scope first
+1. **Build order** (below).
+   A) capabilities first, then parts replaced one at a time, then the effect-carrying parts as one verified unit (suggested)
+   B) Stage A as one build first
 2. **When plans start.**
    A) at once, unless a step is irreversible or the plan is over budget; your steps in it still wait for a sitting (suggested) <!-- polish:allow SESSION_REF,CONVERSATION --> <!-- polish:allow HISTORY_SELFREF -->
    B) every plan waits for your ok
@@ -57,7 +58,7 @@ Before Stage B you'll get the exact host-change list as its own card.
 
 - **Chat.** One reply to each message, worded by the kernel. What the kernel says unprompted comes batched: at most one batch every 10 minutes outside a sitting, never one per event.
 - **The board.** A pinned GitHub issue, edited only when something changes. Each goal's issue holds its plan and status. "?" returns the same text.
-- **Sittings.** At most two a day, only when something waits on you, with a time budget, grouped by place.
+- **Sittings.** At most two a day, only when something waits on you, with a time budget, grouped by place. Any message from you also opens one. An away window never holds back the emergency list.
 - **Phone.** A quiet "sitting ready". A loud notice only for a short, fixed list of emergencies.
 - **GitHub reactions** on your comments: 👀 noted, 👍 accepted, 🚀 done, 😕 unclear (with one reply).
 
@@ -154,11 +155,15 @@ Comments on PRs and goal issues work the same way.
 
 ## Build plan
 
-The kernel is reached by replacing the running bootstrap one part at a time, ranked in [REPLACEMENT.md](REPLACEMENT.md). The stages below list what the finished kernel holds.
+The kernel is reached while the bootstrap keeps running, in three parts (order in [REPLACEMENT.md](REPLACEMENT.md), method in [EVOLUTION.md](EVOLUTION.md)):
+
+1. **Capabilities first.** A sanctioned runner for tests and heavy jobs, and notice delivery that is tested at start. In the first run their absence caused most of the harm you saw: commands handed to you, and cards you were never told about.
+2. **Separable parts, one at a time.** The core (validated log, typed waits, budgets, checks), the wake gate, and the lead's validated `submit`. Each is a measured change: shadowed against the live log, then switched with a prepared revert.
+3. **The effect-carrying parts as one verified unit.** The run supervisor, outbox, sittings and admission are built together in Rust with Stateright on the real `step`, shadowed against the live log, and switched as one change. "Log before effect" holds only once every effect comes out of `step`, so swapping these one at a time would prove nothing.
+
+The stages below are content sets: what the finished kernel holds, grouped by the host changes each needs. They are not the build order.
 
 ### Stage A: overnight walking skeleton
-
-*Proposed, pending your go.*
 
 **In:**
 - the core crate (types, `step` and invariants for Stage A features), plus Stateright on small configs;
@@ -193,7 +198,7 @@ The kernel is reached by replacing the running bootstrap one part at a time, ran
 It starts after you approve the exact host-change list. It adds:
 - a separate worker user, through a pinned root wrapper with per-run memory caps;
 - the permission gate with its own fast judgment lane;
-- the job runner and CI results;
+- CI results (the job runner itself comes first: part 1 above);
 - identity, secret and manual steps with checks before and after;
 - the GitHub App, the state repo view and nightly log checks.
 
