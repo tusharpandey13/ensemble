@@ -5,7 +5,7 @@ description: Write the ensemble ledger and read derived views with the `ens` com
 
 # ens core
 
-`ens` owns every write to `$ENS_DIR/ledger.jsonl`. `ENS_DIR` comes from `--dir <path>`, else the environment variable. With neither, every command exits 3 ("ENS_DIR is not set") and uses nothing: there is no fallback to the current directory. After a restart, check that `ENS_DIR` is still set before you append. Full contract: `core/SPEC.md`.
+`ens` owns every write to `$ENS_DIR/ledger.jsonl`. `ENS_DIR` comes from `--dir <path>`, else the environment variable. With neither, every command exits 3 ("ENS_DIR is not set") and uses nothing: there is no fallback to the current directory. Each such refusal (unset, or not a ledger directory) also appends one short JSON line (at most 200 characters, no payload) to the file `ens-refused.log` in the `.paseo` directory of `$HOME` (only if that directory exists), or to `ENS_REFUSED_LOG` when that is an absolute path; a lead can arm a Sentinel `log_line` watch on that file to learn of a caller running without `ENS_DIR`. After a restart, check that `ENS_DIR` is still set before you append. Full contract: `core/SPEC.md`. <!-- polish:allow LOCAL_DOTDIR -->
 
 ## Commands
 
