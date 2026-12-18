@@ -28,6 +28,9 @@
     "code": "cleared-wait",
     "subject": "G2.T1"
    }
-  ]
+  ],
+  "remote": {
+   "/w/sub": "/w/parent"
+  }
  }
 }

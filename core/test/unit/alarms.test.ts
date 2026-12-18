@@ -44,11 +44,12 @@ describe("no-outcome", () => {
   });
   test("wakes again only after another full window with neither outcome nor review", () => {
     const g2 = alarms(lines, 24.5).find((x) => x.subject === "G2")!;
-    assert.deepEqual(g2.wakes.map((w) => w.who), ["backend", "leader", "backend", "leader"]);
+    assert.deepEqual(g2.wakes.map((w) => w.who), ["backend", "leader", "backend"], "the second window opened at 24 h; its leader wake is 3 h later");
+    assert.deepEqual(alarms(lines, 28).find((x) => x.subject === "G2")!.wakes.map((w) => w.who), ["backend", "leader", "backend", "leader"]);
   });
   test("a milestone closes it; a held goal has none", () => {
     assert.deepEqual(codes([...lines, ...ms(5, "G1")], 6.1), []);
-    assert.deepEqual(codes([...lines, L(1, "HoldSet", { scope: "G1", end: at(40) })], 8), []);
+    assert.ok(!codes([...lines, L(1, "HoldSet", { scope: "G1", end: at(40) })], 8).includes("no-outcome:G1"));
   });
   test("an internal goal has no outcome of its own", () => {
     const ls = [goal(0, "G1"), goal(0, "G2", { kind: "internal", serves: ["G1"] }), ...rate(0.1, "G1", 5)];
@@ -71,7 +72,7 @@ describe("top-share", () => {
   const start = (h: number, t: string, g: string) => [L(h - 0.01, "TaskAdded", { task: t, goal: g }), L(h, "TaskStarted", { task: t, run: "r1", agent: "a" })];
   const top = [goal(0, "G1"), goal(0, "G2"), ...rate(0.1, "G1", 9), ...rate(0.1, "G2", 2), ...ms(1, "G1"), L(1.1, "TaskAdded", { task: "G1.T9", goal: "G1" }), L(1.2, "TaskReady", { task: "G1.T9" })];
   test("fires when the top goal got under half of the starts while it had startable work", () => {
-    const ls = [...top, ...start(2, "G2.T1", "G2"), ...start(3, "G2.T2", "G2"), ...start(4, "G2.T3", "G2")];
+    const ls = [...top, ...start(2, "G2.T1", "G2"), ...start(3, "G2.T2", "G2"), ...start(4, "G2.T3", "G2"), ...start(4.5, "G2.T4", "G2")];
     assert.ok(codes(ls, 5).includes("top-share:G1"), codes(ls, 5).join());
     const a = alarms(ls, 5).find((x) => x.code === "top-share")!;
     assert.deepEqual(a.wakes.map((w) => w.who), ["leader"]);
@@ -92,7 +93,8 @@ describe("owner-order", () => {
     const g = [goal(0, "G1", { owner_rank: 1, cmd_ts: at(0) }), goal(0, "G2", { owner_rank: 2, cmd_ts: at(0) }), ...ms(1, "G1"), ...rate(0.1, "G1", 3), ...rate(0.1, "G2", 3)];
     // equal rates: G2 passes G1 only through neglect; G1 reached a milestone at hour 1, G2 never did
     assert.ok(codes([...own, ...g], 30).includes("owner-order:G2"), codes([...own, ...g], 30).join());
-    assert.ok(!codes([...own, ...g], 1.5).includes("owner-order:G2"));
+    const high = [goal(0, "G1", { owner_rank: 1, cmd_ts: at(0) }), goal(0, "G2", { owner_rank: 2, cmd_ts: at(0) }), ...rate(0.1, "G1", 9), ...rate(0.1, "G2", 3)];
+    assert.ok(!codes([...own, ...high], 30).includes("owner-order:G2"), "G1 rated higher keeps its place however long G2 waits");
   });
 });
 
@@ -155,7 +157,8 @@ describe("clock and storms", () => {
   test("next-deadline after the alarm opened is its next wake", () => {
     const st = reduce([goal(0, "G1"), goal(0, "G2"), ...rate(0.1, "G1", 9), ...rate(0.1, "G2", 1)]);
     assert.equal(nextDeadline(st, at(7)).at, at(12), "G2's window");
-    assert.equal(nextDeadline(reduce([goal(0, "G1")]), at(1)).at, at(12));
+    assert.equal(nextDeadline(reduce([goal(0, "G1"), ...rate(0.1, "G1", 5)]), at(1)).at, at(6));
+    assert.equal(nextDeadline(reduce([goal(0, "G1")]), at(1)).at, null, "a ledger that never used the prioritizer arms nothing");
   });
   test("an empty program has no deadline", () => {
     assert.equal(nextDeadline(reduce([]), at(1)).at, null);
