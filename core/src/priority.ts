@@ -262,8 +262,14 @@ function leafText(state: State, w: unknown): string {
 }
 
 /** The wait chain that blocks a goal: its longest-waiting task, then what that waits on, following task waits. Null when no task of the goal waits. */
-export function waitChain(state: State, goal: string): string | null {
-  const waiting = Object.values(state.tasks).filter((t) => t.goal === goal && t.state === "waiting" && t.wait !== null);
+export function waitingByGoal(state: State): { [goal: string]: Task[] } {
+  const out: { [goal: string]: Task[] } = Object.create(null);
+  for (const t of Object.values(state.tasks)) if (t.goal && t.state === "waiting" && t.wait !== null) (out[t.goal] ??= []).push(t);
+  return out;
+}
+
+export function waitChain(state: State, goal: string, index?: { [goal: string]: Task[] }): string | null {
+  const waiting = [...(index ? index[goal] ?? [] : Object.values(state.tasks).filter((t) => t.goal === goal && t.state === "waiting" && t.wait !== null))];
   if (waiting.length === 0) return null;
   waiting.sort((a, b) => (parseTs(a.waitTs) ?? 0) - (parseTs(b.waitTs) ?? 0));
   const nodes: string[] = [];

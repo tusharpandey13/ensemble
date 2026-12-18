@@ -6,7 +6,7 @@
 // full window with neither an outcome nor a review. So two runs of `check` an hour apart agree on what has already woken.
 import { isObj, parseTs, waitParts } from "./events.ts";
 import type { State } from "./reduce.ts";
-import { NO_OUTCOME_H, fmtIso, goalOfTask, isHeld, lastReachedAt, offsetMin, score, waitChain } from "./priority.ts";
+import { NO_OUTCOME_H, fmtIso, goalOfTask, isHeld, lastReachedAt, offsetMin, score, waitChain, waitingByGoal } from "./priority.ts";
 import { neglectOverrides, subNeglect } from "./tree.ts";
 import type { Sub, Tree } from "./tree.ts";
 
@@ -101,6 +101,7 @@ export function alarmSet(state: State, now: string, ctx: Ctx = {}): AlarmSet {
   }
 
   // --- no-outcome
+  const waitIndex = waitingByGoal(state);
   for (const s of rk.ranked) {
     if (s.kind === "internal") continue;
     const sub = tree?.subs[s.goal];
@@ -123,7 +124,7 @@ export function alarmSet(state: State, now: string, ctx: Ctx = {}): AlarmSet {
       else ws.push({ ms: fire + LEADER_DELAY_H * H, who: "leader" });
       return ws.filter((w, i, a) => a.findIndex((x) => x.who === w.who && x.ms === w.ms) === i);
     });
-    const chain = waitChain(state, s.goal);
+    const chain = waitChain(state, s.goal, waitIndex);
     const detail = `no outcome for ${Math.floor(s.neglect_h)}h (limit ${W}h${isTop ? ", top goal" : ""})${worst ? `; neglected in the sub-ledger: ${worst}` : ""}${chain ? `; waits: ${chain}` : ""}`;
     out.push({ code: "no-outcome", goal: s.goal, subject: s.goal, detail, openedMs: sinceMs + W * H, wakes: sc.wakes.map((w) => mkWake(now, w)) });
     if (sc.next !== null) dl(sc.next, `next wake on ${s.goal}`);
