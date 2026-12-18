@@ -1,0 +1,33 @@
+name: ens core tests
+
+# The e2e and chaos suites (50 concurrent writers, a 100 000-line ledger) are too heavy for the
+# shared development host, so they run here. Unit tests are light and may also run locally.
+
+on:
+  push:
+    branches: ["core/**"]
+    paths: ["core/**", ".github/workflows/core-tests.yml"]
+  pull_request:
+    paths: ["core/**", ".github/workflows/core-tests.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Unit
+        run: node --test "core/test/unit/*.test.ts"
+      - name: E2E and chaos
+        run: node --test "core/test/e2e/*.test.ts" "core/test/chaos/*.test.ts"
