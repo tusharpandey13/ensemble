@@ -132,10 +132,12 @@ function main(argv: string[]): number {
       const cfg = needCfg || pos[0] === "OwnerItemQueued" ? readConfig(dir) : null;
       const mode = prioMode(cfg);
       if (mode !== "off") {
-        let rule = ownerItemRules(pos[0], d);
-        if (!rule && pos[0] === "OwnerItemQueued" && typeof d.item === "string" && reduce(readLines(dir)).items[d.item]) rule = `d.item: ${quote(d.item)} is already in the ledger; an item id is used once, take the next free one`;
-        if (rule && mode === "enforce") return reject(rule);
-        if (rule) process.stderr.write(`ens: warning: ${rule} (the line is written; set "prioritizer":"enforce" in ens.config.json to reject it)\n`);
+        const rules: string[] = [];
+        const r1 = ownerItemRules(pos[0], d);
+        if (r1) rules.push(r1);
+        if (pos[0] === "OwnerItemQueued" && typeof d.item === "string" && reduce(readLines(dir)).items[d.item]) rules.push(`d.item: ${quote(d.item)} is already in the ledger; an item id is used once, take the next free one`);
+        if (rules.length > 0 && mode === "enforce") return reject(rules[0]);
+        for (const rule of rules) process.stderr.write(`ens: warning: ${rule} (the line is written; set "prioritizer":"enforce" in ens.config.json to reject it)\n`);
       }
       for (const p of waitFilePaths(d.on)) {
         if (!confined(dir, p, cfg)) return reject(`d.on.file: must stay inside ENS_DIR or a root listed in ENS_DIR/ens.config.json, got ${quote(p)}`);

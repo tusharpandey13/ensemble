@@ -43,7 +43,7 @@ describe("p1b next-deadline and alarms through the CLI", { skip }, () => {
     writeLedger(d, [L(1500, "GoalAdded", { goal: "G1", text: "a" }), ...rate(1499, "G1", 5), L(1498, "TaskAdded", { task: "G1.T1", goal: "G1" }), L(1497, "TaskReady", { task: "G1.T1" })]);
     const r = ens(d, ["check"]);
     assert.match(r.out, /^alarm no-outcome G1 no outcome for 2[45]h/m);
-    assert.equal(r.code, 0, "an alarm is not an error: the exit code stays 0");
+    assert.doesNotMatch(r.out, /^error no-outcome/m, "an alarm is not an error (other errors, like the ready task nobody started, still set the exit code)");
   });
   it("an old ledger that never used the prioritizer sees none of it", () => {
     const d = tmp();
