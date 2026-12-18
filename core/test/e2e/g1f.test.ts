@@ -17,7 +17,7 @@ function setup(mode: string | null, scope: boolean) {
   if (mode) fs.writeFileSync(path.join(dir, "ens.config.json"), JSON.stringify({ prioritizer: mode }));
   if (scope) {
     fs.mkdirSync(path.join(dir, "evolve"));
-    fs.writeFileSync(path.join(dir, "evolve", "active.json"), JSON.stringify({ version: 3, rule_version: 1, scopes: { review: { model: MODEL, ch_id: "CH-1", champion: BLOCK, challenger: null } } }));
+    fs.writeFileSync(path.join(dir, "evolve", "active.json"), JSON.stringify({ version: 3, rule_version: 1, scopes: { "review/opus": { model: MODEL, ch_id: "CH-1", champion: BLOCK, challenger: null } } }));
   }
   return dir;
 }
@@ -68,9 +68,27 @@ describe("g1f runner", { skip }, () => {
 describe("g1f seal needs an agent run of a scoped class", { skip }, () => {
   it("scoped class, agent run, no seal: rejected", () => {
     const dir = setup("enforce", true);
-    const r = start(dir, { agent: AGENT, task_class: "review" });
+    const r = start(dir, { agent: AGENT, task_class: "review", model: MODEL });
     assert.equal(r.code, 2);
     assert.match(r.err, /BriefSealed/);
+  });
+  it("the same class on another model family, or an unknown or missing model, needs no seal", () => {
+    const dir = setup("enforce", true);
+    assert.equal(start(dir, { agent: AGENT, task_class: "review", model: "claude-sonnet-5-5" }).code, 0);
+    assert.equal(start(dir, { agent: AGENT, task_class: "review", model: "mystery-1" }, "G1.T2").code, 0);
+    assert.equal(start(dir, { agent: AGENT, task_class: "review" }, "G1.T3").code, 0);
+  });
+  it("the family is matched case-insensitively inside the model id", () => {
+    const dir = setup("enforce", true);
+    const r = start(dir, { agent: AGENT, task_class: "review", model: "Anthropic.CLAUDE-OPUS-9" });
+    assert.equal(r.code, 2);
+    assert.match(r.err, /BriefSealed/);
+  });
+  it("the missing task_class error lists class/family keys", () => {
+    const dir = setup("enforce", true);
+    const r = start(dir, { agent: AGENT, model: MODEL });
+    assert.equal(r.code, 2);
+    assert.match(r.err, /review\/opus/);
   });
   it("another class needs no seal", () => {
     const dir = setup("enforce", true);
@@ -79,7 +97,7 @@ describe("g1f seal needs an agent run of a scoped class", { skip }, () => {
   });
   it("an owner run (even of the scoped class) needs no seal", () => {
     const dir = setup("enforce", true);
-    assert.equal(start(dir, { agent: "backend", runner: "owner", task_class: "review" }).code, 0);
+    assert.equal(start(dir, { agent: "backend", runner: "owner", task_class: "review", model: MODEL }).code, 0);
     assert.equal(start(dir, { agent: "mac-job x", runner: "job" }, "G1.T2").code, 0);
   });
   it("an agent run with no task_class: warns in warn mode (written), rejected in enforce mode", () => {
@@ -94,7 +112,7 @@ describe("g1f seal needs an agent run of a scoped class", { skip }, () => {
   });
   it("a scoped class in warn mode is still rejected (enforce needed)", () => {
     const dir = setup("warn", true);
-    const r = start(dir, { agent: AGENT, task_class: "review" });
+    const r = start(dir, { agent: AGENT, task_class: "review", model: MODEL });
     assert.equal(r.code, 2);
     assert.match(r.err, /enforce/);
   });

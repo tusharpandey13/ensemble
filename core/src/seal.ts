@@ -12,7 +12,7 @@ export class AlreadySealed extends Error {}
 
 export type Block = { trait_set: string; block: string };
 export type Scope = { model: string; ch_id: string; champion: Block; challenger: Block | null };
-/** none: no file. bad: unreadable, unparseable or an unknown version. ok: scopes keyed by task class. */
+/** none: no file. bad: unreadable, unparseable or an unknown version. ok: scopes keyed by `<task class>/<model family>`. */
 export type Active = { kind: "none" } | { kind: "bad" } | { kind: "ok"; rule_version: number; scopes: { [cls: string]: Scope } };
 
 export type Seal = { task: string; run: string; trait_set: string; ch_id?: string; rule_version?: number; model: string; brief_hash?: string; planted?: string; store_unreadable?: boolean };
@@ -36,6 +36,19 @@ export function parseActive(text: string | null | undefined): Active {
 }
 
 export const scopesActive = (a: Active) => a.kind === "ok" && Object.keys(a.scopes).length > 0;
+
+export const FAMILIES = ["opus", "sonnet", "haiku"];
+/** The model family: opus, sonnet or haiku, found case-insensitively as a substring of the model id. Undefined when unknown. */
+export function modelFamily(model: unknown): string | undefined {
+  if (typeof model !== "string") return undefined;
+  const m = model.toLowerCase();
+  return FAMILIES.find((f) => m.includes(f));
+}
+/** The scope key `<class>/<family>`; undefined for an unknown family. */
+export function scopeKey(cls: unknown, model: unknown): string | undefined {
+  const f = modelFamily(model);
+  return typeof cls === "string" && f ? `${cls}/${f}` : undefined;
+}
 
 /** u = sha256(ch_id + task)[0:8] / 2^32: the challenger arm when u < 0.5. */
 export function inChallenger(chId: string, task: string): boolean {
@@ -69,8 +82,9 @@ export function decide(i: DecideIn): Choice {
   const a = i.active;
   if (a.kind === "bad") return { ...NONE, store_unreadable: true };
   if (a.kind === "none") return NONE;
-  const scope = i.cls !== "other" ? a.scopes[i.cls] : undefined;
-  const mine = scope && scope.model === i.model ? scope : undefined;
+  const key = i.cls !== "other" ? scopeKey(i.cls, i.model) : undefined;
+  const scope = key !== undefined ? a.scopes[key] : undefined;
+  const mine = scope;
   const pick = (s: Scope, b: Block): Choice => ({ trait_set: b.trait_set, ch_id: s.ch_id, rule_version: a.rule_version, block: b.block });
   if (i.planted) {
     // The arm is forced. The host guard and the scorer's cross-check cover who may do this.
@@ -119,7 +133,9 @@ export function startSealCheck(d: { [k: string]: any }, all: Seal[], active: Act
   // A run with no Paseo agent (owner, job, sitting, backend) is never sealed.
   if (d.runner !== undefined && d.runner !== "agent") return { copy: {} };
   const seal = findSeal(all, task, run);
-  const scoped = typeof d.task_class === "string" && active.kind === "ok" && Object.hasOwn(active.scopes, d.task_class);
+  // The family comes from the run's sealed model, else the line's own model.
+  const key = scopeKey(d.task_class, seal ? seal.model : d.model);
+  const scoped = key !== undefined && active.kind === "ok" && Object.hasOwn(active.scopes, key);
   if (scoped && !enforce) return { error: 'a scope is active: ens.config.json must set "prioritizer":"enforce"' };
   if (scopesActive(active) && typeof d.task_class !== "string") {
     const m = `d.task_class: required while a scope is active (${Object.keys((active as { scopes: object }).scopes).join(", ")}); the run cannot be classed`;

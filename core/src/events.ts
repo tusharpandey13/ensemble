@@ -57,7 +57,7 @@ export const RE_UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F
 /** Set by code only. On TaskStarted: the fields copied from the seal (arm and p_arm are never on any line). On RunEnded: the numbers read from the transcript. */
 export const CODE_ONLY: { [ev: string]: string[] } = {
   TaskStarted: ["arm", "trait_set", "ch_id", "p_arm", "rule_version"],
-  RunEnded: ["cost", "api_ms", "tokens", "lines", "cost_missing", "session_shared"],
+  RunEnded: ["cost", "api_ms", "tokens", "lines", "cost_missing", "cost_partial", "session_shared"],
 };
 
 export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null), {
@@ -74,7 +74,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   TaskFailed: B({ task: "task", why: "s" }),
   TaskCancelled: B({ task: "task" }, { cmd_ts: "s" }),
   PlanningMiss: B({ task: "task" }, { item: "item" }),
-  RunEnded: B({ task: "task", run: "run", status: "e:done|needs_owner|needs_job|blocked_by|failed" }, { commit: "s", commits: "[s]", verdict: "s", exit: "int", tests: "tests", cost: "n", agent: "s", session: "uuid", api_ms: "n", tokens: "tokens", lines: "lines", cost_missing: "b", session_shared: "b" }),
+  RunEnded: B({ task: "task", run: "run", status: "e:done|needs_owner|needs_job|blocked_by|failed" }, { commit: "s", commits: "[s]", verdict: "s", exit: "int", tests: "tests", cost: "n", agent: "s", session: "uuid", api_ms: "n", tokens: "tokens", lines: "lines", cost_missing: "b", cost_partial: "b", session_shared: "b" }),
   RunLost: B({ task: "task", run: "run" }),
   RunError: B({ task: "task", run: "run" }),
   RunStopped: B({ task: "task", run: "run" }),

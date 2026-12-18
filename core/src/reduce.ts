@@ -41,7 +41,7 @@ export type Run = {
   exit?: number; tests?: { passed: number; failed: number }; cost?: number;
   task_class?: string; model?: string; effort?: string; skill?: string; brief?: string; skill_hash?: string; brief_hash?: string; // from TaskStarted
   runner?: string; // TaskStarted: agent (default), owner, job, sitting or backend
-  session?: string; api_ms?: number; tokens?: Obj; lines?: Obj; cost_missing?: boolean; session_shared?: boolean; // from RunEnded
+  session?: string; api_ms?: number; tokens?: Obj; lines?: Obj; cost_missing?: boolean; cost_partial?: boolean; session_shared?: boolean; // from RunEnded
 };
 export type Item = {
   id: string; state: string; ts: string; kind?: string; title?: string; place?: string;
@@ -315,6 +315,7 @@ export function reduce(lines: string[]): State {
           if (isObj(d.tokens)) r.tokens = d.tokens;
           if (isObj(d.lines)) r.lines = d.lines;
           if (d.cost_missing === true) r.cost_missing = true;
+          if (d.cost_partial === true) r.cost_partial = true;
           if (d.session_shared === true) r.session_shared = true;
           if (isObj(d.tests) && typeof d.tests.passed === "number" && typeof d.tests.failed === "number") r.tests = { passed: d.tests.passed, failed: d.tests.failed };
         }
