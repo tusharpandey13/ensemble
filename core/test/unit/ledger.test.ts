@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { appendLine, breakIfStale, readLines, nowIso, statFile, confined, writeBoard } from "../../src/ledger.ts";
+import { AppendRefused, appendLine, breakIfStale, readLines, nowIso, statFile, confined, writeBoard } from "../../src/ledger.ts";
 import { parseTs } from "../../src/events.ts";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "ens-ledger-"));
@@ -117,4 +117,15 @@ test("stale-lock race: a lock swapped in by a rival is put back, not destroyed",
   });
   assert.equal(retry, true);
   assert.equal(fs.readFileSync(path.join(lock, "owner"), "utf8").split(" ")[0], String(process.pid));
+});
+
+test("appendLine with a builder runs under the lock on the current lines, returns the line, and a throw writes nothing", () => {
+  const d = tmp();
+  appendLine(d, '{"a":1}');
+  const line = appendLine(d, (lines) => `{"n":${lines.length}}`);
+  assert.equal(line, '{"n":1}');
+  assert.deepEqual(readLines(d), ['{"a":1}', '{"n":1}']);
+  assert.throws(() => appendLine(d, () => { throw new AppendRefused("no"); }), AppendRefused);
+  assert.equal(readLines(d).length, 2);
+  assert.equal(fs.existsSync(path.join(d, ".ledger.lock")), false);
 });

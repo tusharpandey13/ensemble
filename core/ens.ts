@@ -1,5 +1,5 @@
 // ens CLI: argument parsing, exit codes, nothing else.
-import { buildLine, crossCheck, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, parseTs, quote, validateEvent, ownerItemRules, waitFilePaths, waitLedgers, waitPins } from "./src/events.ts";
+import { itemIdsSeen, nextItemId, buildLine, crossCheck, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, parseTs, quote, validateEvent, ownerItemRules, waitFilePaths, waitLedgers, waitPins } from "./src/events.ts";
 import { reduce } from "./src/reduce.ts";
 import type { State } from "./src/reduce.ts";
 import { check, filesToStat, needsPins } from "./src/check.ts";
@@ -10,7 +10,7 @@ import { alarmSet, nextDeadline } from "./src/alarms.ts";
 import { loadTree, neglectOverrides } from "./src/tree.ts";
 import type { Tree } from "./src/tree.ts";
 import { inGoalTree, ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
-import { LedgerError, appendLine, confined, nowIso, prioMode, readConfig, readLines, readOther, readPinsFile, requireLedger, statFile, treeIo, writeBoard } from "./src/ledger.ts";
+import { AppendRefused, LedgerError, appendLine, confined, nowIso, prioMode, readConfig, readLines, readOther, readPinsFile, requireLedger, statFile, treeIo, writeBoard } from "./src/ledger.ts";
 
 const USAGE = `usage:
   ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]
@@ -124,7 +124,9 @@ function main(argv: string[]): number {
       try { d = JSON.parse(pos[1]); } catch { return reject(`d: not valid JSON: ${quote(pos[1])}`); }
       if (tooDeep(d)) return reject("d: nested too deeply (at most 32 levels)");
       let ids: ReturnType<typeof legacyIds> | undefined;
-      const err = validateEvent(by, pos[0], d, false, () => (ids ??= legacyIds(readLines(dir))));
+      // OwnerItemQueued without d.item: the tool allocates the id under the lock; validate the rest with a stand-in.
+      const allocate = pos[0] === "OwnerItemQueued" && isObj(d) && !Object.prototype.hasOwnProperty.call(d, "item");
+      const err = validateEvent(by, pos[0], allocate ? { ...(d as object), item: "I0" } : d, false, () => (ids ??= legacyIds(readLines(dir))));
       if (err) return reject(err);
       if (!isObj(d)) return reject("d: must be a JSON object");
       const forLedger = isObj(d.for) ? [String(d.for.ledger)] : [];
@@ -135,7 +137,6 @@ function main(argv: string[]): number {
         const rules: string[] = [];
         const r1 = ownerItemRules(pos[0], d);
         if (r1) rules.push(r1);
-        if (pos[0] === "OwnerItemQueued" && typeof d.item === "string" && reduce(readLines(dir)).items[d.item]) rules.push(`d.item: ${quote(d.item)} is already in the ledger; an item id is used once, take the next free one`);
         if (rules.length > 0 && mode === "enforce") return reject(rules[0]);
         for (const rule of rules) process.stderr.write(`ens: warning: ${rule} (the line is written; set "prioritizer":"enforce" in ens.config.json to reject it)\n`);
       }
@@ -169,12 +170,29 @@ function main(argv: string[]): number {
         const pcfg = readConfig(dir);
         if (!confined(dir, String(d.ledger), pcfg)) return reject(`d.ledger: must lie inside ENS_DIR or a root listed in ENS_DIR/ens.config.json, got ${quote(d.ledger)}`);
       }
-      const line = buildLine(nowIso(), by, pos[0], d);
-      if (lineTooLong(line)) return reject("line: longer than 16 KiB; shorten the text fields");
-      appendLine(dir, line, () => {
-        const { state, facts, anomalies } = load(dir);
-        writeBoard(dir, board(state, anomalies, facts.now, facts.prioritizer === "enforce", facts.tree, facts.tauHours));
-      });
+      const dd = d;
+      const build = (lines: string[]) => {
+        let item = dd.item;
+        if (pos[0] === "OwnerItemQueued") {
+          // Under the lock: an id is used once (always enforced), and a missing one is the next free id.
+          const seen = itemIdsSeen(lines);
+          if (allocate) item = nextItemId(seen);
+          else if (typeof item === "string" && seen.has(item)) throw new AppendRefused(`d.item: ${quote(item)} is already in the ledger; an item id is used once, the next free id is ${nextItemId(seen)} (or leave d.item out and use the id ens prints)`);
+        }
+        const line = buildLine(nowIso(), by, pos[0], allocate ? { item, ...dd } : dd);
+        if (lineTooLong(line)) throw new AppendRefused("line: longer than 16 KiB; shorten the text fields");
+        return line;
+      };
+      let line: string;
+      try {
+        line = appendLine(dir, pos[0] === "OwnerItemQueued" ? build : build([]), () => {
+          const { state, facts, anomalies } = load(dir);
+          writeBoard(dir, board(state, anomalies, facts.now, facts.prioritizer === "enforce", facts.tree, facts.tauHours));
+        });
+      } catch (e) {
+        if (e instanceof AppendRefused) return reject(e.message);
+        throw e;
+      }
       out(line);
       return 0;
     }

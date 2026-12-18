@@ -5,6 +5,8 @@ import { parsePins } from "./pins.ts";
 import type { Io } from "./tree.ts";
 
 export class LedgerError extends Error {}
+/** Thrown by an append builder (under the lock) to refuse the line: the CLI reports it as a rejection (exit 2). */
+export class AppendRefused extends Error {}
 
 const LOCK_WAIT_MS = 5000;
 const LOCK_RETRY_MS = 20;
@@ -237,7 +239,8 @@ function withLock<T>(root: string, fn: () => T): T {
 }
 
 /** Append one line under the lock: repair a torn tail, one O_APPEND write, fsync. */
-export function appendLine(dir: string, line: string, afterWrite?: () => void): void {
+export function appendLine(dir: string, lineOrBuild: string | ((lines: string[]) => string), afterWrite?: () => void): string {
+  let line = "";
   const p = ledgerPath(dir);
   const root = path.dirname(p);
   withLock(root, () => {
@@ -255,6 +258,8 @@ export function appendLine(dir: string, line: string, afterWrite?: () => void): 
     } catch (e: any) {
       if (e?.code !== "ENOENT") throw new LedgerError(`cannot stat ledger: ${e?.code ?? e}`);
     }
+    // A builder runs under the lock on the ledger as it is now: it may fill in an id or throw to refuse the line.
+    line = typeof lineOrBuild === "string" ? lineOrBuild : lineOrBuild(readLines(dir));
     const buf = Buffer.from(prefix + line + "\n", "utf8");
     let fd: number;
     try {
@@ -272,6 +277,7 @@ export function appendLine(dir: string, line: string, afterWrite?: () => void): 
       try { afterWrite(); } catch (e: any) { process.stderr.write(`ens: warning: board not updated: ${String(e?.message ?? e).slice(0, 200)}\n`); }
     }
   });
+  return line;
 }
 
 /** Replace BOARD.md atomically: temp file in the same folder, then rename. */
