@@ -1,0 +1,33 @@
+{
+ "id": 18,
+ "name": "mode-off-shadow",
+ "title": "\"wake\":\"off\" gives mode off and the module sends nothing; \"shadow\" logs and sends nothing",
+ "level": "core+module",
+ "config_exact": true,
+ "module_only": [],
+ "steps": [
+  {
+   "label": "off",
+   "now": "2026-12-19T10:20:00+05:30",
+   "config": {},
+   "expect": {
+    "mode": "off"
+   }
+  },
+  {
+   "label": "shadow",
+   "now": "2026-12-19T10:21:00+05:30",
+   "config": {
+    "wake": "shadow"
+   },
+   "expect": {
+    "mode": "shadow"
+   }
+  }
+ ],
+ "module": {
+  "expect": {
+   "total": 0
+  }
+ }
+}

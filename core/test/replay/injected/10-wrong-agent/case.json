@@ -1,0 +1,22 @@
+{
+ "id": 10,
+ "name": "wrong-agent",
+ "title": "Backend A's TaskDone clears backend B's wait: only B is woken",
+ "level": "core",
+ "module_only": [],
+ "steps": [
+  {
+   "label": "s",
+   "now": "2026-12-19T10:20:00+05:30",
+   "expect": {
+    "wakes": [
+     {
+      "kind": "cleared-wait",
+      "to": "backend:G2",
+      "subject": "G2.B"
+     }
+    ]
+   }
+  }
+ ]
+}

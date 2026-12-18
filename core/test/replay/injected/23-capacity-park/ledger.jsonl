@@ -1,0 +1,7 @@
+{"ts":"2026-12-19T10:00:00+05:30","by":"backend","ev":"GoalAdded","d":{"goal":"G1","text":"goal G1"},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.A","goal":"G1","title":"task G1.A"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskStarted","d":{"task":"G1.A","run":"r1","agent":"11111111-1111-4111-8111-111111111111"},"v":1}
+{"ts":"2026-12-19T10:03:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.B","goal":"G1","title":"task G1.B"},"v":1}
+{"ts":"2026-12-19T10:03:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.C","goal":"G1","title":"task G1.C"},"v":1}
+{"ts":"2026-12-19T10:04:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.B","on":{"task":"G1.C"}},"v":1}
+{"ts":"2026-12-19T10:10:00+05:30","by":"backend","ev":"TaskDone","d":{"task":"G1.C","check":"ok"},"v":1}

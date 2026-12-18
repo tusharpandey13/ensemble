@@ -1,0 +1,19 @@
+{
+  "ledger": "platform",
+  "source": "WAKE-GATE-SPEC.md r2 section 5.1 (must catch, re-scored for parking). Times are IST (+05:30). The window is the range in which the reason's `since` must fall; the replay also accepts a key of the same subject that was open at the incident time.",
+  "incidents": [
+    { "id": 1, "title": "G3.T2 cleared when TESTrun was pinned (picked up 64 min later)", "kind": "known-miss", "subjects": ["G3.T2"], "at": "2026-12-18T10:06:00+05:30", "spanMin": 90, "line": 759, "why": "free-text wait: a wait on free text is not a reason (spec 2.3, 'Not a reason')" },
+    { "id": 2, "title": "S1 <-> G3.J1 wait cycle (picked up about 20 h later)", "kind": "known-miss", "subjects": ["S1", "G3.J1"], "at": "2026-12-18T10:00:00+05:30", "spanMin": 1500, "line": 760, "why": "`stuck` reasons are Later (spec 9): the legacy lines have no `produces` link" },
+    { "id": "L522", "title": "G4.T4c free-text wait (spec known miss)", "kind": "known-miss", "subjects": ["G4.T4c"], "at": "2026-12-17T12:00:00+05:30", "spanMin": 1440, "line": 522, "why": "free-text wait" },
+    { "id": 3, "title": "G3.IA4 cleared 19:35 (G3 run limit and hold)", "kind": "cleared-wait", "expect": "caught-or-parked", "subjects": ["G3.IA4"], "from": "2026-12-18T19:30:00+05:30", "to": "2026-12-18T19:40:00+05:30" },
+    { "id": 4, "title": "G3.IA6 cleared 19:35", "kind": "cleared-wait", "expect": "caught-or-parked", "subjects": ["G3.IA6"], "from": "2026-12-18T19:30:00+05:30", "to": "2026-12-18T19:40:00+05:30" },
+    { "id": 5, "title": "G6.T5u cleared 19:39", "kind": "cleared-wait", "expect": "caught-or-parked", "subjects": ["G6.T5u"], "from": "2026-12-18T19:34:00+05:30", "to": "2026-12-18T19:44:00+05:30" },
+    { "id": 6, "title": "G7.J1 cleared 21:15", "kind": "cleared-wait", "expect": "caught-or-parked", "subjects": ["G7.J1"], "from": "2026-12-18T21:10:00+05:30", "to": "2026-12-18T21:20:00+05:30" },
+    { "id": 7, "title": "G4.T17 cleared 21:01", "kind": "cleared-wait", "expect": "caught-or-parked", "subjects": ["G4.T17"], "from": "2026-12-18T20:56:00+05:30", "to": "2026-12-18T21:06:00+05:30" },
+    { "id": 8, "title": "G1.T7 on G5.T16 cleared 22:12:43 (5 h 20 min)", "kind": "cleared-wait", "expect": "caught", "reminder": true, "subjects": ["G1.T7"], "from": "2026-12-18T22:12:00+05:30", "to": "2026-12-18T22:14:00+05:30" },
+    { "id": 9, "title": "G7.T3h on G7.J1 cleared about 21:40", "kind": "cleared-wait", "expect": "caught", "reminder": true, "subjects": ["G7.T3h"], "from": "2026-12-18T21:20:00+05:30", "to": "2026-12-18T22:00:00+05:30" },
+    { "id": "10a", "title": "G11.T24 cleared 01:59", "kind": "cleared-wait", "expect": "caught", "reminder": true, "subjects": ["G11.T24"], "from": "2026-12-19T01:50:00+05:30", "to": "2026-12-19T02:10:00+05:30" },
+    { "id": "10b", "title": "G11.T22 cleared 02:48", "kind": "cleared-wait", "expect": "caught", "reminder": true, "subjects": ["G11.T22"], "from": "2026-12-19T02:38:00+05:30", "to": "2026-12-19T02:58:00+05:30" },
+    { "id": 11, "title": "R2: HoldSet G3.IA5 end 20:30 gives deadline:G3.IA5 at 20:30", "kind": "deadline", "expect": "caught", "subjects": ["G3.IA5"], "from": "2026-12-18T20:25:00+05:30", "to": "2026-12-18T20:35:00+05:30" }
+  ]
+}

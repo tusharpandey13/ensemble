@@ -1,0 +1,29 @@
+{
+ "id": 13,
+ "name": "fifty-reasons",
+ "title": "50 reasons for one agent in 1 min: one message with 50 lines",
+ "level": "core+module",
+ "module_only": [
+  "the 64 KiB cap with '+N more: ens wakes' is the module's text builder"
+ ],
+ "steps": [
+  {
+   "label": "s",
+   "now": "2026-12-19T10:11:00+05:30",
+   "expect": {
+    "n_wakes": 50
+   }
+  }
+ ],
+ "module": {
+  "expect": {
+   "total": 1,
+   "messages": [
+    {
+     "kind": "new",
+     "keys": 50
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,62 @@
+{
+ "id": 7,
+ "name": "state-lost",
+ "title": "state.json is lost: every open reason is sent once, none twice in the next 30 min",
+ "level": "core+module",
+ "module_only": [],
+ "steps": [
+  {
+   "label": "s0",
+   "now": "2026-12-19T10:20:00+05:30",
+   "expect": {
+    "n_wakes": 4
+   }
+  },
+  {
+   "label": "lost",
+   "now": "2026-12-19T10:21:00+05:30",
+   "expect": {
+    "n_wakes": 4
+   }
+  },
+  {
+   "label": "s2",
+   "now": "2026-12-19T10:30:00+05:30",
+   "expect": {
+    "n_wakes": 4
+   }
+  },
+  {
+   "label": "s3",
+   "now": "2026-12-19T10:40:00+05:30",
+   "expect": {
+    "n_wakes": 4
+   }
+  },
+  {
+   "label": "s4",
+   "now": "2026-12-19T10:50:00+05:30",
+   "expect": {
+    "n_wakes": 4
+   }
+  }
+ ],
+ "module": {
+  "ops": {
+   "lost": "lose-state"
+  },
+  "expect": {
+   "total": 2,
+   "messages": [
+    {
+     "kind": "new",
+     "keys": 4
+    },
+    {
+     "kind": "new",
+     "keys": 4
+    }
+   ]
+  }
+ }
+}

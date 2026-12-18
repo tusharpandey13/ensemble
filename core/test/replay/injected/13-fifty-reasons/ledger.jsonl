@@ -1,0 +1,103 @@
+{"ts":"2026-12-19T10:00:00+05:30","by":"backend","ev":"GoalAdded","d":{"goal":"G1","text":"goal G1"},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.GATE","goal":"G1","title":"task G1.GATE"},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W1","goal":"G1","title":"task G1.W1"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W1","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W2","goal":"G1","title":"task G1.W2"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W2","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W3","goal":"G1","title":"task G1.W3"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W3","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W4","goal":"G1","title":"task G1.W4"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W4","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W5","goal":"G1","title":"task G1.W5"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W5","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W6","goal":"G1","title":"task G1.W6"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W6","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W7","goal":"G1","title":"task G1.W7"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W7","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W8","goal":"G1","title":"task G1.W8"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W8","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W9","goal":"G1","title":"task G1.W9"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W9","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W10","goal":"G1","title":"task G1.W10"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W10","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W11","goal":"G1","title":"task G1.W11"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W11","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W12","goal":"G1","title":"task G1.W12"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W12","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W13","goal":"G1","title":"task G1.W13"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W13","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W14","goal":"G1","title":"task G1.W14"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W14","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W15","goal":"G1","title":"task G1.W15"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W15","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W16","goal":"G1","title":"task G1.W16"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W16","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W17","goal":"G1","title":"task G1.W17"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W17","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W18","goal":"G1","title":"task G1.W18"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W18","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W19","goal":"G1","title":"task G1.W19"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W19","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W20","goal":"G1","title":"task G1.W20"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W20","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W21","goal":"G1","title":"task G1.W21"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W21","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W22","goal":"G1","title":"task G1.W22"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W22","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W23","goal":"G1","title":"task G1.W23"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W23","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W24","goal":"G1","title":"task G1.W24"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W24","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W25","goal":"G1","title":"task G1.W25"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W25","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W26","goal":"G1","title":"task G1.W26"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W26","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W27","goal":"G1","title":"task G1.W27"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W27","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W28","goal":"G1","title":"task G1.W28"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W28","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W29","goal":"G1","title":"task G1.W29"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W29","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W30","goal":"G1","title":"task G1.W30"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W30","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W31","goal":"G1","title":"task G1.W31"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W31","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W32","goal":"G1","title":"task G1.W32"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W32","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W33","goal":"G1","title":"task G1.W33"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W33","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W34","goal":"G1","title":"task G1.W34"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W34","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W35","goal":"G1","title":"task G1.W35"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W35","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W36","goal":"G1","title":"task G1.W36"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W36","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W37","goal":"G1","title":"task G1.W37"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W37","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W38","goal":"G1","title":"task G1.W38"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W38","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W39","goal":"G1","title":"task G1.W39"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W39","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W40","goal":"G1","title":"task G1.W40"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W40","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W41","goal":"G1","title":"task G1.W41"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W41","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W42","goal":"G1","title":"task G1.W42"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W42","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W43","goal":"G1","title":"task G1.W43"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W43","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W44","goal":"G1","title":"task G1.W44"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W44","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W45","goal":"G1","title":"task G1.W45"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W45","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W46","goal":"G1","title":"task G1.W46"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W46","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W47","goal":"G1","title":"task G1.W47"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W47","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W48","goal":"G1","title":"task G1.W48"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W48","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W49","goal":"G1","title":"task G1.W49"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W49","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W50","goal":"G1","title":"task G1.W50"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W50","on":{"task":"G1.GATE"}},"v":1}
+{"ts":"2026-12-19T10:10:00+05:30","by":"backend","ev":"TaskDone","d":{"task":"G1.GATE","check":"ok"},"v":1}

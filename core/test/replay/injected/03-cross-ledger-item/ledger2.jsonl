@@ -1,0 +1,3 @@
+{"ts":"2026-12-19T10:00:00+05:30","by":"backend","ev":"GoalAdded","d":{"goal":"G1","text":"goal G1"},"v":1}
+{"ts":"2026-12-19T10:03:00+05:30","by":"backend","ev":"OwnerItemQueued","d":{"item":"I1","class":"identity","text":"tap"},"v":1}
+{"ts":"2026-12-19T10:10:00+05:30","by":"lead","ev":"OwnerItemAnswered","d":{"item":"I1","choice":"yes"},"v":1}

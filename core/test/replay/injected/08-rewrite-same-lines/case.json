@@ -1,0 +1,29 @@
+{
+ "id": 8,
+ "name": "rewrite-same-lines",
+ "title": "The ledger is rewritten with identical lines and a new inode: 0 new keys",
+ "level": "core+module",
+ "module_only": [],
+ "steps": [
+  {
+   "label": "a",
+   "now": "2026-12-19T10:20:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "b",
+   "now": "2026-12-19T10:21:00+05:30",
+   "rewrite": true,
+   "expect": {
+    "same_keys_as": "a"
+   }
+  }
+ ],
+ "module": {
+  "expect": {
+   "total": 1
+  }
+ }
+}

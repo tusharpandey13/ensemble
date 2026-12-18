@@ -1,0 +1,6 @@
+{"ts":"2026-12-19T10:00:00+05:30","by":"backend","ev":"GoalAdded","d":{"goal":"G1","text":"goal G1"},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.A","goal":"G1","title":"task G1.A"},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.D","goal":"G1","title":"task G1.D"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.A","on":{"task":"G1.D"}},"v":1}
+{"ts":"2026-12-19T10:09:00+05:30","by":"backend","ev":"TaskDone","d":{"task":"G1.D","check":"ok"},"v":1}
+{"ts":"2026-12-19T10:15:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.A","on":{"at":"2026-12-19T12:10:00+05:30"}},"v":1}

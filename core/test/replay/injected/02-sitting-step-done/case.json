@@ -1,0 +1,31 @@
+{
+ "id": 2,
+ "name": "sitting-step-done",
+ "title": "SittingStepDone clears a sitting_step wait",
+ "level": "core",
+ "module_only": [],
+ "steps": [
+  {
+   "label": "before",
+   "now": "2026-12-19T10:08:00+05:30",
+   "lines": 3,
+   "expect": {
+    "wakes": []
+   }
+  },
+  {
+   "label": "after",
+   "now": "2026-12-19T10:11:00+05:30",
+   "expect": {
+    "wakes": [
+     {
+      "kind": "cleared-wait",
+      "to": "backend:G1",
+      "subject": "G1.A",
+      "since": "2026-12-19T10:10:00+05:30"
+     }
+    ]
+   }
+  }
+ ]
+}

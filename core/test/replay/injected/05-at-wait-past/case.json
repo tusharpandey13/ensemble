@@ -1,0 +1,23 @@
+{
+ "id": 5,
+ "name": "at-wait-past",
+ "title": "An at wait already past when the module starts is a reason at once; since is the at time",
+ "level": "core",
+ "module_only": [],
+ "steps": [
+  {
+   "label": "start",
+   "now": "2026-12-19T11:40:00+05:30",
+   "expect": {
+    "wakes": [
+     {
+      "kind": "cleared-wait",
+      "to": "backend:G1",
+      "subject": "G1.A",
+      "since": "2026-12-19T10:30:00+05:30"
+     }
+    ]
+   }
+  }
+ ]
+}

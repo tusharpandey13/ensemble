@@ -1,0 +1,11 @@
+{"ts":"2026-12-19T10:00:00+05:30","by":"backend","ev":"GoalAdded","d":{"goal":"G1","text":"goal G1"},"v":1}
+{"ts":"2026-12-19T10:00:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.A","goal":"G1","title":"task G1.A"},"v":1}
+{"ts":"2026-12-19T10:00:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.X","goal":"G1","title":"task G1.X"},"v":1}
+{"ts":"2026-12-19T10:00:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.A","on":{"task":"G1.X"}},"v":1}
+{"ts":"2026-12-19T10:00:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.B","goal":"G1","title":"task G1.B"},"v":1}
+{"ts":"2026-12-19T10:00:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.Y","goal":"G1","title":"task G1.Y"},"v":1}
+{"ts":"2026-12-19T10:00:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.B","on":{"task":"G1.Y"}},"v":1}
+{"ts":"2026-12-19T10:00:30+05:30","by":"backend","ev":"TaskDone","d":{"task":"G1.X","check":"ok"},"v":1}
+{"ts":"2026-12-19T10:00:36+05:30","by":"lead","ev":"Note","d":{"kind":"filler"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"lead","ev":"TaskDone","d":{"task":"G1.Y","check":"ok"},"v":1}
+{"ts":"2026-12-19T10:04:00+05:30","by":"backend","ev":"Note","d":{"kind":"filler"},"v":1}

@@ -1,0 +1,17 @@
+{"ts":"2026-12-19T10:00:00+05:30","by":"backend","ev":"GoalAdded","d":{"goal":"G1","text":"goal G1"},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W1","goal":"G1","title":"task G1.W1"},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.D1","goal":"G1","title":"task G1.D1"},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W1","on":{"task":"G1.D1"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W2","goal":"G1","title":"task G1.W2"},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.D2","goal":"G1","title":"task G1.D2"},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W2","on":{"task":"G1.D2"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W3","goal":"G1","title":"task G1.W3"},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.D3","goal":"G1","title":"task G1.D3"},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W3","on":{"task":"G1.D3"}},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.W4","goal":"G1","title":"task G1.W4"},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G1.D4","goal":"G1","title":"task G1.D4"},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G1.W4","on":{"task":"G1.D4"}},"v":1}
+{"ts":"2026-12-19T10:11:00+05:30","by":"backend","ev":"TaskDone","d":{"task":"G1.D1","check":"ok"},"v":1}
+{"ts":"2026-12-19T10:12:00+05:30","by":"backend","ev":"TaskDone","d":{"task":"G1.D2","check":"ok"},"v":1}
+{"ts":"2026-12-19T10:13:00+05:30","by":"backend","ev":"TaskDone","d":{"task":"G1.D3","check":"ok"},"v":1}
+{"ts":"2026-12-19T10:14:00+05:30","by":"backend","ev":"TaskDone","d":{"task":"G1.D4","check":"ok"},"v":1}

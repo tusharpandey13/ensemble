@@ -1,0 +1,36 @@
+{
+ "id": 3,
+ "name": "cross-ledger-item",
+ "title": "A cross-ledger item answered in the parent ledger clears a sub-ledger task's {item, ledger} wait; the sub-ledger's owner is woken, not the parent's",
+ "level": "core",
+ "config": {
+  "roots": [
+   "{{DIR2}}"
+  ]
+ },
+ "module_only": [],
+ "steps": [
+  {
+   "label": "open",
+   "now": "2026-12-19T10:08:00+05:30",
+   "lines2": 2,
+   "expect": {
+    "wakes": []
+   }
+  },
+  {
+   "label": "answered",
+   "now": "2026-12-19T10:12:00+05:30",
+   "lines2": 3,
+   "expect": {
+    "wakes": [
+     {
+      "kind": "cleared-wait",
+      "to": "backend:G1",
+      "subject": "G1.A"
+     }
+    ]
+   }
+  }
+ ]
+}
