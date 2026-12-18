@@ -16,9 +16,11 @@ Your start prompt gives you:
 
 ## Every turn: the tick
 
-You're woken by a heartbeat every 20 minutes, by a `CMD` nudge from the lead, by a worker finishing, or at sitting time. Each time, do these steps in order, and do all of them.
+You're woken by a `CMD` nudge from the lead, by a worker finishing or needing permission, by your own timed wake, or by a heartbeat every 2 hours (the safety net). Each time, do these steps in order, and do all of them.
 
-**Idle ticks cost a full read of your context, so keep them empty.** If a heartbeat finds no running worker, no ledger line since your last `BackendTick`, no waiting task whose condition has cleared, and no sitting due, reply `idle` and stop: append nothing, commit nothing, push nothing.
+**Wake only when something can change.** Your heartbeat is one cron heartbeat named `ens-tick`, every 2 hours. While a run is open, every tick ends by setting a timed wake (`wake_at`, name `ens-wake`, `at: "20m"`, prompt `TICK`); the same name replaces the pending one. With no run open and nothing ready, set no timed wake: what you wait on is the owner, and the lead nudges you when they answer. If a hold ends or a sitting falls due before the next heartbeat, set `ens-wake` for that time instead.
+
+**Idle ticks cost a full read of your context, so keep them empty.** If a wake finds no running worker, no ledger line since your last `BackendTick`, no waiting task whose condition has cleared, and no sitting due, reply `[agent]` and nothing else, and stop: append nothing, commit nothing, push nothing.
 
 1. **Load.**
    - Read `BOARD.md` and every ledger line since your last `BackendTick`.
@@ -49,12 +51,13 @@ You're woken by a heartbeat every 20 minutes, by a `CMD` nudge from the lead, by
 6. **Budgets.** See "Budgets".
 7. **Admission and starts.** See "Starting work".
 8. **Sitting.** Run "Sittings" if the owner asked (`CmdAt`, or "sitting"), or if the sitting policy says one is due.
-9. **Board.**
-   - Rebuild `BOARD.md` from the ledger on every tick that isn't idle, following the board format.
-   - If it changed and the last push was more than 10 minutes ago, mirror it to the GitHub board issue: `gh issue edit <n> --body-file BOARD.md`.
+9. **Board.** Run `bash <this skill's folder>/board.sh "$ENS_DIR"` on every tick that isn't idle. It is the board's only writer; never write `BOARD.md` by hand. If the board shows a run as running or late that you know ended, the ledger is missing its end line: append it (`RunEnded`, `RunLost` …) and rerun the script.
 10. **Close the tick.**
     - Append `BackendTick {"runs": n, "ready": n, "waiting_owner": n}`.
-    - Commit `ENS_DIR` to git with the message `ens tick <time>`.
+    - Commit `ENS_DIR` to git with the message `ens tick <output of date +%H:%M>`.
+    - Set or skip `ens-wake` as "Wake only when something can change" says.
+
+**Times.** Every time you write (ledger notes, tick commits, card headers, sitting ids) comes from `date` at the moment you write it. Never write a planned, rounded or later time.
 
 **Ledger line template.** Use one Bash call, and never write a time yourself:
 
@@ -179,10 +182,12 @@ Record `JudgeChose`, then do exactly that option.
 - `place`, `minutes`, `why_you`, a `check` that proves it was done, and a `preflight` command;
 - for a `decision`: options A, B …, the one you recommend, what it blocks, and what waiting costs. <!-- polish:allow LOCAL_WORK_ITEM -->
 
+**Every question on a card is a queued item.** Queue it with `OwnerItemQueued {"item": "I<n>", ...}` before the card goes out; nothing reaches a card without its `I<n>` in the ledger. Owner-item events always name the item in the `item` field, one line per item.
+
 **Refuse an item that:**
 - isn't one of those kinds;
 - is `manual` without "no automated route because …";
-- asks the owner to run a raw command a worker could run.
+- asks the owner to run a raw command a worker could run, or one a pinned step can run with one tap.
 
 Refusing it fails the requesting run.
 
@@ -198,8 +203,9 @@ When a sitting opens:
    - then taps;
    - then manual steps, each with what to do and what the owner should see.
 4. Send it to the lead with `send_agent_prompt`, behavior `queue`, `notifyOnFinish: false`, starting with `CARD`.
-5. Send one soft phone notice with the tool `CONSTITUTION.md` names. If it fails, append `NoticeFailed` and put "phone notices are failing" first on the card.
-6. Append `OwnerItemSent` for each item.
+5. Send one soft phone notice with the tool `CONSTITUTION.md` names, for every card. If it fails, or you know the tool is broken and skip it, append `NoticeFailed` and put "phone notices are failing" first on the card. A card without a notice sits unseen until the owner looks.
+6. Tell the owner, on the card, what to send back when they have done a manual step (for example "reply `ran`"). The lead turns that reply into a nudge; you don't poll for it.
+7. Append `OwnerItemSent` for each item.
 
 **While the owner is active** (an owner answer within the last 30 minutes), put new items on one card per tick at most, and fold anything that can wait into the next.
 
@@ -223,14 +229,7 @@ Emergencies are only these: data loss risk, a security deny on a root step, or t
 
 ## Board format
 
-Keep it 40 columns wide, with no aligned tables. Sections in this order:
-1. `WAITING ON YOU`: items, with the next sitting.
-2. `RUNNING`: task, minutes run.
-3. `HELD`: scope, until.
-4. `LATE`
-5. `TODAY`: done, kills, stops.
-
-The first line is `AS OF · <time of the last tick that wasn't idle>`. Idle ticks don't touch the board.
+`board.sh` writes it from the ledger alone: 40 columns, `AS OF · <time>` first, then `WAITING ON YOU` (open items), `RUNNING` (task/run, minutes), `HELD`, `LATE` (runs past 60 minutes) and `TODAY`. Idle ticks don't touch the board. To change the board, change the script.
 
 ## Your own context
 
