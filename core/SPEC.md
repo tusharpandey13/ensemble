@@ -44,7 +44,7 @@ Tests run with `node --test core/test/*/*.test.ts`. The whole suite finishes in 
 | `ens check [--json] [--run-minutes N]` | Print anomalies, one per line (`<severity> <code> <subject> <detail>`), or JSON. | 0 none at `error`; 1 at least one `error`; 3 I/O |
 | `ens board [--write]` | Render the board. `--write` replaces `$ENS_DIR/BOARD.md` atomically (temp file in the same folder, then rename). | 0; 3 I/O |
 
-A missing ledger: `append` creates it; `state`, `check` and `board` exit 3 with a message that names the path and says to run `ens append`, and create nothing.
+A ledger or lock that is a symlink is refused (exit 3, message names it); the ledger is opened with `O_NOFOLLOW`, and a lock is `lstat`ed before anything is renamed, listed or removed. A missing ledger: `append` creates it; `state`, `check` and `board` exit 3 with a message that names the path and says to run `ens append`, and create nothing.
 
 Rejections name the field and say what is allowed, in one line, so an agent can fix the call without reading this file. <!-- polish:allow SESSION_REF -->
 
@@ -116,7 +116,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `{"item": "I23"}` | a later `OwnerItemAnswered` or `OwnerItemWithdrawn` for that item |
 | `{"run": "G3.T2/r1"}` | a later end line (`RunEnded`, `RunLost`, `RunError`, `RunStopped`) for that run |
 | `{"at": "<ISO time with offset>"}` | `now` is at or past it |
-| `{"file": "<path relative to ENS_DIR>"}` | the file exists and was modified after the wait was recorded |
+| `{"file": "<path relative to ENS_DIR>"}` | the file exists and its mtime is at or after the next whole second following the wait line's `ts` (a file touched in the same second as the wait does not count) |
 | `{"note": {"kind": "...", ...}}` | a later `Note` whose fields include every given key with the same value |
 | `{"owner": "<what>"}` | never by itself: it waits for an owner item to be linked; `check` reports it as `warn untyped-wait` |
 
@@ -130,8 +130,8 @@ Replay every parseable line in order. Lines that don't parse, or legacy lines th
 - **Tasks:** `added`, `ready`, `running`, `waiting`, `done`, `failed`, `cancelled`, from the last task event; `waiting` keeps its wait and the wait's `ts`. `TaskAdded.state` sets the initial state when given.
 - **Runs:** `task/run`, open from `TaskStarted` until an end line; keeps start `ts`, `agent`, `budget_min`.
 - **Items:** `queued` → `sent` → `answered` or `withdrawn`.
-- **Holds:** `HoldSet` until `HoldEnded` for the same scope.
-- **Commands:** each `Cmd*` line is pending until a `CmdDone` or `CmdRefused` whose `cmd_ts` equals its `ts`.
+- **Holds:** `HoldSet` until `HoldEnded` for the same scope. `end` is an ISO time with offset, like an `at` wait (both `HoldSet.end` and `CmdHold.end`).
+- **Commands:** each `Cmd*` line is pending until a `CmdDone` or `CmdRefused` whose `cmd_ts` equals its `ts`. One `CmdDone` or `CmdRefused` settles exactly one command, the oldest still pending with that `ts`; two commands stamped in the same second need two settlements.
 - **Backend:** `ts` of its last line and of its last `BackendTick`.
 
 ## Anomalies (check)
@@ -139,12 +139,14 @@ Replay every parseable line in order. Lines that don't parse, or legacy lines th
 | Code | Severity | When |
 |---|---|---|
 | `cleared-wait` | error | A waiting task's wait holds, and no later `TaskReady`, `TaskStarted` or `TaskCancelled` |
+| `dead-wait` | error | A waiting task has a `task`, `item` or `run` wait whose target is unknown, or was already closed before the wait line, so the wait can never hold. Found by `check` only; `append` does not read the ledger |
 | `wait-cycle` | error | Waiting tasks (via `task` waits) or open tasks (via `deps`) form a cycle; subject lists the cycle |
 | `open-run` | error | A run open longer than its `budget_min`, else `--run-minutes` (default 120) |
 | `pending-cmd` | error | A command pending for more than 10 minutes |
-| `stalled-goal` | error | An open goal with no running, ready or waiting task and no open owner item: nobody can say why it isn't moving |
+| `stalled-goal` | error | An open goal with no running, ready or waiting task and no open owner item: nobody can say why it isn't moving. Skipped while a hold with scope `all` or that goal id is set |
 | `stale-backend` | error | A run is open and the backend's last line is more than 40 minutes old |
-| `bypass` | error | A line without `v` after the first line with `v` |
+| `bypass` | error | A JSON object line without `v` after the first line with `v`, whether or not it is event-shaped |
+| `check-failed` | error | An internal failure inside one check; the other checks still run. Reads never exit 3 on ledger content |
 | `bad-line` | error (warn for legacy) | A line that doesn't parse or validate. Legacy: it has no `v`; a line that doesn't parse takes the legacy-ness of the nearest earlier parseable line (the first line counts as not legacy) |
 | `untyped-wait` | warn | A waiting task whose wait is a legacy string or `owner` |
 | `old-item` | warn | An item sent more than 24 hours ago and still open |
@@ -155,6 +157,9 @@ Replay every parseable line in order. Lines that don't parse, or legacy lines th
 At most 40 columns, plain text, sections in order: `AS OF · <dd-Mon HH:MM>`, `CHECK` (error count and the first three error lines, or `clean`), `WAITING ON YOU`, `RUNNING` (task/run, minutes), `WAITING` (task, what it waits on), `HELD`, `LATE`, `TODAY`. Text wider than 40 columns is cut with `…`.
 
 ## Append under concurrency
+
+- A lock older than 10 s whose owner is gone is renamed aside; the renamed folder's owner must still be the stale owner seen before, else it is renamed back and the breaker retries (a rival may have replaced it).
+- Reading one line never throws out of `reduce`: any failure on a line becomes a `bad-line` for that line, and nesting depth is checked without recursion or argument spreads.
 
 - Lock: `mkdir $ENS_DIR/.ledger.lock` (atomic). Holder writes its pid and start time into it. Waiters retry every 20 ms and give up (exit 3) after 5 s in which the lock did not change hands; the 5 s restarts each time a new holder takes it, so a long queue of writers is served in turn while a stuck holder still ends the wait. A lock older than 10 s whose pid is gone is broken and logged to stderr.
 - Before writing, if the file doesn't end with `\n`, the tool writes `\n` first so a torn line from a crash never joins the next one.
