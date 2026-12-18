@@ -1,5 +1,4 @@
 // ens CLI: argument parsing, exit codes, nothing else.
-import { isatty } from "node:tty";
 import { TASK_CLASSES, itemIdsSeen, nextItemId, buildLine, crossCheck, endCheck, runDataRules, CODE_ONLY, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, parseTs, quote, validateEvent, ownerItemRules, waitFilePaths, waitLedgers, waitPins } from "./src/events.ts";
 import { reduce } from "./src/reduce.ts";
 import type { State } from "./src/reduce.ts";
@@ -152,10 +151,10 @@ function main(argv: string[]): number {
       const fromFile = typeof opt.file === "string";
       if (pos.length < 1 || pos.length > 2) throw new Usage("append takes <Event> and one payload: '<json d>', --file <path>, or '-' for stdin");
       if (fromFile && pos.length === 2) return reject("payload: give exactly one of '<json d>', --file <path> and '-' (stdin)");
-      if (!fromFile && pos.length === 1 && isatty(0)) throw new Usage("append needs a payload: '<json d>', --file <path>, or '-' with d piped on stdin");
+      if (!fromFile && pos.length === 1) throw new Usage("append needs a payload: '<json d>', --file <path>, or '-' to read d from stdin");
       let text: string;
-      if (fromFile || pos.length === 1 || pos[1] === "-") {
-        try { text = readPayload(fromFile ? (opt.file as string) : null); } catch (e) {
+      if (fromFile || pos[1] === "-") {
+        try { text = readPayload(fromFile && opt.file !== "-" ? (opt.file as string) : null); } catch (e) {
           if (e instanceof AppendRefused) return reject(e.message);
           throw e;
         }
@@ -183,7 +182,7 @@ function main(argv: string[]): number {
         const rules: string[] = [];
         const r1 = ownerItemRules(pos[0], d);
         if (r1) rules.push(r1);
-        rules.push(...runDataRules(pos[0], d));
+        rules.push(...runDataRules(pos[0], d, pos[0] === "RunEnded" ? readLines(dir) : []));
         if (rules.length > 0 && mode === "enforce") return reject(rules[0]);
         for (const rule of rules) process.stderr.write(`ens: warning: ${rule} (the line is written; set "prioritizer":"enforce" in ens.config.json to reject it)\n`);
       }
@@ -212,6 +211,7 @@ function main(argv: string[]): number {
         const r = startSealCheck(d, seals(readLines(dir)), parseActive(readActiveText(dir)), mode === "enforce");
         if ("error" in r) return reject(r.error);
         Object.assign(d, r.copy);
+        if (r.warn) process.stderr.write(`ens: warning: ${r.warn}\n`);
       }
       const cross = crossCheck(pos[0], d, readLines(dir));
       if (cross) return reject(cross);
@@ -274,7 +274,7 @@ function main(argv: string[]): number {
         throw e;
       }
       out(line);
-      process.stderr.write(`ens: wrote ${info.path} line ${info.n}\n`);
+      process.stderr.write(`ens: wrote ${info.path}${info.n > 0 ? ` line ${info.n}` : ""}\n`);
       return 0;
     }
     case "seal-brief": return sealBrief(dir, pos, opt);

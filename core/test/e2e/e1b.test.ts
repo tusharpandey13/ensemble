@@ -40,7 +40,7 @@ const brief = (dir: string, name = "b.md", text = TEMPLATE) => { fs.writeFileSyn
 const seal = (dir: string, tr: string, b: string, extra: string[] = [], cls = "review", model = MODEL) => ens(dir, ["seal-brief", tr, "--class", cls, "--model", model, "--brief", b, ...extra]);
 const seals = (dir: string) => readLedger(dir).map((l) => JSON.parse(l)).filter((o) => o.ev === "BriefSealed");
 const text = (dir: string, b: string) => fs.readFileSync(path.join(dir, b), "utf8");
-const start2 = (dir: string, b: string, task: string) => append(dir, "TaskStarted", { task, run: "r1", agent: AGENT, brief: b, model: MODEL });
+const start2 = (dir: string, b: string, task: string) => append(dir, "TaskStarted", { task, run: "r1", agent: AGENT, task_class: "review", brief: b, model: MODEL });
 const taskWhere =(challenger: boolean, notIn: string[] = []) => {
   for (let i = 1; i <= 12; i++) if (inChallenger(CH, `G1.T${i}`) === challenger && !notIn.includes(`G1.T${i}`)) return `G1.T${i}`;
   throw new Error("no task in that arm");
@@ -245,7 +245,7 @@ describe("e1b seal-brief", { skip }, () => {
 });
 
 describe("e1b TaskStarted checks", { skip }, () => {
-  const start = (dir: string, extra: object = {}, run = "r1", task = "G1.T1") => append(dir, "TaskStarted", { task, run, agent: AGENT, ...extra });
+  const start = (dir: string, extra: object = {}, run = "r1", task = "G1.T1") => append(dir, "TaskStarted", { task, run, agent: AGENT, task_class: "review", ...extra });
 
   it("a sealed brief starts, and the seal's trait_set, ch_id and rule_version are copied", () => {
     const { dir } = setup();

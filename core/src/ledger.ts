@@ -348,10 +348,18 @@ export function appendLine(dir: string, lineOrBuild: string | ((lines: string[])
     // A builder runs under the lock on the ledger as it is now: it may fill in an id or throw to refuse the line.
     line = typeof lineOrBuild === "string" ? lineOrBuild : lineOrBuild(readLines(dir));
     writeText(p, line);
+    let advanced = false;
     try {
       anchor = guard.advance(root, p, anchor, nowIso());
+      advanced = true;
     } catch (e: any) { warn(`ledger anchor not updated: ${e?.code ?? e?.message ?? e}`); }
-    if (opts.info) { opts.info.path = p; opts.info.n = anchor.lines; }
+    if (opts.info) {
+      opts.info.path = p;
+      // The anchor is stale when its update failed: count the lines of the file instead.
+      let n = anchor.lines;
+      if (!advanced) { try { n = readLines(dir).length; } catch { n = 0; } } // 0: no line number to print
+      opts.info.n = n;
+    }
     if (afterWrite) {
       // Still under the lock. The line is already written: a failure here warns and never fails the append.
       try { afterWrite(); } catch (e: any) { process.stderr.write(`ens: warning: board not updated: ${String(e?.message ?? e).slice(0, 200)}\n`); }
