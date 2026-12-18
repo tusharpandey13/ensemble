@@ -69,7 +69,6 @@ describe("cli basics", { skip }, () => {
       ["NoticeFailed", { card: "c" }],
       ["JudgeAsked", { task: "G1.A", menu: ["a", "b"] }],
       ["JudgeChose", { task: "G1.A", choice: "a" }],
-      ["RuleAdopted", { quoted: "q", rule: "r", cmd_ts: "2026-01-01T00:00:00+00:00", where: "w" }],
       ["BackendInit", {}],
       ["BackendHandoff", {}],
       ["BackendTick", { runs: 0, ready: 0, waiting_owner: 0 }],
@@ -90,7 +89,7 @@ describe("cli basics", { skip }, () => {
       ["CmdRelease", { scope: "G1" }, "lead"],
       ["CmdCancel", { scope: "G1" }, "lead"],
       ["CmdPriority", { goal: "G1" }, "lead"],
-      ["CmdAnswer", { item: "I1", choice: "a" }, "lead"],
+      ["CmdAnswer", { item: "I1", choice: "a", owner_words: "a" }, "lead"],
       ["CmdAt", { place: "desk", minutes: 5 }, "lead"],
       ["CmdRule", { quoted: "q" }, "lead"],
       ["CmdFeedback", { text: "t", about: "I1", fix: true }, "lead"],
@@ -161,9 +160,9 @@ describe("cli basics", { skip }, () => {
   });
 
   it("check exits 0 on a clean ledger and when only warnings exist", () => {
-    const clean = withLedger([L(5, "GoalAdded", { goal: "G1" }), L(4, "TaskAdded", { task: "G1.A", goal: "G1", state: "ready" })]);
+    const clean = withLedger([L(5, "GoalAdded", { goal: "G1" }), L(4, "TaskAdded", { task: "G1.A", goal: "G1", state: "running" })]);
     assert.equal(check(clean).code, 0);
-    const warn = withLedger([L(5, "GoalAdded", { goal: "G1" }), L(5, "TaskAdded", { task: "G1.A", goal: "G1" }), L(4, "TaskWaiting", { task: "G1.A", on: { owner: "something" } })]);
+    const warn = withLedger([L(6, "TaskWaiting", { task: "G1.A", on: { owner: "something" } }, true), L(5, "GoalAdded", { goal: "G1" }), L(5, "TaskAdded", { task: "G1.B", goal: "G1" }), L(4, "TaskStarted", { task: "G1.B", run: "r1", agent: "w" })]);
     const r = check(warn);
     assert.equal(r.code, 0, r.out);
     assert.ok(anomalies(r).every((a) => a.severity === "warn"));

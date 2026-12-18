@@ -129,7 +129,7 @@ test("stalled-goal: open goal with nothing moving and no open owner item", () =>
   const sent = L(T(10, 2), "OwnerItemSent", { item: "I1" });
   assert.deepEqual(codes([goal, item({ goal: "G1" }), sent]), []);
   assert.deepEqual(codes([goal, task("added"), item({ task: "G1.A" }), sent]).filter((c) => c.includes("stalled")), []);
-  assert.deepEqual(codes([goal, item({ goal: "G1" })]), ["error stalled-goal G1"]); // queued, never sent: nobody is told
+  assert.deepEqual(codes([goal, item({ goal: "G1" })]), ["error stalled-goal G1", "error unsent-item I1"]); // queued, never sent: nobody is told
   assert.deepEqual(codes([goal, item({ goal: "G1" }), L(T(10, 3), "OwnerItemAnswered", { item: "I1" })]), ["error stalled-goal G1"]);
   assert.deepEqual(codes([goal, L(T(10, 3), "GoalDone", { goal: "G1" })]), []);
 });

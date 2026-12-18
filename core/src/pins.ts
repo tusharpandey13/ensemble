@@ -6,7 +6,7 @@ export function parsePins(text: string): { [step: string]: string[] } {
   const out: { [step: string]: string[] } = Object.create(null);
   for (const line of text.split("\n")) {
     if (!line.startsWith("|")) continue;
-    const step = line.split("|")[1]?.replace(/[`*\s]/g, "") ?? "";
+    const step = (line.split("|")[1] ?? "").replace(/[`*]/g, "").trim().split(/\s+/)[0] ?? "";
     if (!RE_STEP.test(step)) continue;
     const m = /(?<![0-9a-fA-F])[0-9a-fA-F]{64}(?![0-9a-fA-F])/.exec(line);
     if (!m) continue;

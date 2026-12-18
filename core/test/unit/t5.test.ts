@@ -20,7 +20,7 @@ const SHA1 = "a".repeat(64);
 const SHA2 = "b".repeat(64);
 
 test("parsePins reads table rows by step name", () => {
-  const p = parsePins(`| Step | Run | Hash |\n|---|---|---|\n| StepOne | R1 | \`${SHA1}\` ok |\n| StepOne | R2 | ${SHA2} |\n| bad name | x | ${SHA1} |\n| Short | x | nothex |\nprose ${SHA1}\n`);
+  const p = parsePins(`| Step | Run | Hash |\n|---|---|---|\n| StepOne (a described step) | R1 | \`${SHA1}\` ok |\n| StepOne | R2 | ${SHA2} |\n| bad name | x | ${SHA1} |\n| Short | x | nothex |\nprose ${SHA1}\n`);
   assert.deepEqual(p.StepOne, [SHA1, SHA2]);
   assert.equal(p.Short, undefined);
   assert.equal(Object.keys(p).length, 1);

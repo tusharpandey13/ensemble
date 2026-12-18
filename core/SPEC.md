@@ -14,7 +14,8 @@ TypeScript, run directly by Node 24 (type stripping), no dependencies, no build 
 | `src/reduce.ts` | `reduce(lines) → State`. Pure: no clock, no I/O. |
 | `src/check.ts` | `check(state, facts) → Anomaly[]`. Pure. `facts` carries `now` and file stats. |
 | `src/board.ts` | `board(state, anomalies, now) → string`. Pure. |
-| `src/ledger.ts` | The only I/O: read lines, locked append, file stats under `ENS_DIR`. |
+| `src/pins.ts` | `parsePins(text)`. Pure. |
+| `src/ledger.ts` | The only I/O: read lines, locked append, config, pins file, file stats under `ENS_DIR` and the configured roots. |
 | `test/unit/` | Per-module tests (`node --test`). |
 | `test/e2e/` | Black-box tests of the CLI against fixture ledgers, including the journeys. |
 | `test/chaos/` | Concurrency, torn writes, stale locks, hostile input. |
@@ -41,12 +42,16 @@ Tests run with `node --test core/test/*/*.test.ts`. The whole suite finishes in 
 |---|---|---|
 | `ens append <Ev> '<json d>' [--by lead\|backend]` | Validate, stamp, append one line under the lock. Prints the written line. | 0 written; 2 rejected (reason on stderr, nothing written); 3 I/O or lock failure |
 | `ens state [--json]` | Reduce the ledger and print the state (JSON with `--json`, else a short summary). | 0; 3 I/O |
-| `ens check [--json] [--run-minutes N]` | Print anomalies, one per line (`<severity> <code> <subject> <detail>`), or JSON. | 0 none at `error`; 1 at least one `error`; 3 I/O |
+| `ens check [--json] [--run-minutes N] [--unsent-minutes N]` | Print anomalies, one per line (`<severity> <code> <subject> <detail>`), or JSON. | 0 none at `error`; 1 at least one `error`; 3 I/O |
 | `ens board [--write]` | Render the board. `--write` replaces `$ENS_DIR/BOARD.md` atomically (temp file in the same folder, then rename). | 0; 3 I/O |
 
 A ledger or lock that is a symlink is refused (exit 3, message names it); the ledger is opened with `O_NOFOLLOW`, and a lock is `lstat`ed before anything is renamed, listed or removed. A missing ledger: `append` creates it; `state`, `check` and `board` exit 3 with a message that names the path and says to run `ens append`, and create nothing.
 
 Rejections name the field and say what is allowed, in one line, so an agent can fix the call without reading this file. <!-- polish:allow SESSION_REF -->
+
+## Cross-checks (append)
+
+`append` reads the ledger for two events: `RuleAdopted` needs a `CmdRule` line whose `ts` equals `cmd_ts` and whose `quoted` text equals the new `quoted` exactly; a decision `Note` needs an existing item and a `RuleAdopted` line at `rule`. Otherwise it is rejected. Legacy lines without these fields stay readable and are `warn bad-line`.
 
 ## Validation (append)
 
@@ -54,7 +59,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 2. `d` is a JSON object. Required fields present with the right type; no field outside required + optional + the common optional fields `why` and `note`. `Note` takes any fields but needs `kind`.
 3. Ids match their patterns: goal `^G\d+$`; task `^G\d+\.[A-Z][A-Za-z0-9]*$`; run `^r\d+$`; item `^I\d+$`.
 4. `d` holds no `ts`, and no free-text field (`why`, `note`, `text`, `what`) starts with a clock time (`^\s*\d{1,2}:\d{2}\b`). Times come from the tool.
-5. `TaskWaiting.on` is a typed wait (below). Strings are rejected.
+5. `TaskWaiting.on` is a typed wait (below). Strings are rejected, and so is an `owner` wait with no `item` wait beside it.
 6. The serialised line is at most 16 KiB.
 7. `d` nests arrays and objects at most 32 levels deep (checked before anything recurses). A stored line nested deeper is a `bad-line`.
 
@@ -68,17 +73,18 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `GoalDone` | `goal` | |
 | `GoalFailed` | `goal`, `why` | |
 | `GoalCancelled` | `goal` | `cmd_ts` s |
-| `TaskAdded` | `task`, `goal` | `deps` [task], `owned_paths` [s], `rank` n, `state` s, `title` s, `items` [s], `plan` s |
+| `TaskAdded` | `task`, `goal` | `deps` [task], `owned_paths` [s], `rank` n, `state` s, `title` s, `items` [s], `plan` s, `produces` o, `origin` task, `cap_runs` int>0 |
 | `TaskReady` | `task` | |
-| `TaskStarted` | `task`, `run`, `agent` s | `model` s, `budget_min` n |
+| `TaskStarted` | `task`, `run`, `agent` s | `model` s, `budget_min` n, `produces` o |
 | `TaskWaiting` | `task`, `on` wait | |
 | `TaskDone` | `task`, `check` s | |
 | `TaskFailed` | `task`, `why` | |
 | `TaskCancelled` | `task` | `cmd_ts` s |
 | `PlanningMiss` | `task` | `item` |
-| `RunEnded` | `task`, `run`, `status` (`done\|needs_owner\|needs_job\|blocked_by\|failed`) | `commit` s, `commits` [s], `verdict` s |
+| `RunEnded` | `task`, `run`, `status` (`done\|needs_owner\|needs_job\|blocked_by\|failed`) | `commit` s, `commits` [s], `verdict` s, `exit` int, `tests` `{passed, failed}` ints, `cost` n |
 | `RunLost`, `RunError`, `RunStopped` | `task`, `run` | |
 | `RunInterrupted` | `task`, `call` s | `run` |
+| `SittingStepDone` | `sitting_step` s | `commit` s |
 | `RunArchived` | `agents` [s] | |
 | `HoldSet` | `scope` s, `end` s | `cmd_ts` s |
 | `HoldEnded` | `scope` s | |
@@ -90,17 +96,21 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `NoticeFailed` | | `card` s, `item` |
 | `JudgeAsked` | `task`, `menu` [s] | `brief` s |
 | `JudgeChose` | `task`, `choice` s | |
-| `RuleAdopted` | `quoted` s | `rule` s, `cmd_ts` s, `where` s |
+| `RuleAdopted` | `quoted` s, `cmd_ts` s | `rule` s, `where` s |
 | `BackendInit`, `BackendHandoff` | | |
 | `BackendTick` | `runs` n, `ready` n, `waiting_owner` n | |
 | `CmdDone` | `cmd_ts` s | `applied` s |
 | `CmdRefused` | `cmd_ts` s, `why` | |
 | `Note` | `kind` s | any |
+
+`Note` with `kind` `decision` records a choice the backend made for the owner under a rule: it needs `item`, `choice` and `rule` (the `ts` of a `RuleAdopted` line), and only the backend writes it. It closes the item as `decided`, never as `answered`.
+
+`produces` is `{"pin":"<STEP>"}` or `{"sitting_step":"<id>"}`: the task says it will produce that pin or sitting step. `origin` names the task a follow-up descends from; `cap_runs` is the run cap of a task family (the root task's value counts).
 | `CmdGoal` (lead) | `text` s | `rank` n |
 | `CmdHold` (lead) | `scope` s, `end` s, `now` b | |
 | `CmdRelease`, `CmdCancel` (lead) | `scope` s | |
 | `CmdPriority` (lead) | `goal` | |
-| `CmdAnswer` (lead) | `item`, `choice` s | |
+| `CmdAnswer` (lead) | `item`, `choice` s, `owner_words` s (non-empty) | |
 | `CmdAt` (lead) | `place` s, `minutes` n | |
 | `CmdRule` (lead) | `quoted` s | |
 | `CmdFeedback` (lead) | `text` s | `about` s, `fix` b |
@@ -118,9 +128,17 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `{"at": "<ISO time with offset>"}` | `now` is at or past it |
 | `{"file": "<path relative to ENS_DIR>"}` | the file exists and its mtime is at or after the next whole second following the wait line's `ts` (a file touched in the same second as the wait does not count) |
 | `{"note": {"kind": "...", ...}}` | a later `Note` whose fields include every given key with the same value |
-| `{"owner": "<what>"}` | never by itself: it waits for an owner item to be linked; `check` reports it as `warn untyped-wait` |
+| `{"pin": "<STEP>"}` or `{"pin": "<STEP>", "was": "<sha256>"}` | the pins file has a table row for STEP whose sha256 differs from `was`; without `was`, any row for STEP |
+| `{"sitting_step": "<id>"}` | a later `SittingStepDone` with that id |
+| `{"owner": "<what>"}` | a label only. `append` accepts it only inside an array with an `{"item": ...}` wait; that item decides. A bare owner wait on a legacy line never holds and is `warn untyped-wait` |
 
-A `file` path must stay inside `ENS_DIR` after resolving `..` and symlinks; otherwise `append` rejects it.
+A `file` path is relative to `ENS_DIR`, or absolute. After resolving `..` and symlinks it must lie inside `ENS_DIR` or inside a configured program root; otherwise `append` rejects it. `..` segments are never allowed.
+
+Waits on free text are rejected by `append`; legacy lines that have them stay readable and show as `warn untyped-wait`.
+
+### Config
+
+`ENS_DIR/ens.config.json`, missing by default: `{"pins":"/abs/path/PINS.md","roots":["/abs/dir"]}`. Both keys are optional; unknown keys, relative paths or a symlinked config are errors (exit 3). A `pin` wait without a `pins` path is rejected at `append`, naming the config. The pins file is a Markdown table; the first word of a row's first cell is the step name and the first 64-hex word in the row is its sha256. Nothing else is read from the environment.
 
 ## State (reduce)
 
@@ -129,7 +147,7 @@ Replay every parseable line in order. Lines that don't parse, or legacy lines th
 - **Goals:** `open`, `done`, `failed`, `cancelled`.
 - **Tasks:** `added`, `ready`, `running`, `waiting`, `done`, `failed`, `cancelled`, from the last task event; `waiting` keeps its wait and the wait's `ts`. `TaskAdded.state` sets the initial state when given.
 - **Runs:** `task/run`, open from `TaskStarted` until an end line; keeps start `ts`, `agent`, `budget_min`.
-- **Items:** `queued` → `sent` → `answered` or `withdrawn`.
+- **Items:** `queued` → `sent` → `answered`, `withdrawn` or `decided` (a decision note, see above).
 - **Holds:** `HoldSet` until `HoldEnded` for the same scope. `end` is an ISO time with offset, like an `at` wait (both `HoldSet.end` and `CmdHold.end`).
 - **Commands:** each `Cmd*` line is pending until a `CmdDone` or `CmdRefused` whose `cmd_ts` equals its `ts`. One `CmdDone` or `CmdRefused` settles exactly one command, the oldest still pending with that `ts`; two commands stamped in the same second need two settlements.
 - **Backend:** `ts` of its last line and of its last `BackendTick`.
@@ -140,21 +158,24 @@ Replay every parseable line in order. Lines that don't parse, or legacy lines th
 |---|---|---|
 | `cleared-wait` | error | A waiting task's wait holds, and no later `TaskReady`, `TaskStarted` or `TaskCancelled` |
 | `dead-wait` | error | A waiting task has a `task`, `item` or `run` wait whose target is unknown, or was already closed before the wait line, so the wait can never hold. Found by `check` only; `append` does not read the ledger |
-| `wait-cycle` | error | Waiting tasks (via `task` waits) or open tasks (via `deps`) form a cycle; subject lists the cycle |
+| `wait-cycle` | error | Waiting tasks (via `task` waits, or `pin` and `sitting_step` waits followed to the open task whose `produces` names them) or open tasks (via `deps`) form a cycle; subject lists the cycle. With no `produces` link there is no edge |
 | `open-run` | error | A run open longer than its `budget_min`, else `--run-minutes` (default 120) |
 | `pending-cmd` | error | A command pending for more than 10 minutes |
-| `stalled-goal` | error | An open goal with no running, ready or waiting task and no open owner item: nobody can say why it isn't moving. Skipped while a hold with scope `all` or that goal id is set |
+| `stalled-goal` | error | An open goal with no running, ready or waiting task and no sent owner item (an item still queued does not count): nobody can say why it isn't moving. Skipped while a hold with scope `all` or that goal id is set |
+| `unsent-item` | error | An item queued and not sent for more than N minutes (`--unsent-minutes`, default 30) |
+| `idle-with-work` | error | No run is open, and an open goal that is not held has a task with work: `ready`; `added` with all deps done; or `waiting` on something that is not quiet. Quiet waits: a sent item, a later `at`, a `pin`, `file`, `note` or `sitting_step` not yet seen, or a task that is itself quiet. A queued (unsent) item or a bare owner wait is not quiet |
+| `budget-cap` | error | A task family (tasks joined by `origin`) has more runs than its `cap_runs` plus one per `JudgeChose` in the family. Families without `cap_runs` have no cap |
 | `stale-backend` | error | A run is open and the backend's last line is more than 40 minutes old |
 | `bypass` | error | A JSON object line without `v` after the first line with `v`, whether or not it is event-shaped |
 | `check-failed` | error | An internal failure inside one check; the other checks still run. Reads never exit 3 on ledger content |
 | `bad-line` | error (warn for legacy) | A line that doesn't parse or validate. Legacy: it has no `v`; a line that doesn't parse takes the legacy-ness of the nearest earlier parseable line (the first line counts as not legacy) |
-| `untyped-wait` | warn | A waiting task whose wait is a legacy string or `owner` |
+| `untyped-wait` | warn | A waiting task whose wait is a legacy string, or an `owner` wait with no item wait beside it |
 | `old-item` | warn | An item sent more than 24 hours ago and still open |
 | `time-backwards` | warn | A line's `ts` is earlier than the line before it by more than 5 minutes |
 
 ## Board
 
-At most 40 columns, plain text, sections in order: `AS OF · <dd-Mon HH:MM>`, `CHECK` (error count and the first three error lines, or `clean`), `WAITING ON YOU`, `RUNNING` (task/run, minutes), `WAITING` (task, what it waits on), `HELD`, `LATE`, `TODAY`. Text wider than 40 columns is cut with `…`.
+At most 40 columns, plain text, sections in order: `AS OF · <dd-Mon HH:MM>`, `CHECK` (error count and the first three error lines, or `clean`), `WAITING ON YOU`, `DECIDED FOR YOU` (items the backend decided under a rule in the last 24 hours, never shown as owner answers), `RUNNING` (task/run, minutes), `WAITING` (task, what it waits on), `HELD`, `LATE`, `TODAY`. Text wider than 40 columns is cut with `…`.
 
 ## Append under concurrency
 
@@ -168,6 +189,6 @@ At most 40 columns, plain text, sections in order: `AS OF · <dd-Mon HH:MM>`, `C
 ## Security
 
 - Input comes from agents and is untrusted: JSON parsing only; no shell, no `eval`, no dynamic import, no network.
-- File reads and stats stay inside `ENS_DIR` (realpath check). The tool never writes outside `ENS_DIR`.
+- File reads and stats stay inside `ENS_DIR` and the configured roots (realpath check); the pins file is read only from the path in the config. The tool never writes outside `ENS_DIR`.
 - `--by` is self-declared. It stops honest mistakes, not a hostile agent; caller identity comes with the kernel. `check` still flags events written by the wrong side.
 - Error messages quote at most 200 characters of input.

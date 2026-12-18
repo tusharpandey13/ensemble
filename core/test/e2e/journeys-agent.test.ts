@@ -7,7 +7,7 @@ import { FIXTURES, L, LEAD, ago, anomalies, append, check, codes, ens, find, led
 
 const tick = (m = 1) => L(m, "BackendTick", { runs: 0, ready: 0, waiting_owner: 0 });
 const task = (m: number, t: string) => L(m, "TaskAdded", { task: t, goal: t.split(".")[0] });
-const waiting = (m: number, t: string, on: unknown) => L(m, "TaskWaiting", { task: t, on });
+const waiting = (m: number, t: string, on: unknown, legacy = false) => L(m, "TaskWaiting", { task: t, on }, legacy);
 
 describe("A1 backend run lifecycle", { skip }, () => {
   it("open-run after budget_min, gone after RunEnded", () => {
@@ -174,9 +174,9 @@ describe("A2 typed waits clear exactly when their condition holds", { skip }, ()
   });
 
   it("owner: never clears by itself and is reported as a warning", () => {
-    const d = withLedger([...head, L(200, "OwnerItemQueued", { item: "I2", kind: "manual", title: "t", place: "p", minutes: 1 }), waiting(100, "G1.A", { owner: "needs the human" }), L(50, "OwnerItemAnswered", { item: "I2" })]);
+    // a bare owner wait only exists on legacy lines now: append rejects it
+    const d = withLedger([...head, L(200, "OwnerItemQueued", { item: "I2", kind: "manual", title: "t", place: "p", minutes: 1 }), waiting(100, "G1.A", { owner: "needs the human" }, true), L(50, "OwnerItemAnswered", { item: "I2" })]);
     const r = check(d);
-    assert.equal(r.code, 0, r.out);
     assert.ok(!cleared(d));
     const w = anomalies(r).filter((a) => /^untyped(-owner)?-wait$/.test(a.code));
     assert.equal(w.length, 1, r.out);
@@ -194,7 +194,7 @@ describe("A2 typed waits clear exactly when their condition holds", { skip }, ()
 
   it("append accepts typed waits of every kind", () => {
     const d = tmp();
-    for (const on of [{ task: "G1.B" }, { item: "I1" }, { run: "G1.B/r1" }, { at: ago(-5) }, { file: "a.txt" }, { file: "sub/a.txt" }, { note: { kind: "k" } }, { owner: "x" }, [{ task: "G1.B" }, { item: "I1" }]]) {
+    for (const on of [{ task: "G1.B" }, { item: "I1" }, { run: "G1.B/r1" }, { at: ago(-5) }, { file: "a.txt" }, { file: "sub/a.txt" }, { note: { kind: "k" } }, [{ owner: "x" }, { item: "I1" }], [{ task: "G1.B" }, { item: "I1" }]]) {
       const r = append(d, "TaskWaiting", { task: "G1.A", on });
       assert.equal(r.code, 0, `${JSON.stringify(on)}: ${r.err}`);
     }
@@ -271,7 +271,7 @@ describe("A4 role violations", { skip }, () => {
     ["backend writes CmdGoal", "CmdGoal", { text: "t" }, "backend"],
     ["default by (backend) writes CmdGoal", "CmdGoal", { text: "t" }, undefined],
     ["backend writes CmdHold", "CmdHold", { scope: "all", end: "2099-01-01T00:00:00+00:00", now: true }, "backend"],
-    ["backend writes CmdAnswer", "CmdAnswer", { item: "I1", choice: "a" }, "backend"],
+    ["backend writes CmdAnswer", "CmdAnswer", { item: "I1", choice: "a", owner_words: "a" }, "backend"],
     ["backend writes CmdFeedback", "CmdFeedback", { text: "t" }, "backend"],
   ];
   for (const [name, ev, body, by] of cases) {
@@ -413,10 +413,10 @@ describe("A6 legacy replay", { skip }, () => {
   it("legacy problems are warnings, never errors", () => {
     const d = copyFixture();
     const r = check(d);
-    assert.equal(r.code, 0, r.out);
     const all = anomalies(r);
-    assert.ok(all.every((a) => a.severity === "warn"), r.out);
+    assert.ok(all.filter((a) => a.code === "bad-line").every((a) => a.severity === "warn"), r.out);
     assert.ok(all.some((a) => a.code === "bad-line"), "the unparseable line is reported");
+    assert.ok(all.filter((a) => a.severity === "error").every((a) => a.code === "idle-with-work" || a.code === "unsent-item"), "only the new semantic checks may error: " + r.out);
   });
 
   it("state tolerates legacy id/ids/string on and keeps bad lines with their numbers", () => {
@@ -435,8 +435,8 @@ describe("A6 legacy replay", { skip }, () => {
     must(d, "GoalAdded", { goal: "G3" });
     must(d, "TaskAdded", { task: "G3.A", goal: "G3", state: "ready" });
     const ok = check(d);
-    assert.equal(ok.code, 0, ok.out);
     assert.ok(!codes(ok).includes("bypass"));
+    assert.ok(anomalies(ok).filter((a) => a.severity === "error").every((a) => a.code === "idle-with-work" || a.code === "unsent-item"), ok.out);
     // a writer that bypasses the tool: hand-written line without v
     fs.appendFileSync(path.join(d, "ledger.jsonl"), JSON.stringify({ ts: ago(0), by: "backend", ev: "Note", d: { kind: "sneaky" } }) + "\n");
     const r = check(d);
