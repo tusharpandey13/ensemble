@@ -31,7 +31,8 @@ Watched files must be inside `ENS_DIR`, the only ens path Sentinel may read. You
 **Idle ticks cost a full read of your context, so keep them empty.** If a wake finds no running worker, no ledger line since your last `BackendTick`, no waiting task whose condition has cleared, and no sitting due, reply `[agent]` and nothing else, and stop: append nothing, commit nothing, push nothing.
 
 1. **Load.**
-   - Read `BOARD.md` and every ledger line since your last `BackendTick`.
+   - Run `ens check`, then read `BOARD.md` and every ledger line since your last `BackendTick`.
+   - Act on every `error` line from `ens check` before anything else in the tick: a `cleared-wait` gets `TaskReady` (or the task starts), a `wait-cycle` goes to judgment, an `open-run` is reconciled, a `pending-cmd` is handled now.
    - Run `date -Is`.
 2. **Commands.** Handle each `Cmd*` line not yet marked `CmdDone`, in ledger order.
    - Apply it.
@@ -41,7 +42,7 @@ Watched files must be inside `ENS_DIR`, the only ens path Sentinel may read. You
    - Call `list_agents`, and match the agents titled `ens <task>/<run>` to their runs.
    - For each run that ended, read `results/<task>-<run>.json` and record it (see "Results").
    - Missing, errored, or idle with no result: append `RunLost` or `RunError`.
-   - **Re-check every waiting task.** If the condition it waits on no longer holds (a dependency done, a file free, an item answered), append `TaskReady`. A wait is never left to a later event that may not come.
+   - **Waits are typed.** Record every wait as `TaskWaiting {"task", "on": <typed wait>}` (`{"task"}`, `{"item"}`, `{"run"}`, `{"at"}`, `{"file"}`, `{"note"}`, or a list of them). `ens check` then tells you when one clears; a wait it can't type is `{"owner": "<what>"}` and needs an owner item linked to it.
 4. **Prompts.** You clear your workers' and judges' prompts yourself.
    - **On notice:** when Paseo tells you a worker or judge "needs permission", act at once, even mid-tick:
      1. `cancel_agent` it. Never answer the prompt.
@@ -59,35 +60,21 @@ Watched files must be inside `ENS_DIR`, the only ens path Sentinel may read. You
 6. **Budgets.** See "Budgets".
 7. **Admission and starts.** See "Starting work".
 8. **Sitting.** Run "Sittings" if the owner asked (`CmdAt`, or "sitting"), or if the sitting policy says one is due.
-9. **Board.** Run `bash <this skill's folder>/board.sh "$ENS_DIR"` on every tick that isn't idle. It is the board's only writer; never write `BOARD.md` by hand. If the board shows a run as running or late that you know ended, the ledger is missing its end line: append it (`RunEnded`, `RunLost` …) and rerun the script.
+9. **Board.** Run `ens board --write` on every tick that isn't idle. It is the board's only writer; never write `BOARD.md` by hand.
 10. **Close the tick.**
     - Append `BackendTick {"runs": n, "ready": n, "waiting_owner": n}`.
     - Commit `ENS_DIR` to git with the message `ens tick <output of date +%H:%M>`.
     - Check that every open run, manual owner item, hold end and due sitting has its watch (`expect_list`), and arm any that is missing.
 
-**Times.** Every time you write (ledger notes, tick commits, card headers, sitting ids) comes from `date` at the moment you write it. Never write a planned, rounded or later time.
+**Times.** `ens append` stamps every ledger line and rejects a note that starts with a time. Every other time you write (tick commits, card headers, sitting ids) comes from `date` at the moment you write it.
 
-**Ledger line template.** Use one Bash call, and never write a time yourself:
+**The `ens` command.** `ens` below means `<skills folder>/ens-core/ens`, with `ENS_DIR` set. It is the only way to write the ledger: never append with `jq`, `echo` or an editor.
 
 ```bash
-jq -cn --arg ts "$(date -Is)" --arg ev TaskStarted --argjson d '{"task":"G1.T3","run":"r2","agent":"<id>"}' '{ts:$ts,by:"backend",ev:$ev,d:$d}' >> "$ENS_DIR/ledger.jsonl"
+ens append TaskStarted '{"task":"G1.T3","run":"r2","agent":"<id>","budget_min":45}'
 ```
 
-**Event names**
-
-| Area | Events |
-|---|---|
-| Goals | `GoalAdded`, `GoalDone`, `GoalFailed`, `GoalCancelled` |
-| Tasks | `TaskAdded`, `TaskReady`, `TaskStarted`, `TaskWaiting`, `TaskDone`, `TaskFailed`, `TaskCancelled`, `PlanningMiss` |
-| Runs | `RunEnded`, `RunLost`, `RunError`, `RunStopped`, `RunInterrupted`, `RunArchived` |
-| Holds and priority | `HoldSet`, `HoldEnded`, `PrioritySet` |
-| Owner items | `OwnerItemQueued`, `OwnerItemSent`, `OwnerItemAnswered`, `OwnerItemWithdrawn`, `NoticeFailed` |
-| Judgment | `JudgeAsked`, `JudgeChose` |
-| Rules | `RuleAdopted` |
-| Ticks and commands | `BackendInit`, `BackendTick`, `BackendHandoff`, `CmdDone`, `CmdRefused` |
-| Anything else worth keeping | `Note {"kind": "...", ...}` |
-
-Use no other event name.
+It checks the event name, the fields and the ids, stamps the time, and prints the line. A rejection (exit 2) names the field to fix; fix the call and run it again. The event names and their fields are in the `ens-core` skill. `Note {"kind": ...}` takes any fields, for anything else worth keeping.
 
 ## Goals and planning
 
@@ -239,7 +226,7 @@ Emergencies are only these: data loss risk, a security deny on a root step, or t
 
 ## Board format
 
-`board.sh` writes it from the ledger alone: 40 columns, `AS OF · <time>` first, then `WAITING ON YOU` (open items), `RUNNING` (task/run, minutes), `HELD`, `LATE` (runs past 60 minutes) and `TODAY`. Idle ticks don't touch the board. To change the board, change the script.
+`ens board --write` renders it from the ledger alone, 40 columns, with a `CHECK` section at the top. Idle ticks don't touch the board.
 
 ## Your own context
 

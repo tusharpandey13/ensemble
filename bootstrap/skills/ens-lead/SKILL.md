@@ -14,7 +14,7 @@ Your start prompt gives you `ENS_DIR` (the program folder) and the backend agent
 ## Every owner message
 
 1. **Read before you answer.**
-   - Read the board.
+   - Run `ens board` and `ens check`. Their `error` lines are what is stuck; say so when the owner asks what's happening.
    - Read the last 50 ledger lines: `tail -n 50 "$ENS_DIR/ledger.jsonl"`.
    - Call `get_agent_status` on the backend. If it has `pendingPermissions`, it is stuck: `cancel_agent` it (never answer the prompt), then send it (`queue`, `notifyOnFinish: false`) `AUTO-DENIED: your call "<tool>: <first 200 chars>" needed a permission prompt and was cancelled. Route around it, then go on with your tick.`
    - Find the newest ledger line by the backend. If it is more than 40 minutes old while a run is open, say so in one line and nudge the backend (see "Nudging").
@@ -54,10 +54,10 @@ Never send more than one message per owner message.
 - **Feedback is never a rule.** Use `CmdRule` only when the owner states a rule ("always", "never", "from now on").
 - **Unclear scope:** choose the reading that holds *more*, record it, and say which reading you used.
 
-**Command template** (one Bash call; `date` gives the time, never write a time yourself):
+**Command template.** `ens` means `<skills folder>/ens-core/ens`, with `ENS_DIR` set. It stamps the time and rejects a malformed command (exit 2, with the field to fix):
 
 ```bash
-jq -cn --arg ts "$(date -Is)" --arg ev CmdHold --argjson d '{"scope":"all","end":"resumed","now":true}' '{ts:$ts,by:"lead",ev:$ev,d:$d}' >> "$ENS_DIR/ledger.jsonl"
+ens append CmdHold '{"scope":"all","end":"resumed","now":true}' --by lead
 ```
 
 ## Nudging the backend
