@@ -1,5 +1,6 @@
 // ens CLI: argument parsing, exit codes, nothing else.
 import { INGESTED, TASK_CLASSES, itemIdsSeen, nextItemId, buildLine, crossCheck, endCheck, runDataRules, CODE_ONLY, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, parseTs, quote, validateEvent, ownerItemRules, waitFilePaths, waitLedgers, waitPins } from "./src/events.ts";
+import * as fs from "node:fs";
 import { reduce } from "./src/reduce.ts";
 import type { State } from "./src/reduce.ts";
 import { check, filesToStat, needsPins } from "./src/check.ts";
@@ -7,6 +8,8 @@ import type { Facts } from "./src/check.ts";
 import { board } from "./src/board.ts";
 import { focus, rankText, score } from "./src/priority.ts";
 import { alarmSet, nextDeadline } from "./src/alarms.ts";
+import { AGENT_STATUSES, wakes } from "./src/wakes.ts";
+import type { Agents } from "./src/wakes.ts";
 import { loadTree, neglectOverrides } from "./src/tree.ts";
 import type { Tree } from "./src/tree.ts";
 import { inGoalTree, ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
@@ -26,6 +29,7 @@ const USAGE = `usage:
   ens rank [--json]
   ens focus --agent <leader|backend|backend:Gn>
   ens next-deadline [--json]
+  ens wakes [--json] [--agents - | --agents-file <path>]   (the open reasons to wake an agent; read-only; "hold" while verify fails)
   ens lineage set <task>/<run> [--tokens N] [--wall-minutes N] [--turns N] [--defer-minutes N] [--action respawn|compact] [--by ...]
   ens lineage show <task>/<run> [--json]   |   ens lineage requests [--since <ledger line>] [--json]
   ens respawn <task>/<run> [--traits <id>|none] --why TEXT | ens pause-clear <task>/<run> [--why TEXT] | ens resume-clear <task>/<run> [--unpark] | ens kill <task>/<run> --why TEXT
@@ -34,7 +38,7 @@ const USAGE = `usage:
   ens append --help | ens append <Event> --help   (events, writers, fields)
   common: [--dir <path>]   (else $ENS_DIR; there is no fallback to the current directory)`;
 
-const COMMANDS = ["append", "seal-brief", "init", "verify", "state", "check", "board", "rank", "next-deadline", "focus", "lineage", "respawn", "pause-clear", "resume-clear", "kill", "seed", "ingest-lineage"];
+const COMMANDS = ["append", "seal-brief", "init", "verify", "state", "check", "board", "rank", "next-deadline", "wakes", "focus", "lineage", "respawn", "pause-clear", "resume-clear", "kill", "seed", "ingest-lineage"];
 
 class Usage extends Error {}
 
@@ -107,13 +111,39 @@ function modeOf(dir: string, cfg: ReturnType<typeof readConfig>) {
 
 function load(dir: string, runMinutes?: number, unsentMinutes?: number, since?: number, retry = false) {
   requireLedger(dir);
-  const state = reduce(readLines(dir));
+  const lines = readLines(dir);
+  const state = reduce(lines);
   const files: { [k: string]: number | null } = Object.create(null);
   const paths = filesToStat(state);
   const cfg = paths.length > 0 || needsPins(state) || state.prio.used || needsOthers(state) ? readConfig(dir) : null;
   for (const p of paths) files[p] = statFile(dir, p, cfg);
   const facts: Facts = { now: nowIso(), runMinutes, unsentMinutes, files, pins: needsPins(state) ? readPinsFile(cfg) : null, pinsPath: cfg?.pins, tauHours: cfg?.tau_hours, prioritizer: modeOf(dir, cfg), since, ...otherLedgers(dir, state, cfg, retry) };
-  return { state, facts, anomalies: check(state, facts) };
+  return { lines, state, facts, anomalies: check(state, facts) };
+}
+
+/** `--agents -` (JSON on stdin) or `--agents-file <path>`: {"<agent id>": "running"|"idle"|"error"|"closed"|"archived"}. None given: null. */
+function readAgents(opt: { [k: string]: string | true }): Agents | null {
+  const viaStdin = opt.agents !== undefined, file = opt["agents-file"];
+  if (viaStdin && opt.agents !== "-") throw new Usage("--agents takes '-' (JSON on stdin); use --agents-file <path> for a file");
+  if (viaStdin && file !== undefined) throw new Usage("give --agents - or --agents-file, not both");
+  if (!viaStdin && file === undefined) return null;
+  let text: string;
+  try {
+    if (typeof file === "string") {
+      const st = fs.statSync(file);
+      if (!st.isFile() || st.size > 1 << 20) throw new Usage("--agents-file must be a regular file of at most 1 MiB");
+      text = fs.readFileSync(file, "utf8");
+    } else text = fs.readFileSync(0, "utf8");
+  } catch (e) { if (e instanceof Usage) throw e; throw new Usage(`cannot read the agent statuses: ${(e as NodeJS.ErrnoException)?.code ?? "error"}`); }
+  let o: unknown;
+  try { o = JSON.parse(text); } catch { throw new Usage("the agent statuses are not valid JSON"); }
+  if (!isObj(o)) throw new Usage('the agent statuses must be an object like {"<agent id>":"idle"}');
+  const out: Agents = Object.create(null);
+  for (const [k, v] of Object.entries(o)) {
+    if (typeof v !== "string" || !AGENT_STATUSES.includes(v)) throw new Usage(`agent ${quote(k)}: status must be one of ${AGENT_STATUSES.join(", ")}`);
+    out[k] = v as Agents[string];
+  }
+  return out;
 }
 
 function main(argv: string[]): number {
@@ -126,7 +156,7 @@ function main(argv: string[]): number {
     out(h);
     return 0;
   }
-  const { pos, opt } = parse(rest, ["dir", "by", "file", "run-minutes", "unsent-minutes", "agent", "since", "class", "model", "brief", "skill", "planted", "arm", "full-every", "tokens", "wall-minutes", "turns", "defer-minutes", "action", "traits", "why", "instance"], ["json", "write", "full", "unpark"]);
+  const { pos, opt } = parse(rest, ["dir", "by", "file", "run-minutes", "unsent-minutes", "agent", "since", "class", "model", "brief", "skill", "planted", "arm", "agents", "agents-file", "full-every", "tokens", "wall-minutes", "turns", "defer-minutes", "action", "traits", "why", "instance"], ["json", "write", "full", "unpark"]);
   if (!COMMANDS.includes(cmd)) throw new Usage(`unknown command ${quote(cmd)}`);
   const envDir = process.env.ENS_DIR;
   if (typeof opt.dir !== "string" && !envDir) throw new LedgerError(`ENS_DIR is not set (refusing to use the current directory ${process.cwd()}); set ENS_DIR or pass --dir <path>`, "unset");
@@ -343,6 +373,30 @@ function main(argv: string[]): number {
       const o = otherLedgers(dir, st, cfg);
       const nd = nextDeadline(st, nowIso(), { tauHours: cfg?.tau_hours, tree: o.tree, remote: o.remote, prioritizer: modeOf(dir, cfg) });
       out(opt.json ? JSON.stringify(nd) : nd.at ? `${nd.at} ${nd.why}` : "none");
+      return 0;
+    }
+    case "wakes": {
+      const agents = readAgents(opt);
+      requireLedger(dir);
+      const real = fs.realpathSync(dir);
+      let hold: string | null = null;
+      try {
+        const v = verifyLedger(dir, { readOnly: true });
+        if (v.status === "tampered") hold = `TAMPERED ${v.kind}: ${v.detail} (first bad line ${v.first_bad_line || "unknown"})`;
+      } catch (e) { if (e instanceof LedgerError) hold = e.message; else throw e; }
+      if (hold !== null) {
+        out(opt.json ? JSON.stringify({ mode: "hold", ledger: real, verify: hold, wakes: [] }) : `hold: ledger fails verify: ${hold}`);
+        return 0;
+      }
+      const cfg = readConfig(dir);
+      const { lines, state, facts } = load(dir);
+      const set = wakes(lines, state, facts, agents);
+      const mode = cfg?.wake ?? "off";
+      if (opt.json) out(JSON.stringify({ mode, ledger: real, lines: state.lines, now: facts.now, next_deadline: set.next_deadline, wakes: set.wakes }));
+      else {
+        out(`mode ${mode}; ${set.wakes.length} open reason(s); next deadline ${set.next_deadline ?? "none"}`);
+        for (const w of set.wakes) out(`${w.severity} ${w.kind} ${w.subject} -> ${w.to}${w.agent ? ` (${w.agent}${w.fallback ? ", fallback" : ""})` : ""}${w.parked ? ` [parked: ${w.parked}]` : ""} since ${w.since ?? "unknown"}: ${w.reason}`);
+      }
       return 0;
     }
     case "focus": {
