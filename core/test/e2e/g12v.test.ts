@@ -73,13 +73,13 @@ describe("g12v verbs append their events", { skip }, () => {
     const d = tmp("g12v");
     ens(d, ["init"]);
     fs.mkdirSync(path.join(d, "evolve"));
-    fs.writeFileSync(path.join(d, "evolve", "active.json"), JSON.stringify({ version: 3, rule_version: 1, scopes: { build: { model: "m", ch_id: "c1", champion: { trait_set: "T1@1", block: "be brief" }, challenger: null } } }));
+    fs.writeFileSync(path.join(d, "evolve", "active.json"), JSON.stringify({ version: 3, rule_version: 1, scopes: { "build/opus": { model: "claude-opus-5-5", ch_id: "c1", champion: { trait_set: "T1@1", block: "be brief" }, challenger: null } } }));
     fs.writeFileSync(path.join(d, "ens.config.json"), JSON.stringify({ prioritizer: "enforce" }));
     fs.writeFileSync(path.join(d, "brief.md"), "{{TRAITS}}\nbody\n");
     assert.equal(ens(d, ["append", "TaskAdded", '{"task":"G12.D","goal":"G12"}']).code, 0);
-    const s = ens(d, ["seal-brief", L, "--class", "build", "--model", "m", "--brief", "brief.md"]);
+    const s = ens(d, ["seal-brief", L, "--class", "build", "--model", "claude-opus-5-5", "--brief", "brief.md"]);
     assert.equal(s.code, 0, s.err);
-    const t = ens(d, ["append", "TaskStarted", JSON.stringify({ task: "G12.D", run: "r3", agent: AGENT, brief: "brief.md", task_class: "build", model: "m" })]);
+    const t = ens(d, ["append", "TaskStarted", JSON.stringify({ task: "G12.D", run: "r3", agent: AGENT, brief: "brief.md", task_class: "build", model: "claude-opus-5-5" })]);
     assert.equal(t.code, 0, t.err);
     assert.equal(ens(d, ["respawn", L, "--traits", "T1@1", "--why", "same set"]).code, 0);
     assert.equal(ens(d, ["respawn", L, "--traits", "T2@1", "--why", "new set"]).code, 2);

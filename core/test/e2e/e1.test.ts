@@ -134,9 +134,9 @@ describe("e1 TaskStarted run data", { skip }, () => {
 });
 
 describe("e1 RunEnded cost from the transcript", { skip }, () => {
-  it("reads the last cost-state line: cost, api_ms, summed tokens, lines", () => {
+  it("reads the highest cost-state line: cost, api_ms, summed tokens, lines", () => {
     const { dir, root } = setup();
-    put(root, SESSION, [msg("a"), costState({ totalCostUSD: 9 }), msg("b"), costState(), msg("c")]);
+    put(root, SESSION, [msg("a"), costState({ totalCostUSD: 0.5 }), msg("b"), costState(), msg("c")]);
     assert.equal(start(dir).code, 0);
     const r = end(dir, { session: SESSION, agent: AGENT });
     assert.equal(r.code, 0, r.err);
@@ -195,12 +195,34 @@ describe("e1 RunEnded cost from the transcript", { skip }, () => {
     assert.ok(!("cost" in d));
   });
 
-  it("the last of several matching lines wins, across chunks", () => {
+  it("the highest of several matching lines wins, across chunks, so a later forged low line does not", () => {
     const { dir, root } = setup();
     const filler = msg("x".repeat(200));
-    put(root, SESSION, [costState({ totalCostUSD: 1 }), ...Array(400).fill(filler), costState({ totalCostUSD: 2 }), ...Array(400).fill(filler), costState({ totalCostUSD: 3 }), ...Array(400).fill(filler)]);
+    put(root, SESSION, [costState({ totalCostUSD: 1 }), ...Array(400).fill(filler), costState({ totalCostUSD: 3, totalAPIDuration: 777 }), ...Array(400).fill(filler), costState({ totalCostUSD: 0.01 }), ...Array(400).fill(filler)]);
     start(dir);
-    assert.equal(dOf(end(dir, { session: SESSION })).cost, 3);
+    const d = dOf(end(dir, { session: SESSION }));
+    assert.equal(d.cost, 3);
+    assert.equal(d.api_ms, 777, "the other numbers come from the same line");
+    assert.ok(!("cost_partial" in d));
+  });
+
+  it("past the 32 MiB cap the maximum found so far is used and cost_partial is set", () => {
+    const { dir, root } = setup();
+    const filler = msg("z".repeat(1000)) + "\n";
+    const block = Buffer.from(filler.repeat(1000));
+    const f = path.join(root, `${SESSION}.jsonl`);
+    fs.writeFileSync(f, costState({ totalCostUSD: 7 }) + "\n");
+    for (let i = 0; i < 16; i++) fs.appendFileSync(f, block);
+    fs.appendFileSync(f, costState({ totalCostUSD: 2 }) + "\n");
+    for (let i = 0; i < 17; i++) fs.appendFileSync(f, block);
+    assert.ok(fs.statSync(f).size > 32 * 1024 * 1024);
+    start(dir);
+    const r = end(dir, { session: SESSION });
+    assert.equal(r.code, 0, r.err);
+    const d = dOf(r);
+    assert.equal(d.cost, 2);
+    assert.equal(d.cost_partial, true);
+    assert.ok(!("cost_missing" in d));
   });
 
   it("no cost line within the 32 MiB cap: cost_missing", () => {

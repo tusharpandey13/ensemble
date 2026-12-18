@@ -19,7 +19,7 @@ const TEMPLATE = "# brief\n{{TRAITS}}\nthe work\n";
 type Active = { challenger?: object | null; champion?: object; ch_id?: string; model?: string };
 const activeFile = (a: Active = {}) => JSON.stringify({
   version: 3, rule_version: 4,
-  scopes: { review: { model: a.model ?? MODEL, ch_id: a.ch_id ?? CH, champion: a.champion ?? CHAMP, challenger: a.challenger === undefined ? CHALL : a.challenger } },
+  scopes: { "review/opus": { model: a.model ?? MODEL, ch_id: a.ch_id ?? CH, champion: a.champion ?? CHAMP, challenger: a.challenger === undefined ? CHALL : a.challenger } },
 });
 
 /** An ENS_DIR in enforce mode with a floors file, an active.json, and tasks G1.T1..T12. */
@@ -172,6 +172,23 @@ describe("e1b seal-brief", { skip }, () => {
     const r = seal(dir, "G1.T1/r1", brief(dir));
     assert.equal(r.code, 2);
     assert.match(r.err, /enforce/);
+  });
+
+  it("the scope key is class/family: opus finds review/opus, sonnet gets none and starts without a rejection", () => {
+    const { dir } = setup();
+    const o = seal(dir, "G1.T1/r1", brief(dir, "o.md"), [], "review", "claude-opus-5-5");
+    assert.equal(o.code, 0, o.err);
+    assert.ok(seals(dir)[0].d.trait_set !== "none", "opus: sealed with the scope");
+    assert.equal(seals(dir)[0].d.ch_id, CH);
+    const s = seal(dir, "G1.T2/r1", brief(dir, "s.md"), [], "review", "claude-sonnet-5-5");
+    assert.equal(s.code, 0, s.err);
+    assert.equal(seals(dir)[1].d.trait_set, "none");
+    assert.equal(seals(dir)[1].d.ch_id, undefined);
+    const r = append(dir, "TaskStarted", { task: "G1.T2", run: "r1", agent: AGENT, task_class: "review", brief: "s.md", model: "claude-sonnet-5-5" });
+    assert.equal(r.code, 0, r.err);
+    const u = seal(dir, "G1.T3/r1", brief(dir, "u.md"), [], "review", "mystery-9");
+    assert.equal(u.code, 0, u.err);
+    assert.equal(seals(dir)[2].d.trait_set, "none");
   });
 
   it("no scope for the class or model: arm none, the marker becomes the floors only", () => {

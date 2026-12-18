@@ -567,12 +567,13 @@ export function hashConfined(dir: string, rel: string, cfg: Config | null, field
   } finally { fs.closeSync(f.fd); }
 }
 
-export type RunNumbers = { cost?: number; api_ms?: number; tokens?: { in?: number; out?: number; cache_read?: number; cache_write?: number }; lines?: { added?: number; removed?: number } };
+export type RunNumbers = { cost_partial?: boolean; cost?: number; api_ms?: number; tokens?: { in?: number; out?: number; cache_read?: number; cache_write?: number }; lines?: { added?: number; removed?: number } };
 const goodNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
 
 /**
- * The last `cost-state` line of `<root>/<session>.jsonl` whose `sessionId` equals `session`, for the first configured root that has the file.
- * Scans backwards in 64 KiB chunks, at most 32 MiB; lines that straddle a chunk boundary are joined. A cost-state line of another session is skipped.
+ * The `cost-state` line with the highest `totalCostUSD` of `<root>/<session>.jsonl` whose `sessionId` equals `session`, for the first configured root that has the file.
+ * The maximum defeats a forged low line appended later. Scans backwards in 64 KiB chunks, at most 32 MiB; lines that straddle a chunk boundary are joined. A cost-state line of another session is skipped.
+ * Past the cap the maximum found so far is used and `cost_partial` is set. Tokens, lines and api_ms come from that same line.
  * Never throws: null means no usable cost-state (no root, no file, not a plain file, no such line within the cap).
  * Each number is present only when the transcript has it.
  */
@@ -582,6 +583,7 @@ export function readCostState(cfg: Config | null, session: string): RunNumbers |
     if (!f) continue;
     try {
       let pos = f.size, scanned = 0;
+      let best: any = null; // the matching line with the highest totalCostUSD
       let carry: Buffer = Buffer.alloc(0); // the start of a line whose beginning is in an earlier chunk
       while (pos > 0 && scanned < SCAN_MAX) {
         const len = Math.min(TAIL_MAX, pos, SCAN_MAX - scanned);
@@ -612,8 +614,14 @@ export function readCostState(cfg: Config | null, session: string): RunNumbers |
           let o: any;
           try { o = JSON.parse(lines[i]); } catch { continue; }
           if (o === null || typeof o !== "object" || o.type !== "cost-state" || o.sessionId !== session) continue;
-          return costNumbers(o);
+          const c = o.totalCostUSD;
+          if (!best || (goodNum(c) && (!goodNum(best.totalCostUSD) || c > best.totalCostUSD))) best = o;
         }
+      }
+      if (best) {
+        const r = costNumbers(best);
+        if (pos > 0) r.cost_partial = true; // the cap stopped the scan before the file start
+        return r;
       }
     } finally { fs.closeSync(f.fd); }
   }
