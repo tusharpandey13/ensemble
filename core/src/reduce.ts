@@ -6,9 +6,9 @@ type Dict<T> = { [k: string]: T };
 const dict = <T>(): Dict<T> => Object.create(null);
 
 export type BadLine = { line: number; reason: string; legacy: boolean };
-export type Goal = { id: string; state: string; text?: string; rank?: number; ts: string; opened?: string; kind?: string; serves?: string[]; ownerRank?: number };
+export type Goal = { id: string; state: string; text?: string; rank?: number; ts: string; opened?: string; kind?: string; serves?: string[]; ledger?: string; ownerRank?: number };
 /** A PrioritySet (or its owner-facing fields) as written, in ledger order. Only lines that carry rate or profile. */
-export type PrioSet = { goal: string; line: number; ts: string; rate?: number; profile?: string; date?: string; why?: string };
+export type PrioSet = { goal: string; line: number; ts: string; rate?: number; profile?: string; date?: string; subOrder?: string[]; why?: string; cmdTs?: string };
 export type Milestone = { id: string; goal: string; outcome?: string; check?: string; ts: string; line: number; reached?: { ts: string; line: number; evidence?: string } };
 export type Review = { goal: string; outcome: string; ts: string; line: number; why?: string };
 export type Prio = {
@@ -180,7 +180,8 @@ export function reduce(lines: string[]): State {
       case "GoalAdded":
         if (typeof d.goal === "string") {
           s.goals[d.goal] = { id: d.goal, state: "open", text: str(d.text), rank: num(d.rank), ts, opened: ts };
-          if (d.kind === "owner" || d.kind === "internal") { s.goals[d.goal].kind = d.kind; s.prio.used = true; }
+          if (d.kind === "owner" || d.kind === "internal" || d.kind === "program") { s.goals[d.goal].kind = d.kind; s.prio.used = true; }
+          if (typeof d.ledger === "string") s.goals[d.goal].ledger = d.ledger;
           if (Array.isArray(d.serves)) { s.goals[d.goal].serves = strs(d.serves); s.prio.used = true; }
           if (typeof d.owner_rank === "number") { s.goals[d.goal].ownerRank = d.owner_rank; s.prio.used = true; }
         }
@@ -195,9 +196,9 @@ export function reduce(lines: string[]): State {
       case "PrioritySet":
         if (typeof d.goal === "string") {
           s.priority = d.goal;
-          if (typeof d.rate === "number" || typeof d.profile === "string") {
+          if (typeof d.rate === "number" || typeof d.profile === "string" || Array.isArray(d.sub_order)) {
             s.prio.used = true;
-            s.prio.sets.push({ goal: d.goal, line: n, ts, rate: num(d.rate), profile: str(d.profile), date: str(d.date), why: str(d.why) });
+            s.prio.sets.push({ goal: d.goal, line: n, ts, rate: num(d.rate), profile: str(d.profile), date: str(d.date), subOrder: Array.isArray(d.sub_order) ? strs(d.sub_order) : undefined, why: str(d.why), cmdTs: str(d.cmd_ts) });
           }
         }
         return;

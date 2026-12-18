@@ -17,9 +17,9 @@ export type Scored = {
   rank: number; // 1-based position in the ranking
   goal: string;
   text: string | null;
-  kind: "owner" | "internal";
+  kind: "owner" | "internal" | "program";
   owner: string; // backend that owns the goal: "backend" (the remainder backend) or "backend:<goal>"
-  rate: number | null; // base rate now; null for an internal goal
+  rate: number | null; // base rate now; null for a goal with no rate of its own
   rate_source: "set" | "default" | "none";
   profile: "standard" | "expedite" | "fixed_date";
   date: string | null;
@@ -32,7 +32,16 @@ export type Scored = {
   expedite: boolean;
 };
 export type Ranking = { ranked: Scored[]; held: string[]; tau_hours: number; expedite: string | null };
-export type Opts = { tauHours?: number };
+export type Opts = {
+  tauHours?: number;
+  /** Neglect hours to use for a goal instead of its own ledger's (a program goal takes the maximum over its sub-ledger). The caller reduces other ledgers; this module never reads one. */
+  neglectHours?: { [goal: string]: number };
+};
+
+/** Does the goal have a rate of its own? An internal goal, or a program goal that serves others, ranks through what it serves. */
+export function hasRate(g: { kind?: string; serves?: string[] }): boolean {
+  return g.kind !== "internal" && !(g.kind === "program" && (g.serves?.length ?? 0) > 0);
+}
 
 const goalNum = (id: string) => Number(id.slice(1)) || 0;
 const goalOfTask = (state: State, id: string): string | null => {
@@ -144,20 +153,21 @@ export function score(state: State, now: string, opts: Opts = {}): Ranking {
   const base: { [g: string]: Omit<Scored, "rank" | "r_eff" | "via" | "expedite"> } = Object.create(null);
   for (const g of live) {
     if (isHeld(state, g.id, nowMs)) { held.push(g.id); continue; }
-    const internal = g.kind === "internal";
+    const unrated = !hasRate(g);
     const p = prios[g.id];
     const last = state.prio.lastReached[g.id] ?? null;
     const sinceMs = parseTs(last) ?? parseTs(g.opened ?? g.ts) ?? nowMs;
-    const neglect = Math.max(0, (nowMs - sinceMs) / H);
-    const profile = internal ? "standard" : p?.profile ?? "standard";
+    const own = Math.max(0, (nowMs - sinceMs) / H);
+    const neglect = opts.neglectHours && typeof opts.neglectHours[g.id] === "number" ? Math.max(0, opts.neglectHours[g.id]) : own;
+    const profile = unrated ? "standard" : p?.profile ?? "standard";
     const dateMs = profile === "fixed_date" ? parseTs(p?.date) : null;
-    const rate = internal ? null : p?.rate ?? DEFAULT_RATE;
+    const rate = unrated ? null : p?.rate ?? DEFAULT_RATE;
     let r = rate === null ? 0 : rate * (1 + neglect / tau);
     if (dateMs !== null && nowMs >= dateMs - FIXED_WINDOW_H * H) r *= FIXED_MULT;
     base[g.id] = {
-      goal: g.id, text: g.text ?? null, kind: internal ? "internal" : "owner",
+      goal: g.id, text: g.text ?? null, kind: g.kind === "internal" || g.kind === "program" ? g.kind : "owner",
       owner: state.prio.owners[g.id]?.agent ?? "backend",
-      rate, rate_source: internal ? "none" : p?.rate !== undefined ? "set" : "default",
+      rate, rate_source: unrated ? "none" : p?.rate !== undefined ? "set" : "default",
       profile, date: p?.date ?? null, owner_rank: g.ownerRank ?? null,
       neglect_h: neglect, last_outcome: last, r,
     };
@@ -296,11 +306,11 @@ export function focus(state: State, agent: string, now: string, opts: Opts = {})
     const reserve = rows.length > 0 && topShare(state, rows[0].goal, nowMs) !== null ? 1 : 0;
     const wc = rows.length > 0 ? waitChain(state, rows[0].goal) : null;
     const blocks = rows.map((s) => {
-      const name = short(s.text ?? "", 12).padEnd(12);
+      const name = (s.kind === "program" ? short(s.text ?? "", 5) + " [prog]" : short(s.text ?? "", 12)).padEnd(12);
       const owner = s.owner === "backend" ? "remainder" : s.owner;
       const mark = s.expedite ? "!" : " ";
       let line: string;
-      if (s.kind === "internal") line = `${s.rank} ${s.goal}${mark}${name} via ${s.via ?? "-"}`.padEnd(46) + owner;
+      if (s.kind === "internal" || s.rate === null) line = `${s.rank} ${s.goal}${mark}${name} via ${s.via ?? "-"}`.padEnd(46) + owner;
       else {
         const stale = s.last_outcome === null || s.neglect_h >= NO_OUTCOME_H;
         const age = stale ? `no outcome ${hours(s.neglect_h)}` : `outcome ${hours(s.neglect_h)} ago`;
@@ -361,7 +371,7 @@ export function rankText(r: Ranking): string {
       (s.rate === null ? "-" : fix1(s.rate) + (s.rate_source === "default" ? "*" : "")).padEnd(5),
       hours(s.neglect_h).padEnd(8), fix1(s.r).padEnd(6), fix1(s.r_eff).padEnd(6), (s.via ?? "").padEnd(5),
       (s.owner === "backend" ? "remainder" : s.owner).padEnd(11),
-      (s.expedite ? "EXPEDITE " : s.profile === "fixed_date" ? "FIXED " : "") + short(s.text, 40),
+      (s.expedite ? "EXPEDITE " : s.profile === "fixed_date" ? "FIXED " : "") + (s.kind === "program" ? "[prog] " : "") + short(s.text, 40),
     ].join(" ").trimEnd());
   }
   if (r.held.length) lines.push(`held (no score): ${r.held.join(" ")}`);

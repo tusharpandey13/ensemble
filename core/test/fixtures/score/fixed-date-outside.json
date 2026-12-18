@@ -23,8 +23,8 @@
   },
   {
    "ts": "2026-12-18T01:41:00+05:30",
-   "by": "leader",
-   "ev": "PrioritySet",
+   "by": "lead",
+   "ev": "CmdPriority",
    "d": {
     "goal": "G1",
     "rate": 2,
@@ -33,9 +33,21 @@
    "v": 1
   },
   {
-   "ts": "2026-12-18T01:41:01+05:30",
-   "by": "leader",
+   "ts": "2026-12-18T01:41:00+05:30",
+   "by": "backend",
    "ev": "PrioritySet",
+   "d": {
+    "goal": "G1",
+    "rate": 2,
+    "why": "w",
+    "cmd_ts": "2026-12-18T01:41:00+05:30"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:41:01+05:30",
+   "by": "lead",
+   "ev": "CmdPriority",
    "d": {
     "goal": "G2",
     "rate": 6,
@@ -44,14 +56,39 @@
    "v": 1
   },
   {
-   "ts": "2026-12-18T01:41:02+05:30",
-   "by": "leader",
+   "ts": "2026-12-18T01:41:01+05:30",
+   "by": "backend",
    "ev": "PrioritySet",
+   "d": {
+    "goal": "G2",
+    "rate": 6,
+    "why": "w",
+    "cmd_ts": "2026-12-18T01:41:01+05:30"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:41:02+05:30",
+   "by": "lead",
+   "ev": "CmdPriority",
    "d": {
     "goal": "G1",
     "profile": "fixed_date",
     "date": "2026-12-20T13:00:00+05:30",
     "why": "real date"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:41:02+05:30",
+   "by": "backend",
+   "ev": "PrioritySet",
+   "d": {
+    "goal": "G1",
+    "profile": "fixed_date",
+    "date": "2026-12-20T13:00:00+05:30",
+    "why": "real date",
+    "cmd_ts": "2026-12-18T01:41:02+05:30"
    },
    "v": 1
   }

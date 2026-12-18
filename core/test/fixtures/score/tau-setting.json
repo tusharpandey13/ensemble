@@ -15,12 +15,24 @@
   },
   {
    "ts": "2026-12-18T01:41:00+05:30",
-   "by": "leader",
-   "ev": "PrioritySet",
+   "by": "lead",
+   "ev": "CmdPriority",
    "d": {
     "goal": "G1",
     "rate": 5,
     "why": "w"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:41:00+05:30",
+   "by": "backend",
+   "ev": "PrioritySet",
+   "d": {
+    "goal": "G1",
+    "rate": 5,
+    "why": "w",
+    "cmd_ts": "2026-12-18T01:41:00+05:30"
    },
    "v": 1
   }

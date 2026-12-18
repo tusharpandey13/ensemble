@@ -19,8 +19,8 @@ describe("prioritizer CLI", { skip }, () => {
       line(25 * H, "backend", "GoalAdded", { goal: "G3", text: "gate" }),
       line(30 * H, "backend", "GoalAdded", { goal: "G5", text: "sesame" }),
       line(25 * H, "backend", "GoalAdded", { goal: "G8", text: "runner", kind: "internal", serves: ["G3"] }),
-      line(24 * H, "leader", "PrioritySet", { goal: "G3", rate: 8, why: "pushed hardest" }),
-      line(24 * H, "leader", "PrioritySet", { goal: "G5", rate: 4, why: "asked once" }),
+      line(24 * H, "backend", "PrioritySet", { goal: "G3", rate: 8, why: "pushed hardest", cmd_ts: "x" }),
+      line(24 * H, "backend", "PrioritySet", { goal: "G5", rate: 4, why: "asked once", cmd_ts: "x" }),
       line(24 * H, "backend", "TaskAdded", { task: "G3.T2", goal: "G3" }),
       line(24 * H, "backend", "TaskAdded", { task: "G8.T1", goal: "G8" }),
       line(23 * H, "backend", "TaskWaiting", { task: "G3.T2", on: { task: "G8.T1" } }),
@@ -81,75 +81,111 @@ describe("prioritizer CLI", { skip }, () => {
     assert.equal(ens(d, ["focus", "--agent", "leader"]).code, 0);
   });
 
-  it("journey: owner order, leader values, ownership, milestones", () => {
+  /** The lead's command, then the backend line that settles it (cmd_ts). Returns the settling line's result. */
+  const lead = (d: string, ev: string, body: object) => must(d, ev, body, "lead").ts as string;
+
+  it("journey: owner order, values from the lead's commands, program goals", () => {
     const d = tmp();
-    must(d, "CmdGoal", { text: "gate first", rank: 1 }, "lead");
-    const c1 = cmdTs(d, "CmdGoal");
+    const c1 = lead(d, "CmdGoal", { text: "gate first", rank: 1, owner_words: "gate first" });
     must(d, "GoalAdded", { goal: "G1", text: "gate", cmd_ts: c1, owner_rank: 1 });
-    // the owner's order needs owner words behind it
+    // the owner's order needs the owner's words behind it
     let r = append(d, "GoalAdded", { goal: "G2", text: "sesame", owner_rank: 2 });
     assert.equal(r.code, 2);
-    assert.match(r.err, /cmd_ts/);
-    must(d, "CmdGoal", { text: "sesame second", rank: 2 }, "lead");
-    must(d, "GoalAdded", { goal: "G2", text: "sesame", cmd_ts: cmdTs(d, "CmdGoal"), owner_rank: 2 });
+    assert.match(r.err, /owner_words/);
+    const c2 = lead(d, "CmdGoal", { text: "sesame second", rank: 2, owner_words: "then sesame" });
+    must(d, "GoalAdded", { goal: "G2", text: "sesame", cmd_ts: c2, owner_rank: 2 });
     // internal goals name what they serve and carry no rate
     r = append(d, "GoalAdded", { goal: "G8", kind: "internal" });
     assert.equal(r.code, 2);
     assert.match(r.err, /d\.serves/);
     must(d, "GoalAdded", { goal: "G8", text: "runner", kind: "internal", serves: ["G1"] });
-    r = append(d, "PrioritySet", { goal: "G8", rate: 3, why: "tooling matters" }, "leader");
+    const c3 = lead(d, "CmdPriority", { goal: "G8", rate: 3, why: "tooling matters" });
+    r = append(d, "PrioritySet", { goal: "G8", rate: 3, why: "tooling matters", cmd_ts: c3 });
     assert.equal(r.code, 2);
-    assert.match(r.err, /internal/);
-    // leader sets values with evidence; the owner's order holds
-    r = append(d, "PrioritySet", { goal: "G2", rate: 6, why: "asked twice" }, "leader");
+    assert.match(r.err, /no rate of its own/);
+    // a rate needs the lead's command; the owner's order holds
+    r = append(d, "PrioritySet", { goal: "G2", rate: 6, why: "asked twice" });
+    assert.equal(r.code, 2);
+    assert.match(r.err, /cmd_ts/);
+    const c4 = lead(d, "CmdPriority", { goal: "G2", rate: 6, why: "asked twice" });
+    r = append(d, "PrioritySet", { goal: "G2", rate: 6, why: "asked twice", cmd_ts: c4 });
     assert.equal(r.code, 2);
     assert.match(r.err, /below G1/);
-    must(d, "PrioritySet", { goal: "G1", rate: 8, why: "pushed hardest" }, "leader");
-    must(d, "PrioritySet", { goal: "G2", rate: 6, why: "asked twice" }, "leader");
-    r = append(d, "PrioritySet", { goal: "G1", rate: 2, why: "oops" }, "leader");
+    const c5 = lead(d, "CmdPriority", { goal: "G1", rate: 8, why: "pushed hardest" });
+    must(d, "PrioritySet", { goal: "G1", rate: 8, why: "pushed hardest", cmd_ts: c5 });
+    must(d, "PrioritySet", { goal: "G2", rate: 6, why: "asked twice", cmd_ts: c4 });
+    const c6 = lead(d, "CmdPriority", { goal: "G1", rate: 2, why: "oops" });
+    r = append(d, "PrioritySet", { goal: "G1", rate: 2, why: "oops", cmd_ts: c6 });
     assert.equal(r.code, 2);
     assert.match(r.err, /above G2/);
-    assert.equal(append(d, "PrioritySet", { goal: "G1", rate: 9 }, "leader").code, 2, "evidence required");
+    assert.equal(append(d, "CmdPriority", { goal: "G1", rate: 9 }, "lead").code, 2, "evidence required");
+    // a program goal: absolute ledger, inside a configured root; no tasks or milestones of its own
+    const sub = tmp("sub");
+    r = append(d, "GoalAdded", { goal: "G7", kind: "program", ledger: sub, text: "sesame program" });
+    assert.equal(r.code, 2, "outside the roots");
+    assert.match(r.err, /d\.ledger/);
+    fs.writeFileSync(path.join(d, "ens.config.json"), JSON.stringify({ roots: [sub] }));
+    must(d, "GoalAdded", { goal: "G7", kind: "program", ledger: sub, text: "sesame program" });
+    r = append(d, "TaskAdded", { task: "G7.T1", goal: "G7" });
+    assert.equal(r.code, 2);
+    assert.match(r.err, /program goal/);
+    const rk = JSON.parse(ens(d, ["rank", "--json"]).out);
+    assert.equal(rk.ranked.find((s: any) => s.goal === "G7").kind, "program");
+    assert.match(ens(d, ["rank"]).out, /G7 .*program/);
   });
 
-  it("ownership: backend:<goal> writes only its own goal's task, run and milestone lines", () => {
+  it("ownership: backend:<goal> writes task, run and milestone lines only for goals it owns; the lead hands goals on by command", () => {
     const d = tmp();
     must(d, "GoalAdded", { goal: "G1" });
     must(d, "GoalAdded", { goal: "G2" });
     must(d, "TaskAdded", { task: "G1.T1", goal: "G1" });
     let r = append(d, "TaskStarted", { task: "G1.T1", run: "r1", agent: "w" }, "backend:G1");
+    assert.equal(r.code, 2, "a backend:G1 never writes for a goal with no owner line");
+    assert.match(r.err, /does not own G1/);
+    assert.equal(append(d, "GoalOwnerSet", { goal: "G1", agent: "backend:G1", why: "first split" }, "lead").code, 2, "the lead writes commands only");
+    const c = lead(d, "CmdGoalOwner", { goal: "G1", agent: "backend:G1", why: "first split" });
+    assert.equal(append(d, "GoalOwnerSet", { goal: "G1", agent: "backend:G1", why: "first split" }).code, 2, "needs cmd_ts");
+    must(d, "GoalOwnerSet", { goal: "G1", agent: "backend:G1", why: "first split", cmd_ts: c });
+    // from that line, the remainder backend may not start G1 work; G2 stays with it
+    r = append(d, "TaskStarted", { task: "G1.T1", run: "r1", agent: "w" });
     assert.equal(r.code, 2);
     assert.match(r.err, /does not own G1/);
-    assert.equal(append(d, "GoalOwnerSet", { goal: "G1", agent: "backend:G1", why: "first split" }, "backend").code, 2, "only the leader hands goals on");
-    must(d, "GoalOwnerSet", { goal: "G1", agent: "backend:G1", why: "first split" }, "leader");
     r = append(d, "TaskStarted", { task: "G1.T1", run: "r1", agent: "w" }, "backend:G1");
     assert.equal(r.code, 0, r.err);
     assert.equal(JSON.parse(r.out.trim()).by, "backend:G1");
+    // the remainder backend may still close what it had started
+    r = append(d, "RunEnded", { task: "G1.T1", run: "r1", status: "done" });
+    assert.equal(r.code, 0, r.err);
     r = append(d, "TaskAdded", { task: "G2.T1", goal: "G2" }, "backend:G1");
     assert.equal(r.code, 2);
     assert.match(r.err, /does not own G2/);
+    assert.equal(append(d, "TaskAdded", { task: "G2.T1", goal: "G2" }).code, 0);
     // milestones
     must(d, "MilestoneSet", { goal: "G1", milestone: "M1", outcome: "gate live: drill passes", check: "run the drill" }, "backend:G1");
     assert.equal(append(d, "MilestoneReached", { goal: "G1", milestone: "M2", evidence: "x" }, "backend:G1").code, 2);
     must(d, "MilestoneReached", { goal: "G1", milestone: "M1", evidence: "drill output ok" }, "backend:G1");
     assert.equal(append(d, "MilestoneReached", { goal: "G1", milestone: "M1", evidence: "again" }, "backend:G1").code, 2);
-    // the leader answers an alarm
-    must(d, "PriorityReviewed", { goal: "G2", outcome: "shelved", why: "waits on the owner for a week" }, "leader");
-    assert.equal(append(d, "PriorityReviewed", { goal: "G2", outcome: "shelved", why: "w" }, "backend").code, 2);
+    // the lead's review settles into the ledger the same way
+    const rv = lead(d, "CmdReview", { goal: "G2", outcome: "shelved", why: "waits on the owner for a week" });
+    must(d, "PriorityReviewed", { goal: "G2", outcome: "shelved", why: "waits on the owner for a week", cmd_ts: rv });
+    assert.equal(append(d, "PriorityReviewed", { goal: "G2", outcome: "next_step", why: "w", what: "x", cmd_ts: rv }).code, 2, "outcome must match the command");
     const s = JSON.parse(ens(d, ["state", "--json"]).out);
     assert.equal(s.prio.owners.G1.agent, "backend:G1");
     assert.equal(s.prio.milestones.G1[0].reached.evidence, "drill output ok");
     assert.doesNotMatch(ens(d, ["check"]).out, /bad-line|goal-cycle|bypass/);
   });
 
-  it("expedite rests on the owner's command, and the newest one wins", () => {
+  it("expedite rests on the owner's words, and the newest one wins", () => {
     const d = tmp();
     must(d, "GoalAdded", { goal: "G1" });
     must(d, "GoalAdded", { goal: "G2" });
-    assert.equal(append(d, "PrioritySet", { goal: "G1", profile: "expedite", why: "w" }, "leader").code, 2);
-    must(d, "CmdPriority", { goal: "G1", profile: "expedite" }, "lead");
-    must(d, "PrioritySet", { goal: "G1", profile: "expedite", cmd_ts: cmdTs(d, "CmdPriority"), why: "owner: G1 first" }, "leader");
+    assert.equal(append(d, "CmdPriority", { goal: "G1", profile: "expedite", why: "w" }, "lead").code, 2, "no owner_words");
+    const c1 = lead(d, "CmdPriority", { goal: "G1", profile: "expedite", why: "owner: G1 first", owner_words: "G1 first" });
+    must(d, "PrioritySet", { goal: "G1", profile: "expedite", cmd_ts: c1, why: "owner: G1 first" });
     assert.equal(JSON.parse(ens(d, ["rank", "--json"]).out).expedite, "G1");
+    const c2 = lead(d, "CmdPriority", { goal: "G2", profile: "expedite", why: "owner: G2 first", owner_words: "no, G2 first" });
+    must(d, "PrioritySet", { goal: "G2", profile: "expedite", cmd_ts: c2, why: "owner: G2 first" });
+    assert.equal(JSON.parse(ens(d, ["rank", "--json"]).out).expedite, "G2");
   });
 
   it("hook script: prints the header, and never fails or prints for a bad agent or a missing ledger", () => {

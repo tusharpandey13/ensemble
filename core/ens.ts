@@ -6,11 +6,11 @@ import { check, filesToStat, needsPins } from "./src/check.ts";
 import type { Facts } from "./src/check.ts";
 import { board } from "./src/board.ts";
 import { focus, rankText, score } from "./src/priority.ts";
-import { needsState, prioCheck } from "./src/prio-rules.ts";
+import { ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
 import { LedgerError, appendLine, confined, nowIso, readConfig, readLines, readPinsFile, requireLedger, statFile, writeBoard } from "./src/ledger.ts";
 
 const USAGE = `usage:
-  ens append <Event> '<json d>' [--by lead|backend|leader|backend:<goal>]
+  ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]
   ens state [--json]
   ens check [--json] [--run-minutes N] [--unsent-minutes N]
   ens board [--write]
@@ -97,9 +97,17 @@ function main(argv: string[]): number {
       if (waitPins(d.on).length > 0 && !cfg?.pins) return reject('d.on.pin: needs ENS_DIR/ens.config.json with {"pins":"<abs path of the pins file>"}; the file is missing or has no "pins"');
       const cross = crossCheck(pos[0], d, readLines(dir));
       if (cross) return reject(cross);
-      if (needsState(by, pos[0], d)) {
-        const pr = prioCheck(by, pos[0], d, reduce(readLines(dir)));
-        if (pr) return reject(pr);
+      const need = needsState(by, pos[0], d);
+      if (need !== "no") {
+        const all = readLines(dir);
+        if (need === "yes" || ledgerUsesOwnership(all)) {
+          const pr = prioCheck(by, pos[0], d, reduce(all));
+          if (pr) return reject(pr);
+        }
+      }
+      if (pos[0] === "GoalAdded" && d.kind === "program") {
+        const pcfg = readConfig(dir);
+        if (!confined(dir, String(d.ledger), pcfg)) return reject(`d.ledger: must lie inside ENS_DIR or a root listed in ENS_DIR/ens.config.json, got ${quote(d.ledger)}`);
       }
       const line = buildLine(nowIso(), by, pos[0], d);
       if (lineTooLong(line)) return reject("line: longer than 16 KiB; shorten the text fields");

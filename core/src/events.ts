@@ -1,7 +1,7 @@
 // Event table, id patterns and validation. Pure: no clock, no disk.
 
-export type Side = "lead" | "backend" | "leader";
-/** The `--by` value as written: lead, backend, leader, or backend:<goal>. */
+export type Side = "lead" | "backend";
+/** The `--by` value as written: lead, backend, or backend:<goal>. */
 export type By = string;
 export type Obj = { [k: string]: any };
 
@@ -21,30 +21,28 @@ export const FREE_TEXT = ["why", "note", "text", "what"];
 
 // Field types: s n b [s] o any at | goal task run item [task] wait | e:a|b|c
 type Fields = { [k: string]: string };
-type Spec = { side: Side; also?: Side[]; req: Fields; opt: Fields; anyFields: boolean };
+type Spec = { side: Side; req: Fields; opt: Fields; anyFields: boolean };
 
-function mk(side: Side, req: Fields = {}, opt: Fields = {}, anyFields = false, also?: Side[]): Spec {
-  return { side, also, req, opt, anyFields };
+function mk(side: Side, req: Fields = {}, opt: Fields = {}, anyFields = false): Spec {
+  return { side, req, opt, anyFields };
 }
 const B = (req: Fields = {}, opt: Fields = {}) => mk("backend", req, opt);
 const L = (req: Fields = {}, opt: Fields = {}) => mk("lead", req, opt);
-const BL = (req: Fields = {}, opt: Fields = {}) => mk("backend", req, opt, false, ["leader"]); // backend, or the leader
-const LR = (req: Fields = {}, opt: Fields = {}) => mk("leader", req, opt);
 
-export const RE_AGENT = /^backend(:G\d+)?$/;
+/** An agent that can own a goal: the remainder backend, a goal's backend, or a sub-program's leader. */
+export const RE_AGENT = /^(backend(:G\d+)?|leader:[A-Za-z0-9][A-Za-z0-9._-]{0,31})$/;
 export const RE_BY_BACKEND = /^backend:G\d+$/;
 export const RE_MILESTONE = /^M\d+$/;
-export const GOAL_KINDS = ["owner", "internal"];
 
 /** The side a `--by` value belongs to, or null when it is not one. `backend:<goal>` is a backend. */
 export function sideOf(by: unknown): Side | null {
-  if (by === "lead" || by === "backend" || by === "leader") return by;
+  if (by === "lead" || by === "backend") return by;
   if (typeof by === "string" && RE_BY_BACKEND.test(by)) return "backend";
   return null;
 }
 
 export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null), {
-  GoalAdded: B({ goal: "goal" }, { cmd_ts: "s", rank: "n", text: "s", kind: "e:owner|internal", serves: "[goal]", owner_rank: "int+" }),
+  GoalAdded: B({ goal: "goal" }, { cmd_ts: "s", rank: "n", text: "s", kind: "e:owner|internal|program", serves: "[goal]", ledger: "s+", owner_rank: "n" }),
   GoalDone: B({ goal: "goal" }),
   GoalFailed: B({ goal: "goal", why: "s" }),
   GoalCancelled: B({ goal: "goal" }, { cmd_ts: "s" }),
@@ -65,11 +63,11 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   RunArchived: B({ agents: "[s]" }),
   HoldSet: B({ scope: "s", end: "at" }, { cmd_ts: "s" }),
   HoldEnded: B({ scope: "s" }),
-  PrioritySet: BL({ goal: "goal" }, { cmd_ts: "s", rate: "rate", profile: "e:standard|expedite|fixed_date", date: "at" }),
-  MilestoneSet: BL({ goal: "goal", milestone: "milestone", outcome: "s+", check: "s+" }),
-  MilestoneReached: B({ goal: "goal", milestone: "milestone", evidence: "s+" }),
-  GoalOwnerSet: LR({ goal: "goal", agent: "agent", why: "s+" }),
-  PriorityReviewed: LR({ goal: "goal", outcome: "e:next_step|rate_changed|shelved|owner_item", why: "s+" }, { what: "s", agent: "agent", item: "item" }),
+  PrioritySet: B({ goal: "goal" }, { cmd_ts: "s", rate: "rate", profile: "e:standard|expedite|fixed_date", date: "at", sub_order: "[goal]" }),
+  MilestoneSet: B({ goal: "goal", milestone: "milestone", outcome: "s+", check: "s+" }, { cmd_ts: "s" }),
+  MilestoneReached: B({ goal: "goal", milestone: "milestone", evidence: "s+" }, { cmd_ts: "s" }),
+  GoalOwnerSet: B({ goal: "goal", agent: "agent", why: "s+", cmd_ts: "s" }),
+  PriorityReviewed: B({ goal: "goal", outcome: "e:next_step|rate_changed|shelved|owner_item", why: "s+", cmd_ts: "s" }, { what: "s", agent: "agent", item: "item" }),
   OwnerItemQueued: B(
     { item: "item", kind: "e:identity|decision|secret|manual", title: "s", place: "s", minutes: "n" },
     { goal: "s", task: "task", why_you: "s", options: "o", recommended: "s", blocks: "s", check: "s", preflight: "s", command: "s" },
@@ -87,11 +85,13 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   CmdDone: B({ cmd_ts: "s" }, { applied: "s" }),
   CmdRefused: B({ cmd_ts: "s", why: "s" }),
   Note: mk("backend", { kind: "s" }, {}, true),
-  CmdGoal: L({ text: "s" }, { rank: "n" }),
+  CmdGoal: L({ text: "s" }, { rank: "n", owner_words: "s+" }),
   CmdHold: L({ scope: "s", end: "at", now: "b" }),
   CmdRelease: L({ scope: "s" }),
   CmdCancel: L({ scope: "s" }),
-  CmdPriority: L({ goal: "goal" }, { rate: "rate", profile: "e:standard|expedite|fixed_date", date: "at" }),
+  CmdPriority: L({ goal: "goal" }, { rate: "rate", profile: "e:standard|expedite|fixed_date", date: "at", sub_order: "[goal]", owner_words: "s+" }),
+  CmdGoalOwner: L({ goal: "goal", agent: "agent", why: "s+" }),
+  CmdReview: L({ goal: "goal", outcome: "e:next_step|rate_changed|shelved|owner_item", why: "s+" }, { what: "s", agent: "agent", item: "item" }),
   CmdAnswer: L({ item: "item", choice: "s", owner_words: "s+" }),
   CmdAt: L({ place: "s", minutes: "n" }),
   CmdRule: L({ quoted: "s" }),
@@ -265,7 +265,7 @@ function checkType(field: string, type: string, v: unknown): string | null {
     case "s+": return typeof v === "string" && v.trim() !== "" ? null : bad("a non-empty string");
     case "rate": return typeof v === "number" && Number.isFinite(v) && v >= 1 && v <= 10 ? null : bad("a rate from 1 to 10");
     case "milestone": return typeof v === "string" && RE_MILESTONE.test(v) ? null : bad(`a milestone id matching ${RE_MILESTONE}`);
-    case "agent": return typeof v === "string" && RE_AGENT.test(v) ? null : bad(`backend or backend:<goal>, like backend:G3`);
+    case "agent": return typeof v === "string" && RE_AGENT.test(v) ? null : bad("backend, backend:<goal> like backend:G3, or leader:<name> for a sub-program's leader");
     case "[goal]": return Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string" && RE_GOAL.test(x)) && new Set(v).size === v.length ? null : bad(`a non-empty array of distinct goal ids matching ${RE_GOAL}`);
     case "sitting": return typeof v === "string" && RE_SITTING.test(v) ? null : bad(`a sitting step id matching ${RE_SITTING}`);
     case "tests": {
@@ -291,12 +291,12 @@ function checkType(field: string, type: string, v: unknown): string | null {
 export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = false, known?: LegacyLookup): string | null {
   lookupCtx = { name: typeof name === "string" ? name : "", known };
   const side = sideOf(by);
-  if (side === null) return `by: must be lead, backend, leader or backend:<goal> like backend:G3, got ${quote(by)}`;
+  if (side === null) return `by: must be lead, backend or backend:<goal> like backend:G3, got ${quote(by)}`;
   if (typeof name !== "string" || !has(EVENTS, name)) {
     return `ev: unknown event ${quote(name)}; see the event table in core/SPEC.md`;
   }
   const spec = EVENTS[name];
-  if (spec.side !== side && !spec.also?.includes(side)) return `by: ${name} is written by ${[spec.side, ...(spec.also ?? [])].join(" or ")}, not ${quote(by)}`;
+  if (spec.side !== side) return `by: ${name} is written by ${spec.side}, not ${quote(by)}`;
   if (!isObj(d)) return "d: must be a JSON object";
   if (has(d, "ts")) return "d.ts: not allowed; the tool stamps the time";
   for (const [f, t] of Object.entries(spec.req)) {
@@ -341,19 +341,27 @@ export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = f
 
 /** Shape rules of the prioritizer fields that need only the event itself. */
 function priorityShape(name: string, d: Obj): string | null {
+  const nonEmpty = (k: string) => typeof d[k] === "string" && d[k].trim() !== "";
   if (name === "GoalAdded") {
-    if (has(d, "serves") && d.kind !== "internal") return 'd.serves: only an internal goal serves other goals; set "kind":"internal"';
-    if (d.kind === "internal") {
-      if (!has(d, "serves")) return 'd.serves: an internal goal must name the owner goals it serves, like ["G3"]';
-      if (has(d, "owner_rank")) return "d.owner_rank: an internal goal has no owner order; only owner goals take owner_rank";
-      if (Array.isArray(d.serves) && d.serves.includes(d.goal)) return "d.serves: a goal cannot serve itself";
-    }
+    const k = d.kind;
+    if (has(d, "serves") && k !== "internal" && k !== "program") return 'd.serves: only an internal or program goal serves other goals; set "kind"';
+    if (k === "internal" && !has(d, "serves")) return 'd.serves: an internal goal must name the owner goals it serves, like ["G3"]';
+    if (k === "internal" && has(d, "owner_rank")) return "d.owner_rank: an internal goal has no owner order; only owner and program goals take owner_rank";
+    if (Array.isArray(d.serves) && d.serves.includes(d.goal)) return "d.serves: a goal cannot serve itself";
+    if (k === "program" && !has(d, "ledger")) return 'd.ledger: a program goal needs the absolute ENS_DIR of its sub-program, like "/abs/dir"';
+    if (has(d, "ledger") && k !== "program") return 'd.ledger: only a program goal has a ledger; set "kind":"program"';
+    if (has(d, "ledger") && !(typeof d.ledger === "string" && d.ledger.startsWith("/") && !d.ledger.includes("\0") && !d.ledger.split("/").includes(".."))) return `d.ledger: must be an absolute path without .., got ${quote(d.ledger)}`;
   }
   if (name === "PrioritySet" || name === "CmdPriority") {
     if (d.profile === "fixed_date" && !has(d, "date")) return 'd.date: required with "profile":"fixed_date" (ISO time with offset)';
     if (has(d, "date") && d.profile !== "fixed_date") return 'd.date: only with "profile":"fixed_date"';
-    if (name === "PrioritySet" && (has(d, "rate") || has(d, "profile")) && !(typeof d.why === "string" && d.why.trim() !== "")) return "d.why: a rate or profile needs the evidence for it in why";
-    if (name === "PrioritySet" && d.profile === "expedite" && typeof d.cmd_ts !== "string") return 'd.cmd_ts: "profile":"expedite" needs the cmd_ts of the owner\'s CmdPriority ("#n first")';
+    const valued = has(d, "rate") || has(d, "profile") || has(d, "sub_order");
+    if (valued && !nonEmpty("why")) return "d.why: a rate, profile or sub_order needs the evidence for it in why";
+    if (name === "PrioritySet" && valued && typeof d.cmd_ts !== "string") return "d.cmd_ts: a rate, profile or sub_order is written from the lead's CmdPriority; give its cmd_ts";
+    if (name === "CmdPriority") {
+      if (d.profile === "expedite" && !nonEmpty("owner_words")) return 'd.owner_words: "profile":"expedite" only from the owner\'s own words ("#n first"); quote them';
+      if (has(d, "sub_order") && !nonEmpty("owner_words")) return "d.owner_words: sub_order only from the owner's own words; quote them";
+    }
   }
   return null;
 }

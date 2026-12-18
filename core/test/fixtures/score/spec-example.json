@@ -49,8 +49,8 @@
   },
   {
    "ts": "2026-12-17T12:50:00+05:30",
-   "by": "leader",
-   "ev": "PrioritySet",
+   "by": "lead",
+   "ev": "CmdPriority",
    "d": {
     "goal": "G3",
     "rate": 8,
@@ -59,9 +59,21 @@
    "v": 1
   },
   {
-   "ts": "2026-12-17T12:50:01+05:30",
-   "by": "leader",
+   "ts": "2026-12-17T12:50:00+05:30",
+   "by": "backend",
    "ev": "PrioritySet",
+   "d": {
+    "goal": "G3",
+    "rate": 8,
+    "why": "pushed hardest",
+    "cmd_ts": "2026-12-17T12:50:00+05:30"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-17T12:50:01+05:30",
+   "by": "lead",
+   "ev": "CmdPriority",
    "d": {
     "goal": "G2",
     "rate": 8,
@@ -70,13 +82,37 @@
    "v": 1
   },
   {
-   "ts": "2026-12-17T12:50:02+05:30",
-   "by": "leader",
+   "ts": "2026-12-17T12:50:01+05:30",
+   "by": "backend",
    "ev": "PrioritySet",
+   "d": {
+    "goal": "G2",
+    "rate": 8,
+    "why": "pushed hard",
+    "cmd_ts": "2026-12-17T12:50:01+05:30"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-17T12:50:02+05:30",
+   "by": "lead",
+   "ev": "CmdPriority",
    "d": {
     "goal": "G5",
     "rate": 4,
     "why": "asked once"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-17T12:50:02+05:30",
+   "by": "backend",
+   "ev": "PrioritySet",
+   "d": {
+    "goal": "G5",
+    "rate": 4,
+    "why": "asked once",
+    "cmd_ts": "2026-12-17T12:50:02+05:30"
    },
    "v": 1
   },
