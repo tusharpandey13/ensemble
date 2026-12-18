@@ -97,6 +97,7 @@ describe("C3 locks", { skip }, () => {
 
   it("a stale lock (dead pid, older than 10 s) is broken, logged to stderr, and the append succeeds", () => {
     const d = tmp();
+    ens(d, ["init"]); // append no longer creates the ledger, and init would take the lock first
     makeLock(d, deadPid(), 60);
     const r = append(d, "GoalAdded", { goal: "G1" });
     assert.equal(r.code, 0, r.err);
@@ -120,6 +121,7 @@ describe("C3 locks", { skip }, () => {
 
   it("a lock released while append waits lets it through", async () => {
     const d = tmp();
+    ens(d, ["init"]);
     makeLock(d, process.pid, 1);
     setTimeout(() => wipe(lockDir(d)), 700);
     const r = await ensAsync(d, ["append", "GoalAdded", '{"goal":"G1"}']);
@@ -140,7 +142,7 @@ describe("C3 locks", { skip }, () => {
     must(d, "GoalAdded", { goal: "G1" });
     append(d, "GoalAdded", { goal: "bad" });
     ens(d, ["board", "--write"]);
-    assert.deepEqual(fs.readdirSync(d).sort(), ["BOARD.md", "ledger.jsonl"]);
+    assert.deepEqual(fs.readdirSync(d).sort(), [".ledger-anchor", "BOARD.md", "ledger.jsonl"]);
   });
 });
 
