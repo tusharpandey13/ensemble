@@ -46,7 +46,7 @@ export function sideOf(by: unknown): Side | null {
 export const TASK_CLASSES = ["build", "fix", "research", "review", "mechanical", "other"];
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 export const RE_UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
-/** Set by code only. On TaskStarted: E1b's fields (not built yet). On RunEnded: the numbers read from the transcript. */
+/** Set by code only. On TaskStarted: the fields copied from the seal (arm and p_arm are never on any line). On RunEnded: the numbers read from the transcript. */
 export const CODE_ONLY: { [ev: string]: string[] } = {
   TaskStarted: ["arm", "trait_set", "ch_id", "p_arm", "rule_version"],
   RunEnded: ["cost", "api_ms", "tokens", "lines", "cost_missing", "session_shared"],
@@ -59,7 +59,8 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   GoalCancelled: B({ goal: "goal" }, { cmd_ts: "s" }),
   TaskAdded: B({ task: "task", goal: "goal" }, { deps: "[task]", owned_paths: "[s]", rank: "n", state: "s", title: "s", items: "[s]", plan: "s", produces: "produces", origin: "task", cap_runs: "int+" }),
   TaskReady: B({ task: "task" }),
-  TaskStarted: B({ task: "task", run: "run", agent: "s" }, { model: "s", budget_min: "n", produces: "produces", task_class: "e:" + TASK_CLASSES.join("|"), effort: "e:" + EFFORTS.join("|"), skill: "path", brief: "path", skill_hash: "sha", brief_hash: "sha" }),
+  TaskStarted: B({ task: "task", run: "run", agent: "s" }, { model: "s", budget_min: "n", produces: "produces", task_class: "e:" + TASK_CLASSES.join("|"), effort: "e:" + EFFORTS.join("|"), skill: "path", brief: "path", skill_hash: "sha", brief_hash: "sha", trait_set: "s", ch_id: "s", rule_version: "int" }),
+  BriefSealed: B({ task: "s+", run: "run", model: "s", trait_set: "s", brief_hash: "sha" }, { ch_id: "s", rule_version: "int", skill_hash: "sha", planted: "s", store_unreadable: "b" }),
   TaskWaiting: B({ task: "task", on: "wait" }),
   TaskDone: B({ task: "task", check: "s" }),
   TaskFailed: B({ task: "task", why: "s" }),
@@ -390,7 +391,7 @@ export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = f
     if (typeof d.cmd_ts !== "string") return "d.cmd_ts: required (s); an answer names the CmdAnswer (the owner's words) it came from";
   }
   if (!legacy && has(CODE_ONLY, name)) {
-    for (const f of name === "TaskStarted" ? CODE_ONLY[name] : []) if (has(d, f)) return `d.${f}: not allowed; the tool sets it (a caller cannot give it)`;
+    for (const f of name === "TaskStarted" ? ["arm", "p_arm"] : []) if (has(d, f)) return `d.${f}: not allowed on any line`;
   }
   const pe = priorityShape(name, d);
   if (pe) return pe;
@@ -553,7 +554,8 @@ export function eventHelp(name?: string): string | null {
   return `usage: ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]\n${Object.keys(EVENTS).map(one).join("\n")}\n${TYPES}`;
 }
 const HELP_NOTES: { [ev: string]: string } = {
-  TaskStarted: 'agent is the full Paseo agent id (36-char UUID; a short id is a warning, or a rejection under "prioritizer":"enforce"). skill and brief are paths of the skill and brief files; ens computes skill_hash and brief_hash (sha256) from them. arm, trait_set, ch_id, p_arm and rule_version are rejected: the tool sets them',
+  TaskStarted: 'agent is the full Paseo agent id (36-char UUID; a short id is a warning, or a rejection under "prioritizer":"enforce"). skill and brief are paths of the skill and brief files; ens computes skill_hash and brief_hash (sha256) from them. arm, trait_set, ch_id, p_arm and rule_version are rejected: the tool sets them (trait_set, ch_id and rule_version are copied from the run\'s BriefSealed line; a sealed run needs brief, and its hash must match the seal)',
+  BriefSealed: 'written only by "ens seal-brief <task>/<run> --class c --model m --brief <path>"; "ens append" refuses it. No line carries arm or p_arm',
   RunEnded: 'give session (the Claude Code session id) and ens reads cost, api_ms, tokens and lines from the transcript named in ens.config.json "transcripts"; no cost line there: cost_missing. Those fields are set by the tool only. agent, if given, must equal the TaskStarted agent',
   OwnerItemQueued: 'unless ens.config.json sets "prioritizer":"off", class is required and kind "decision" is refused (a warning under the default "warn", a rejection under "enforce"): only what only the owner can give waits on them. A preference takes the recommended default: Note {"kind":"decision","basis":"recommended","choice":"..","why":".."}. With for, the item serves a sub-program (goal = its program goal here)',
   TaskWaiting: 'on may be {"item":"I3","ledger":"<abs ENS_DIR of the ledger that holds the item>"}: a tap queued in the top ledger',

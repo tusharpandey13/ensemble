@@ -69,7 +69,7 @@ export function readLines(dir: string): string[] {
 }
 
 export type PrioMode = "off" | "warn" | "enforce";
-export type Config = { pins?: string; roots: string[]; transcripts: string[]; tau_hours?: number; prioritizer?: PrioMode };
+export type Config = { pins?: string; roots: string[]; transcripts: string[]; tau_hours?: number; prioritizer?: PrioMode; floors?: string };
 /** The prioritizer setting of a ledger: "warn" when the config or the key is missing. */
 export const prioMode = (cfg: Config | null | undefined): PrioMode => cfg?.prioritizer ?? "warn";
 
@@ -83,12 +83,17 @@ export function readConfig(dir: string): Config | null {
   let o: unknown;
   try { o = JSON.parse(fs.readFileSync(p, "utf8")); } catch { throw new LedgerError("ens.config.json is not valid JSON"); }
   if (typeof o !== "object" || o === null || Array.isArray(o)) throw new LedgerError('ens.config.json must be an object like {"pins":"/abs/PINS.md","roots":["/abs/dir"]}');
-  for (const k of Object.keys(o)) if (k !== "pins" && k !== "roots" && k !== "tau_hours" && k !== "prioritizer" && k !== "transcripts") throw new LedgerError(`ens.config.json: unknown key ${JSON.stringify(k.slice(0, 40))}; allowed: pins, roots, transcripts, tau_hours, prioritizer`);
+  for (const k of Object.keys(o)) if (k !== "pins" && k !== "roots" && k !== "tau_hours" && k !== "prioritizer" && k !== "transcripts" && k !== "floors") throw new LedgerError(`ens.config.json: unknown key ${JSON.stringify(k.slice(0, 40))}; allowed: pins, roots, transcripts, tau_hours, prioritizer, floors`);
   const cfg: Config = { roots: [], transcripts: [] };
   if (Object.hasOwn(o, "pins")) {
     const v = (o as any).pins;
     if (typeof v !== "string" || !path.isAbsolute(v)) throw new LedgerError("ens.config.json: pins must be an absolute path");
     cfg.pins = v;
+  }
+  if (Object.hasOwn(o, "floors")) {
+    const v = (o as any).floors;
+    if (typeof v !== "string" || !path.isAbsolute(v)) throw new LedgerError("ens.config.json: floors must be an absolute path");
+    cfg.floors = v;
   }
   if (Object.hasOwn(o, "tau_hours")) {
     const v = (o as any).tau_hours;
@@ -466,4 +471,66 @@ function costNumbers(o: any): RunNumbers {
   if (goodNum(o.totalLinesRemoved)) lines.removed = o.totalLinesRemoved;
   if (Object.keys(lines).length > 0) out.lines = lines;
   return out;
+}
+
+const SEAL_MAX = 1024 * 1024;
+
+/** A plain file's bytes (no final symlink, no FIFO), at most `max`; null when absent, not plain or too large. */
+function readPlain(p: string, max: number): Buffer | null {
+  const f = openPlain(p);
+  if (!f) return null;
+  try {
+    if (f.size > max) return null;
+    const buf = Buffer.alloc(f.size);
+    let n = 0;
+    while (n < buf.length) {
+      const r = fs.readSync(f.fd, buf, n, buf.length - n, n);
+      if (r === 0) break;
+      n += r;
+    }
+    return buf.subarray(0, n);
+  } catch { return null; } finally { fs.closeSync(f.fd); }
+}
+
+/** ENS_DIR/evolve/active.json as text: null when the file is absent, "" when it exists but cannot be read as a plain file. */
+export function readActiveText(dir: string): string | null {
+  const p = path.join(realDir(dir), "evolve", "active.json");
+  try { fs.lstatSync(p); } catch { return null; }
+  const b = readPlain(p, SEAL_MAX);
+  return b ? b.toString("utf8") : "";
+}
+
+/** The floors and principles file the config names: its text, or null (not set, or unreadable). */
+export function readFloors(cfg: Config | null): string | null {
+  if (!cfg?.floors) return null;
+  const b = readPlain(cfg.floors, 256 * 1024);
+  if (!b) return null;
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(b); } catch { return null; }
+}
+
+/** A brief to seal: its real path must be inside ENS_DIR with no symlink on the way (a relative path is relative to ENS_DIR). Throws AppendRefused. */
+export function sealTarget(dir: string, rel: string): { full: string; text: string; mode: number } {
+  const root = realDir(dir);
+  const full = path.resolve(root, rel);
+  let real: string;
+  try { real = fs.realpathSync(full); } catch { throw new AppendRefused(`--brief: ${JSON.stringify(rel.slice(0, 200))} does not exist`); }
+  if (real !== full || !inside(root, real) || real === root) throw new AppendRefused(`--brief: must be a file inside ENS_DIR with no symlink on the way, got ${JSON.stringify(rel.slice(0, 200))}`);
+  const b = readPlain(full, SEAL_MAX);
+  if (!b) throw new AppendRefused(`--brief: ${JSON.stringify(rel.slice(0, 200))} is not a readable plain file of at most 1 MiB`);
+  let text: string;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(b); } catch { throw new AppendRefused("--brief: not valid UTF-8"); }
+  return { full, text, mode: fs.statSync(full).mode & 0o777 };
+}
+
+/** Replace a file's content atomically: a temp file next to it, then rename. */
+export function replaceFile(full: string, text: string, mode: number): void {
+  if (Buffer.byteLength(text, "utf8") > SEAL_MAX) throw new AppendRefused("--brief: the sealed brief would be larger than 1 MiB");
+  const tmp = path.join(path.dirname(full), `.${path.basename(full)}.${process.pid}.${Date.now()}.tmp`);
+  try {
+    fs.writeFileSync(tmp, text, { mode, flag: "wx" });
+    fs.renameSync(tmp, full);
+  } catch (e: any) {
+    try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+    throw new LedgerError(`cannot write the sealed brief: ${e?.code ?? e}`);
+  }
 }
