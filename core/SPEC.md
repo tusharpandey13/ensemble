@@ -59,6 +59,7 @@ Tests run with `node --test core/test/*/*.test.ts`. The whole suite finishes in 
 | `ens check [--json] [--run-minutes N] [--unsent-minutes N] [--since <ISO time>]` | Print anomalies, one per line (`<severity> <code> <subject> <detail>`; severity `alarm`, `error` or `warn`, alarms first), or JSON. `--since` is the time of the previous check: a wake is due only if it fell after it. | 0 none at `error` (alarms and warnings do not count); 1 at least one `error`; 3 I/O |
 | `ens rank [--json]` | The prioritizer's ranking of open, unheld goals (table, or JSON `{ranked, held, tau_hours, expedite}`). | 0; 3 I/O |
 | `ens next-deadline [--json]` | The earliest time after now that any alarm of this ledger can open or wake again (clock-armed: whoever runs `check` arms a wake for it). `none` when nothing is pending or the ledger never used the prioritizer. | 0; 3 I/O |
+| `ens wakes [--json] [--agents - \| --agents-file <path>]` | The open reasons to wake a role (see Wakes). Read-only: no lock, no write, no command run. While `ens verify` would fail it prints `mode` `hold` and no reasons. | 0; 2 usage; 3 I/O |
 | `ens focus --agent <id>` | The turn header: at most 6 lines, for `leader` (the lead; alias `lead`), `backend` (the remainder backend) or `backend:<goal>`. Another id is a usage error (exit 2). | 0; 2 usage; 3 I/O |
 | `ens lineage set\|show\|requests`, `ens respawn`, `ens pause-clear`, `ens resume-clear`, `ens kill`, `ens seed`, `ens ingest-lineage` | The lineage verbs for clear-and-respawn; see Lineages (G12). | see Lineages |
 | `ens board [--write]` | Render the board. `--write` replaces `$ENS_DIR/BOARD.md` atomically (temp file in the same folder, then rename). | 0; 3 I/O |
@@ -178,7 +179,7 @@ Waits on free text are rejected by `append`; legacy lines that have them stay re
 
 ### Config
 
-`ENS_DIR/ens.config.json`, missing by default: `{"pins":"/abs/path/PINS.md","roots":["/abs/dir"],"tau_hours":12,"prioritizer":"warn","transcripts":["/abs/dir"],"floors":"/abs/FLOORS.md","lineage_log":"/abs/lineage.jsonl","results_dir":"/abs/results","seed_rules_ref":"one line"}`. All keys are optional; `prioritizer` is `"off"`, `"warn"` or `"enforce"` (missing = `warn`) and is the one explicit opt-in per ledger: `off` applies none of the new `append` rules (owner item `class`, no `decision` item, `for` needs `goal`, unique item ids), runs no alarm and arms no deadline, while `rank`, `focus` and `board` still read; `warn` prints those rules as warnings on stderr and writes the line, runs the alarms, and keeps the older `stalled-goal` rule and a `goal-cycle` warning; `enforce` rejects the `append` breaches (exit 2), applies the stricter `stalled-goal` (no sent item excuses a goal with no work) and makes `goal-cycle` an error. Nothing is inferred from a prioritizer field appearing in the ledger. An unreadable setting never fails a command: it counts as missing. A ledger with no config never gets a rejection or a new non-zero `check` exit from the prioritizer. `tau_hours` (a number above 0, at most 1000) is the prioritizer's neglect time constant, default 12; unknown keys, relative paths or a symlinked config are errors (exit 3). A `pin` wait without a `pins` path is rejected at `append`, naming the config. The pins file is a Markdown table; the first word of a row's first cell is the step name and the first 64-hex word in the row is its sha256. A row marked SUPERSEDED, RETIRED or VOID (any case, anywhere in the row) is not live and is skipped; with several live rows for a step the last one in the file is the pin. The pins path must be a regular file (checked with `fstat` after a non-blocking open); a FIFO, directory or other path is an error, `check-failed` `pin-wait` naming the path, never a hang. Roots in the config are resolved with `realpath` when it is loaded, so a symlinked root works whichever way a file is spelled; confinement still checks the real path of the target (a symlink, even a dangling one, that leaves the roots is refused). Nothing else is read from the environment.
+`ENS_DIR/ens.config.json`, missing by default: `{"wake":"off","pins":"/abs/path/PINS.md","roots":["/abs/dir"],"tau_hours":12,"prioritizer":"warn","transcripts":["/abs/dir"],"floors":"/abs/FLOORS.md","lineage_log":"/abs/lineage.jsonl","results_dir":"/abs/results","seed_rules_ref":"one line"}`. All keys are optional; `wake` is `"off"`, `"shadow"` or `"deliver"` (missing = `off`) and is only echoed by `ens wakes` for a delivery program to obey; `prioritizer` is `"off"`, `"warn"` or `"enforce"` (missing = `warn`) and is the one explicit opt-in per ledger: `off` applies none of the new `append` rules (owner item `class`, no `decision` item, `for` needs `goal`, unique item ids), runs no alarm and arms no deadline, while `rank`, `focus` and `board` still read; `warn` prints those rules as warnings on stderr and writes the line, runs the alarms, and keeps the older `stalled-goal` rule and a `goal-cycle` warning; `enforce` rejects the `append` breaches (exit 2), applies the stricter `stalled-goal` (no sent item excuses a goal with no work) and makes `goal-cycle` an error. Nothing is inferred from a prioritizer field appearing in the ledger. An unreadable setting never fails a command: it counts as missing. A ledger with no config never gets a rejection or a new non-zero `check` exit from the prioritizer. `tau_hours` (a number above 0, at most 1000) is the prioritizer's neglect time constant, default 12; unknown keys, relative paths or a symlinked config are errors (exit 3). A `pin` wait without a `pins` path is rejected at `append`, naming the config. The pins file is a Markdown table; the first word of a row's first cell is the step name and the first 64-hex word in the row is its sha256. A row marked SUPERSEDED, RETIRED or VOID (any case, anywhere in the row) is not live and is skipped; with several live rows for a step the last one in the file is the pin. The pins path must be a regular file (checked with `fstat` after a non-blocking open); a FIFO, directory or other path is an error, `check-failed` `pin-wait` naming the path, never a hang. Roots in the config are resolved with `realpath` when it is loaded, so a symlinked root works whichever way a file is spelled; confinement still checks the real path of the target (a symlink, even a dangling one, that leaves the roots is refused). Nothing else is read from the environment.
 
 ## State (reduce)
 
@@ -297,6 +298,44 @@ A sub-ledger is unreadable when it is missing, cannot be read, is a symlink, or 
 An owner tap for a sub-program is queued in the top ledger (`OwnerItemQueued` with `goal` and `for`, appended by the sub-backend) and sent and answered there. The sub-task waits `{"item","ledger":<top ENS_DIR>}`; `check` of the sub-ledger reads the top ledger (a root-confined read) and reports `cleared-wait` once the item is closed. `owner-tap` for a stale item is computed in the top ledger; "the goal's only open work is the tap" in the ledger of the waiting task.
 
 `ens rank` and `ens focus` show a program goal as one line: `[prog]` marker, its top goal and that goal's time since outcome, `ALARM <code>` for the leader header, and its owner.
+
+## Wakes
+
+`ens wakes` lists every open reason to wake a role. It is a pure view of the ledger: it runs no command, calls no network and writes nothing, and `append` is not affected by it. A separate delivery program sends the messages. It decides what to send once, by `key`, and the ledger is the queue: a reason that is still in the output is still open.
+
+```json
+{"mode":"shadow","ledger":"/abs/ENS_DIR","lines":3311,"now":"2026-12-19T03:30:00+05:30","next_deadline":"2026-12-19T09:30:00+05:30",
+ "wakes":[{"key":"cleared-wait:G1.T7:3f9a0c21b7e4","kind":"cleared-wait","to":"backend:G1","agent":null,"fallback":false,
+           "subject":"G1.T7","since":"2026-12-18T22:12:43+05:30","severity":"error","parked":null,"reason":"..."}]}
+```
+
+**Inputs.** The ledger, the clock, the sub-ledgers and item ledgers that `check` already reads, the pins file and the files that file waits name. Optionally the status of the ids that own open runs, as JSON `{"<agent id>":"running"|"idle"|"error"|"closed"|"archived"}` on stdin (`--agents -`) or in a file (`--agents-file <path>`). The caller supplies it, as it supplies facts to `check`; without it no `run-finished` reason opens. A bad file or status is a usage error (exit 2).
+
+**Hold.** `ens wakes` runs the check that `ens verify` runs, without writing the alarm log. If it fails, the output is `{"mode":"hold","ledger":...,"verify":"<the error>","wakes":[]}` whatever the config says, and the exit code is 0. A damaged ledger never drives a wake.
+
+**Mode.** The optional config key `wake` (`off`, `shadow`, `deliver`; missing = `off`) is printed as `mode`. The core does nothing else with it. A core without this key rejects it as unknown, so write it only where a core that knows it is live.
+
+**Reasons.**
+
+| Kind | Open while | Woken |
+|---|---|---|
+| `cleared-wait` | a task is `waiting` and its typed wait holds (the `cleared-wait` of `check`) | the owner of the task's goal |
+| `cmd` | a `Cmd*` line has no `CmdDone` or `CmdRefused` yet | the owner of the goal it names: its `goal`, else a `scope` that names a goal or a task, else a `task`. A command that names none has `to` `unrouted` |
+| `run-finished` | a run has no end line and the status input reports its runner `idle`, `error`, `closed` or `archived` | the owner of the task's goal |
+| `deadline` | a hold's `end` has passed and there is no `HoldEnded` | the owner of the held goal; a hold on `all` gives one reason for `backend` and one for `leader` |
+| `alarm` | a prioritizer alarm is open and has a wake due for the leader | `leader` |
+
+Warnings, bad lines and legacy lines are never reasons, and a wait on free text never holds.
+
+**Who `to` names.** `to` is a role, never a Paseo id. For a goal the core resolves it in this order: (1) the goal's latest `GoalOwnerSet` agent, as written (`backend:G3`, `leader:<name>`), `agent` null; (2) else `backend:<goal>`, with `agent` set to the id on the latest `TaskStarted` of any task of that goal and `fallback` true; (3) else `backend:<goal>` with `agent` null and `fallback` false. A reason that belongs to no goal (a hold on `all`) is the role `backend`, the remainder backend. The delivery program resolves a role to a live agent.
+
+**Key.** `<kind>:<subject>:<12 hex>`, where the hash is the sha256 of the reason's opening line as stored: the task's current `TaskWaiting` line, the `Cmd*` line, the run's `TaskStarted` line, the `HoldSet` line. An `alarm` key is `alarm:<code>:<subject>:<due time>`. A key never holds a line number or an offset, so the same lines give the same keys at any position and in any file, and a rewritten or restored ledger keeps them. A new wait on the same task has a new opening line and so a new key.
+
+**Since.** When the reason opened: for `task`, `item`, `run`, `sitting_step` and `note` waits, the time of the line that made the wait hold; for an `at` wait, the `at` time; for a cross-ledger item, the time the other ledger closed it; for a `cmd`, the command's time; for a `deadline`, the hold's end; for an `alarm`, the due time; for `run-finished`, now. A `pin` or `file` wait has no ledger time: `since` is null and the delivery program records when it first saw the wait hold. An array wait takes the latest of its leaves.
+
+**Parked.** `parked` is null, `"hold"` or `"run-limit"`, set on a `cleared-wait`. `hold`: a hold covers the task or its goal. `run-limit`: the owning role already has a run open on another task. A parked wait is correct, not lost: the delivery program sends it once and does not remind. It comes back with the `run-finished` or `deadline` reason that ends the park.
+
+**Order and deadline.** Reasons are sorted by severity (`alarm`, `error`, `warn`), then by `since` (unknown last), then by key. `next_deadline` is the earliest future `at` wait, hold end or alarm deadline, or null; a delivery program sleeps until then and still polls.
 
 ## Board
 

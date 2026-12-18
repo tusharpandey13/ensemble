@@ -97,6 +97,10 @@ When `check` reports `stalled-goal`, an open goal has no running, ready or waiti
 
 Every command but `init` exits 3 when there is no ledger yet; only `ens init` creates it.
 
+## Wakes
+
+`ens wakes [--json] [--agents - | --agents-file <path>]` prints the open reasons to wake a role: `cleared-wait`, `cmd`, `run-finished`, `deadline` and `alarm`. It reads the ledger and writes nothing. Each reason has a `key` made from the content of the line that opened it, a `to` role (`leader`, `backend`, `backend:<goal>`, or `unrouted` for a command that names no goal, scope or task), an `agent` and `fallback` (the id on the goal's latest run, when no `GoalOwnerSet` names an owner), a `since` time, and `parked` (`hold` or `run-limit`) on a wait that is correct to leave. Settle a reason with the ledger line it asks for: that closes it. To leave a cleared wait on purpose, record a new typed wait with the reason. While `ens verify` fails the output is `mode` `hold` with no reasons: fix the ledger first. The optional config key `wake` (`off`, `shadow`, `deliver`) is printed as `mode` for the program that delivers the wakes. Record every wait as a typed wait: a wait on free text never opens a reason.
+
 ## The ledger guard
 
 The lead arms a Sentinel `log_line` watch on `ENS_DIR/LEDGER-ALARM.log` for each ledger it owns; a new line there means lines of the ledger vanished or changed. When `append` meets a break it logs it once, writes a `LedgerTampered` event, re-anchors and still writes your line. `check` then reports `ledger-tampered` (error). Find the cause (what wrote to the file, which lines are gone), recover the lines from the board, the git history or the agents that wrote them, then append `TamperAcknowledged '{"cause":"...","recovered":"..."}'` (the lead or the backend may). Never edit `ledger.jsonl` or `.ledger-anchor` by hand; a hand edit is exactly what the guard reports.
