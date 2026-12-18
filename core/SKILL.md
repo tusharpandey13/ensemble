@@ -12,7 +12,7 @@ description: Write the ensemble ledger and read derived views with the `ens` com
 - `ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]` validates, stamps `ts`, appends under a lock and prints the written line. `--by` defaults to `backend`; `lead` writes only `Cmd*` events (not `CmdDone` or `CmdRefused`); `backend:G3` is the backend that owns G3.
 - `ens state [--json]` prints the state derived from the ledger.
 - `ens check [--json] [--run-minutes N] [--since <ISO time of the previous check>]` prints anomalies, one per line: `<severity> <code> <subject> <detail>`, alarms first. The exit code counts `error` only; an `alarm` is a standing fact about a neglected goal, not a failure.
-- `ens board [--write]` prints the 40-column board (with one `GOALS` line per open goal: rate, hours since milestone, owner); `--write` replaces `$ENS_DIR/BOARD.md`. Every accepted `append` already rebuilds it, so it is never stale.
+- `ens board [--write]` prints the board as GitHub Markdown (one `##` heading per section, one list item per line; `GOALS` lists each open goal by name with its id, score, hours since milestone, owner; an empty section says `none`); `--write` replaces `$ENS_DIR/BOARD.md`. Every accepted `append` already rebuilds it, so it is never stale.
 - For a payload with free text, write it with the Write tool and use `--file`: `ens append <Event> --file <path> [--by ...]` (or pipe it: `ens append <Event> -`). One payload source only; at most 64 KiB; exit 2 if the file is missing or not a plain file.
 - `ens append --help` lists every event with its writer and fields; `ens append <Event> --help` shows one. Use it instead of guessing field names.
 - `ens rank [--json]` prints the goals in priority order with their scores.

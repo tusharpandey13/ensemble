@@ -6,7 +6,7 @@ type Dict<T> = { [k: string]: T };
 const dict = <T>(): Dict<T> => Object.create(null);
 
 export type BadLine = { line: number; reason: string; legacy: boolean };
-export type Goal = { id: string; state: string; text?: string; rank?: number; ts: string; opened?: string; kind?: string; serves?: string[]; ledger?: string; ownerRank?: number };
+export type Goal = { id: string; state: string; text?: string; rank?: number; ts: string; opened?: string; kind?: string; serves?: string[]; ledger?: string; ownerRank?: number; cmdText?: string };
 /** A PrioritySet (or its owner-facing fields) as written, in ledger order. Only lines that carry rate or profile. */
 export type PrioSet = { goal: string; line: number; ts: string; rate?: number; profile?: string; date?: string; subOrder?: string[]; why?: string; cmdTs?: string };
 export type Milestone = { id: string; goal: string; outcome?: string; check?: string; ts: string; line: number; reached?: { ts: string; line: number; evidence?: string } };
@@ -93,6 +93,7 @@ const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeo
 
 export function reduce(lines: string[]): State {
   const s = emptyState();
+  const claimedCmd = new Set<number>(); // CmdGoal lines already taken as the name of a GoalAdded
   let legacySet: ReturnType<typeof legacyIds> | undefined;
   let seenV = false;
   let prevLegacy = false; // legacy-ness of the nearest earlier parseable line; an unparseable line inherits it
@@ -207,6 +208,11 @@ export function reduce(lines: string[]): State {
           s.goals[d.goal] = { id: d.goal, state: "open", text: str(d.text), rank: num(d.rank), ts, opened: ts };
           if (d.kind === "owner" || d.kind === "internal" || d.kind === "program") { s.goals[d.goal].kind = d.kind; s.prio.used = true; }
           if (typeof d.ledger === "string") s.goals[d.goal].ledger = d.ledger;
+          // No text on the line: take the words of the CmdGoal it settles (several CmdGoal can share a ts; each GoalAdded takes the next unclaimed one).
+          if (s.goals[d.goal].text === undefined && typeof d.cmd_ts === "string") {
+            const c = s.commands.find((x) => x.ev === "CmdGoal" && x.ts === d.cmd_ts && !claimedCmd.has(x.line));
+            if (c) { claimedCmd.add(c.line); s.goals[d.goal].cmdText = str(c.d.text); }
+          }
           if (Array.isArray(d.serves)) { s.goals[d.goal].serves = strs(d.serves); s.prio.used = true; }
           if (typeof d.owner_rank === "number") { s.goals[d.goal].ownerRank = d.owner_rank; s.prio.used = true; }
         }

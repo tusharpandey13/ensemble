@@ -13,7 +13,7 @@ TypeScript, run directly by Node 24 (type stripping), no dependencies, no build 
 | `src/events.ts` | Event table, id patterns, validation. Pure. |
 | `src/reduce.ts` | `reduce(lines) → State`. Pure: no clock, no I/O. |
 | `src/check.ts` | `check(state, facts) → Anomaly[]`. Pure. `facts` carries `now` and file stats. |
-| `src/board.ts` | `board(state, anomalies, now) → string`. Pure. |
+| `src/board.ts` | `board(state, anomalies, now) → string`. Pure; GitHub Markdown. |
 | `src/pins.ts` | `parsePins(text)`. Pure. |
 | `src/priority.ts` | `score(state, now)`, `focus(state, agent, now)`, `goalCycles(state)`. Pure: the prioritizer (see Prioritizer below). |
 | `src/alarms.ts` | `alarmSet(state, now, ctx)`, `nextDeadline(state, now, ctx)`, `wakesLastHour`, `loweredUnderAlarm`. Pure: the alarms of the prioritizer and the clock that arms them. |
@@ -282,7 +282,17 @@ An owner tap for a sub-program is queued in the top ledger (`OwnerItemQueued` wi
 
 ## Board
 
-At most 40 columns, plain text, sections in order: `AS OF · <dd-Mon HH:MM>`, `CHECK` (error count and the first three error lines, or `clean`), `GOALS` (one line per open goal, best first, in the order `ens rank` gives: `<goal> <score> <hours> <ms|add> <owner> <text>`; score is the goal's `r_eff` to one decimal, a program goal scored from its sub-ledger's neglect (the sub-ledgers `append` already reads: at most one bounded read each), `-` for a held goal, which follows the ranked ones; hours run from the latest `MilestoneReached` or `Note {"kind":"milestone-reached","goal":...}` (`ms`), else from `GoalAdded` (`add`); owner is the latest `GoalOwnerSet` agent, else `backend`; a program goal carries `[prog]`; read-only), `WAITING ON YOU` (every open item; under `enforce` once the ledger uses the prioritizer, only items that carry a `class`), `DECIDED FOR YOU` (items the backend decided under a rule, and defaults taken, in the last 24 hours, never shown as owner answers), `RUNNING` (task/run, minutes), `WAITING` (task, what it waits on), `HELD`, `LATE`, `TODAY`. Text wider than 40 columns is cut with `…`.
+GitHub-flavoured Markdown, the same text on the terminal (`ens board`) and in `BOARD.md`, so it renders on GitHub on a phone. The first line is plain text, `As of <dd-Mon HH:MM>` (not a heading). Then one `##` heading per section, a blank line, and one list item (`- `) per row; nothing else, so no line can merge into a paragraph or underline text into a heading. A section with no rows is kept and holds the single item `none`. Free text is flattened to one line, Markdown characters are backslash-escaped, and a row is cut at 140 characters with `…`. No tables. Every number carries a word. Sections in order:
+
+- `CHECK`: `clean`, or `<n> errors` and the first three error lines.
+- `GOALS`: one item per open goal, best first, in the order `ens rank` gives: `**<goal text>** (<id>) · score <r_eff> · <n> h since last milestone|since added · owner <agent>[ · program]`. The name is the `text` from `GoalAdded`, cut at the first `: ` when that comes within 60 characters (the title before the description), the id alone when there is no text. The score is `r_eff` to one decimal, a program goal scored from its sub-ledger's neglect (the sub-ledgers `append` already reads: at most one bounded read each), `score none (held)` for a held goal, which follows the ranked ones. Hours run from the latest `MilestoneReached` or `Note {"kind":"milestone-reached","goal":...}`, else from `GoalAdded`. The owner is the latest `GoalOwnerSet` agent, else `backend`. Read-only.
+- `WAITING ON YOU`: `<title> (<id>) · <n> min`, every open item; under `enforce` once the ledger uses the prioritizer, only items that carry a `class`.
+- `DECIDED FOR YOU`: `<title> (<id>) · chose <choice>` and `default taken: <choice>`, for the last 24 hours; never shown as owner answers.
+- `RUNNING`: `<task>/<run> · running <n> min`.
+- `WAITING`: `<task> · waiting on <what>`.
+- `HELD`: `<scope> · held until <end>`.
+- `LATE`: `<code> · <subject>`.
+- `TODAY`: `task <id> done|failed`, `goal <name> (<id>) done|dropped`.
 
 Every accepted `append` rebuilds `BOARD.md` (temp file in `ENS_DIR`, then rename) while still holding the ledger lock, from one read of the ledger, so the board never lags the record. A failed board write prints a warning on stderr and never fails the append: the line is already written. `ens board --write` stays for a manual rebuild.
 

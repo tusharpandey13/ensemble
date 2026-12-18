@@ -12,9 +12,9 @@ describe("p1d", { skip }, () => {
     const d = tmp();
     assert.ok(!fs.existsSync(path.join(d, "BOARD.md")));
     must(d, "GoalAdded", { goal: "G1", text: "first goal" });
-    assert.match(boardOf(d), /GOALS\n {2}G1 1\.0 0h add backend first goal/);
+    assert.match(boardOf(d), /## GOALS\n\n- \*\*first goal\*\* \(G1\) · score 1\.0 · 0 h since added · owner backend/);
     must(d, "GoalAdded", { goal: "G2", text: "second" });
-    assert.match(boardOf(d), /G2 1\.0 /);
+    assert.match(boardOf(d), /\(G2\) · score 1\.0 /);
     const before = boardOf(d);
     assert.equal(append(d, "GoalAdded", { goal: "bad" }).code, 2);
     assert.equal(boardOf(d), before);
@@ -39,8 +39,8 @@ describe("p1d", { skip }, () => {
     must(d, "MilestoneSet", { goal: "G1", milestone: "M1", outcome: "o", check: "c" });
     must(d, "MilestoneReached", { goal: "G1", milestone: "M1", evidence: "e" });
     const b = boardOf(d);
-    assert.match(b, /G1 1\.0 0h ms backend alpha/);
-    assert.doesNotMatch(b, /beta/);
+    assert.match(b, /\*\*alpha\*\* \(G1\) · score 1\.0 · 0 h since last milestone · owner backend/);
+    assert.doesNotMatch(b.split("## WAITING ON YOU")[0], /beta/, "a closed goal is not under GOALS");
   });
 
   it("append --help lists every event; append <Event> --help shows one", () => {

@@ -181,8 +181,8 @@ describe("design additions", () => {
     const top = reduce([goal(0, "G1", { text: "plain" }), goal(0, "G2", { kind: "program", ledger: "/w/sub", text: "sesame" }), ...ms(30, "G1")]);
     const tree = loadTree(top, io, ["/top"]);
     const rows = board(top, [], at(30.5), false, tree).split("\n");
-    const goals = rows.slice(rows.indexOf("GOALS") + 1).filter((l) => l.startsWith("  ")).slice(0, 2);
-    assert.match(goals[0], /^ {2}G2 \d+\.\d \d+h add backend \[prog\] sesame$/);
-    assert.match(goals[1], /^ {2}G1 1\.0 /);
+    const goals = rows.slice(rows.indexOf("## GOALS") + 1).filter((l) => l.startsWith("- ")).slice(0, 2);
+    assert.match(goals[0], /^- \*\*sesame\*\* \(G2\) · score \d+\.\d · \d+ h since added · owner backend · program$/);
+    assert.match(goals[1], /^- \*\*plain\*\* \(G1\) · score 1\.0 /);
   });
 });

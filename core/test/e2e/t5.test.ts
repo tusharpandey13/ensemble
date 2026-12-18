@@ -60,7 +60,7 @@ describe("T5 contract", { skip }, () => {
     assert.equal(append(d, "Note", { kind: "decision", item: "I9", choice: "A", rule: adopted.ts }).code, 2);
     assert.equal(append(d, "Note", { kind: "decision", item: "I1", choice: "A", rule: "2020-01-01T00:00:00+05:30" }).code, 2);
     assert.equal(append(d, "Note", { kind: "decision", item: "I1", choice: "A", rule: adopted.ts }).code, 0);
-    assert.match(ens(d, ["board"]).out, /DECIDED FOR YOU\n\s+I1 A pick one/);
+    assert.match(ens(d, ["board"]).out, /## DECIDED FOR YOU\n\n- pick one \(I1\) · chose A/);
     assert.match(ens(d, ["state"]).out, /decided=1/);
     assert.equal(append(d, "CmdAnswer", { item: "I1", choice: "A" }, "lead").code, 2);
     assert.equal(append(d, "CmdAnswer", { item: "I1", choice: "A", owner_words: "A please" }, "lead").code, 0);

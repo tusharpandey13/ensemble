@@ -176,7 +176,7 @@ test("C5 decision note: backend only, needs item, choice, rule; closes the item 
   assert.equal(s.items.I1.state, "decided");
   assert.deepEqual(s.items.I1.decision?.choice, "A");
   const b = board(s, [], T(12));
-  assert.match(b, /DECIDED FOR YOU\n\s+I1 A pick/);
+  assert.match(b, /## DECIDED FOR YOU\n\n- pick \(I1\) · chose A/);
   assert.doesNotMatch(b.split("DECIDED FOR YOU")[0], /I1/); // not under WAITING ON YOU
   // a decision closes a wait on the item
   const w = codes([G(), add("G1.A"), ...lines, wait({ item: "I1" }, "G1.A", T(10, 4)), L(T(10, 6), "Note", { kind: "decision", item: "I1", choice: "A", rule })]);

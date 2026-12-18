@@ -11,14 +11,37 @@ const render = (lines: string[], now = T(12)) => {
   return board(s, check(s, { now }), now);
 };
 
-test("empty board has all sections in order", () => {
+test("empty board: plain header, one ## heading per section in order, each empty one says none", () => {
   const out = render([]);
-  const heads = out.split("\n").filter((l) => /^[A-Z]/.test(l));
-  assert.deepEqual(heads, ["AS OF · 18-Dec 12:00", "CHECK", "GOALS", "WAITING ON YOU", "DECIDED FOR YOU", "RUNNING", "WAITING", "HELD", "LATE", "TODAY"]);
-  assert.match(out, /CHECK\n {2}clean/);
+  const lines = out.split("\n");
+  assert.equal(lines[0], "As of 18-Dec 12:00");
+  const heads = lines.filter((l) => /^#/.test(l));
+  assert.deepEqual(heads, ["## CHECK", "## GOALS", "## WAITING ON YOU", "## DECIDED FOR YOU", "## RUNNING", "## WAITING", "## HELD", "## LATE", "## TODAY"]);
+  assert.match(out, /## CHECK\n\n- clean\n/);
+  assert.match(out, /## GOALS\n\n- none\n/);
+  assert.match(out, /## TODAY\n\n- none\n$/);
 });
 
-test("shows running, waiting, held, owner items, today", () => {
+test("no setext trap: every line is the header, blank, a ## heading or a list item; no line of only - or =", () => {
+  const out = render([
+    L(T(1), "GoalAdded", { goal: "G1", text: "alpha # not a heading" }),
+    L(T(1), "OwnerItemQueued", { item: "I1", kind: "manual", title: "---", place: "p", minutes: 1 }),
+    L(T(1), "OwnerItemQueued", { item: "I2", kind: "manual", title: "===", place: "p", minutes: 1 }),
+  ]);
+  out.split("\n").forEach((l, i) => {
+    if (i === 0 || l === "" || l.startsWith("## ")) return;
+    assert.ok(l.startsWith("- "), `not a list item: ${l}`);
+    assert.ok(!/^[-=]+$/.test(l), `setext underline: ${l}`);
+  });
+  assert.ok(!out.split("\n").some((l) => /^# /.test(l)), "no h1");
+});
+
+test("markup in free text is escaped and a multi-line title stays on one line", () => {
+  const out = render([L(T(1), "OwnerItemQueued", { item: "I1", kind: "manual", title: "a *b* <i>c</i>\nd_e", place: "p", minutes: 1 })]);
+  assert.match(out, /- a \\\*b\\\* \\<i\\>c\\<\/i\\> d\\_e \(I1\) · 1 min\n/);
+});
+
+test("shows running, waiting, held, owner items, today, each number with a word", () => {
   const out = render([
     L(T(9), "BackendTick", { runs: 1, ready: 0, waiting_owner: 1 }),
     L(T(10), "TaskStarted", { task: "G1.A", run: "r1", agent: "w" }),
@@ -28,16 +51,16 @@ test("shows running, waiting, held, owner items, today", () => {
     L(T(11), "TaskDone", { task: "G1.C", check: "ok" }),
     L(T(11), "TaskDone", { task: "G1.D", check: "ok" }),
   ], T(11, 30));
-  assert.match(out, /RUNNING\n {2}G1\.A\/r1 90m/);
-  assert.match(out, /WAITING\n {2}G1\.B item:I1/);
-  assert.match(out, /HELD\n {2}G2 until friday/);
-  assert.match(out, /WAITING ON YOU\n {2}I1 Pick one \(5m\)/);
-  assert.match(out, /TODAY\n {2}done G1\.C\n {2}done G1\.D/);
+  assert.match(out, /## RUNNING\n\n- G1\.A\/r1 · running 90 min\n/);
+  assert.match(out, /## WAITING\n\n- G1\.B · waiting on item:I1\n/);
+  assert.match(out, /## HELD\n\n- G2 · held until friday\n/);
+  assert.match(out, /## WAITING ON YOU\n\n- Pick one \(I1\) · 5 min\n/);
+  assert.match(out, /## TODAY\n\n- task G1\.C done\n- task G1\.D done\n/);
 });
 
 test("check errors show a count and at most three lines", () => {
   const out = render(["a", "b", "c", "d", "e"]);
-  assert.match(out, /CHECK\n {2}5 errors\n {2}bad-line line:1\n {2}bad-line line:2\n {2}bad-line line:3\n[A-Z]/);
+  assert.match(out, /## CHECK\n\n- 5 errors\n- bad-line line:1\n- bad-line line:2\n- bad-line line:3\n\n## GOALS/);
 });
 
 test("late lists overdue things", () => {
@@ -45,17 +68,17 @@ test("late lists overdue things", () => {
     L(T(9), "TaskStarted", { task: "G1.A", run: "r1", agent: "w", budget_min: 10 }),
     L(T(9), "BackendTick", { runs: 1, ready: 0, waiting_owner: 0 }),
   ], T(9, 35));
-  assert.match(out, /LATE\n {2}open-run G1\.A\/r1/);
+  assert.match(out, /## LATE\n\n- open-run · G1\.A\/r1/);
 });
 
-test("every line is at most 40 columns; long text is cut with an ellipsis", () => {
-  const title = "x".repeat(100);
-  const out = render([L(T(9), "OwnerItemQueued", { item: "I1", kind: "manual", title, place: "p", minutes: 1 })]);
-  for (const line of out.split("\n")) assert.ok([...line].length <= 40, line);
-  assert.match(out, /x…\n/);
+test("a long title is cut with an ellipsis on one list line", () => {
+  const out = render([L(T(9), "OwnerItemQueued", { item: "I1", kind: "manual", title: "x".repeat(300), place: "p", minutes: 1 })]);
+  const row = out.split("\n").find((l) => l.includes("xxx"))!;
+  assert.ok([...row].length < 170, row);
+  assert.match(row, /x…/);
 });
 
-test("GOALS: open goals best first with the score, hours since milestone, owner", () => {
+test("GOALS: open goals best first, by name with the id after it, score, hours since milestone, owner", () => {
   const out = render([
     L(T(1), "GoalAdded", { goal: "G1", text: "alpha" }),
     L(T(1), "GoalAdded", { goal: "G2", text: "beta" }),
@@ -69,7 +92,37 @@ test("GOALS: open goals best first with the score, hours since milestone, owner"
     L(T(8), "Note", { kind: "milestone-reached", goal: "G2" }),
     L(T(9), "GoalOwnerSet", { goal: "G2", agent: "backend:G2", why: "w", cmd_ts: T(9) }),
   ], T(12));
-  const rows = out.split("\n").slice(out.split("\n").indexOf("GOALS") + 1).filter((l) => l.startsWith("  ")).slice(0, 3);
-  assert.deepEqual(rows, ["  G1 11.3 5h ms backend alpha", "  G2 1.9 4h ms backend:G2 beta", "  G3 1.9 11h add backend gamma"]);
-  assert.ok(!out.includes("closed"));
+  const lines = out.split("\n");
+  const rows = lines.slice(lines.indexOf("## GOALS") + 2).filter((l) => l.startsWith("- ")).slice(0, 3);
+  assert.deepEqual(rows, [
+    "- **alpha** (G1) · score 11.3 · 5 h since last milestone · owner backend",
+    "- **beta** (G2) · score 1.9 · 4 h since last milestone · owner backend:G2",
+    "- **gamma** (G3) · score 1.9 · 11 h since added · owner backend",
+  ]);
+  assert.ok(!out.includes("**closed**"), "a closed goal is not under GOALS");
+  assert.match(out, /## TODAY\n\n- goal closed \(G4\) done\n/);
+});
+
+test("GOALS: the name is the title before the first colon, else the whole text", () => {
+  const out = render([
+    L(T(1), "GoalAdded", { goal: "G1", text: "Ens core: replace the running parts with code" }),
+    L(T(1), "GoalAdded", { goal: "G2", text: "No colon here at all" }),
+  ]);
+  assert.match(out, /- \*\*Ens core\*\* \(G1\) · score/);
+  assert.match(out, /- \*\*No colon here at all\*\* \(G2\) · score/);
+});
+
+test("GOALS: a GoalAdded with no text takes the words of the CmdGoal it settles, even when two share a ts; no CmdGoal shows the id", () => {
+  const out = render([
+    L(T(1), "CmdGoal", { text: "Fix memory: make limits permanent" }, "lead"),
+    L(T(1), "CmdGoal", { text: "Close the incident" }, "lead"),
+    L(T(2), "GoalAdded", { goal: "G1", cmd_ts: T(1), rank: 1 }),
+    L(T(2), "GoalAdded", { goal: "G2", cmd_ts: T(1), rank: 1 }),
+    L(T(2), "GoalAdded", { goal: "G3", rank: 1 }),
+    L(T(2), "GoalAdded", { goal: "G4", cmd_ts: T(1), rank: 1, text: "Own text: wins" }),
+  ]);
+  assert.match(out, /- \*\*Fix memory\*\* \(G1\) · score/);
+  assert.match(out, /- \*\*Close the incident\*\* \(G2\) · score/);
+  assert.match(out, /- \*\*G3\*\* · score/);
+  assert.match(out, /- \*\*Own text\*\* \(G4\) · score/);
 });
