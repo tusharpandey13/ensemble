@@ -34,7 +34,7 @@ No IO, clock, randomness, floats or HashMap.
 | clock | `now`, `wall_offset`, `boot`, `incarnation`, `next_id` | none | shifted, compacted |
 | `rules` | version, `profile_acked`, settings (σ, zone, sitting windows, quiet hours, places, merge policy per repo, plan policy, deploy gate and release window per deploy repo, auto-take kinds), allow patterns, deny class, checks | 200 patterns, 50 checks | 2 rule sets, 1 change |
 | `holds` | scope, end, by, deadline | 16 | 2 |
-| `goals` | phase, scope, rank, priority flag, replans, task count | 8 live | 1-2 |
+| `goals` | phase, scope, kind (owner or internal), serves, value (rate, profile), owner, milestones, last outcome time, score, replans, task count | 8 live | 1-2 |
 | `tasks` | goal, kind, phase, stage, deps, owned paths, origin, budget use, decisions, active time, checkpoint, change (head, checks, CI), irreversible flag | 32 per goal | 5 per goal |
 | `attempts` | live only: task, kind, started, last alive, tokens, host epoch, sessions and turns seen | 1 per task | 1 per task |
 | `decisions` | subject, shape, version, menu, decider, recommended, windows shown, `later` flag, phase | 16 open owner items | 2 |
@@ -61,7 +61,9 @@ Ended attempts leave state; their ends stay in the task's budget use. The log is
 - **failed** when its verify task is dropped, directly or through a dropped dependency (§3.2).
 - **cancelled** on the owner's `cancel`.
 
-A terminal goal stops its live attempts, withdraws its owner items (a sent card gets `Revoke`) and leaves the rank order. `priority` gives one goal the top rank; a new `priority` replaces the old one. Priority is not a hold (§5.2, step 5).
+A terminal goal stops its live attempts, withdraws its owner items (a sent card gets `Revoke`) and leaves the ranking. Priority is not a hold (§5.2, step 5).
+
+**Score.** Each open owner goal has a value (`rate`, 1-10) derived from the record, and a profile: `standard`, `fixed_date` or `expedite`. Its score is `rate × (1 + s/τ)`, where `s` is the time since the goal's last `MilestoneReached` (or since it opened), and waiting never pauses `s`. A `fixed_date` goal is multiplied by 5 once within 2 days of its date. An `expedite` goal, set only by the owner's "#n first", ranks above every other goal, and a newer one replaces the older, which drops back to its previous value. An `internal` goal (agents' own tooling) has no rate and must name the owner goals it serves; its score is the inherited sum of the goals it serves or blocks, so it never outranks them unless one of them waits on it. The owner's stated order is a hard constraint: a value that would put a goal above one the owner ranked higher is refused. Progress is only a `MilestoneReached`, never a finished task. Held, done and cancelled goals have no score. "Rank" in this document means position by score, ties to the older goal.
 
 ### 3.2 Task
 
@@ -86,7 +88,7 @@ The executor follows from (kind, stage); it is not a field.
 - **Re-planning** is a new plan task for the goal's unfinished part. Live runs of the goal are cancelled, done tasks stay, and the edits replace every task that isn't done. It counts toward `replans` per goal.
 - **A done task never reopens.** A later failure (a verify fails, or CI goes red after a merge) opens a repair task in the same goal. If the goal is already done, the repair is a new fast-lane goal.
 - **Dropped dependencies propagate.** When a task is dropped, each dependant gets a `dropped dependency` decision in the same step. Dropping a verify task fails its goal.
-- **Rank inheritance.** A task's admission rank is the highest rank of any task that transitively depends on it, so a top goal never waits behind its own prerequisite in a lower goal.
+- **Rank inheritance.** A task's admission rank is the highest score of any task that transitively depends on it, so a top goal never waits behind its own prerequisite in a lower goal.
 
 ### 3.3 Attempt
 
@@ -200,6 +202,7 @@ An overlay on the phases. A hold never changes a phase, so facts that arrive whi
 | Source (port) | Facts | Commands and requests |
 |---|---|---|
 | Clock | `Tick`, `ClockGap{Δ}`, `WallStep{Δ}`, `DayBoundary` | |
+| Leader and backends, through the ledger command | | `GoalOwnerSet{goal, agent}`, `PrioritySet{goal, rate, profile, why}`, `MilestoneSet{goal, milestone, outcome, check}`, `MilestoneReached{goal, milestone, evidence}`, `PriorityReviewed{goal, outcome, why}`; `GoalAdded` gains `kind`, `serves` and `owner_rank` |
 | Owner, through the front agent or a parsed comment | `Present{place, until}`, `Note{text}`, `OwnerSeen` | `Owner{raw, msg, via, parsed_by, cmd}`, cmd ∈ `Goal`, `Answer{item, value}`, `Hold`, `Release`, `Cancel`, `Priority`, `Change` |
 | Oracle | `Decided{req, version, choice, cites}`, `PlanOut{req, version, edits}`, `Parsed{batch, cmds}`, `Malformed{req}`, `OracleDown`, `OracleUp` | |
 | Host | `AgentCreated`, `CreateFailed`, `TurnStarted{agent, turn}`, `TurnEnded{agent, turn, outcome, result?}`, `ForeignTurn`, `Snapshot{epoch, agents}`, `HostDown`, `HostUp{epoch}`, `SubscriptionGap`, `Usage{agent, tokens}` | |
@@ -212,6 +215,7 @@ An overlay on the phases. A hold never changes a phase, so facts that arrive whi
 | Notifier | `NoticeSent{id}`, `NoticeFailed{id, cause}` | |
 | Shell | `EffectDone{id}`, `EffectFailed{id, transient}`, `Boot{version}`, `Restored{from_seq}`, `OutOfModel{seq}`, `UnknownFact{raw}` | `Status{query}` (request) |
 
+- **Ownership is checked at the door.** A backend may write task, run and milestone events only for goals it owns, and a task start from anyone else is refused. Only the leader writes values, owners and reviews. A value that breaks the owner's stated order, or a goal with no outcome past its window, is a `check` error and an alarm; the earliest time any alarm can open is a kernel deadline.
 - **Turn ids are per session, not global.** A host turn id is a session namespace, random per reopen, plus an integer ordinal. Turn events are deduplicated by the set of (agent, turn id). Within a session they are ordered by the ordinal as an integer. A new namespace is a new session, picked up by snapshot.
 - **Agent text is untrusted.** Results, reasons and summaries enter state as quoted, length-capped data, never as commands or observed facts. An over-cap result is a bad result, never truncated and used. The adapter caps bytes and nesting depth before parsing.
 - **The owner's raw words ride on every command.** The core checks rule changes and irreversible answers against them.
@@ -251,7 +255,7 @@ A fact updates the object it names. A fact the current phase didn't expect is st
 
 **3. Readiness.** A task whose deps are done moves to admission.
 
-**4. Admission, one rule.** An attempt starts only if every predicate for its kind holds now. A live attempt is stopped when one of its revocation predicates holds.
+**4. Admission, one rule.** An attempt starts only if every predicate for its kind holds now. Among ready attempts, goals are served in score order, then oldest first; this replaces the earlier order of rank, then age. A live attempt is stopped when one of its revocation predicates holds.
 
 Every kind needs: the goal open, no covering hold, budget left in the class, and, for runs, merges, deploys and owner cards, the kernel not `unverified`.
 
@@ -266,22 +270,22 @@ Every kind needs: the goal open, no covering hold, budget left in the class, and
 
 *Reserve* is the front agent while its runtime is up, plus the oracle's agents while a request is queued or in flight. *peak(kind)* is the measured peak memory for the task kind, 0.7 GiB until 10 runs of that kind are measured.
 
-**5. Preemption (priority with idle capacity).** Say a ready task can't start only for memory, and some live run has a lower rank. Once the ready task has waited `preempt_wait`, the lowest-ranked live run is cancelled (neutral, uncounted).
-- For the priority goal, `preempt_wait` is 0.
+**5. Preemption (score order with idle capacity).** Say a ready task can't start only for memory, and some live run has a lower score. Once the ready task has waited `preempt_wait`, the lowest-ranked live run is cancelled (neutral, uncounted).
+- For the expedited goal, `preempt_wait` is 0.
 - Otherwise the victim must have run `victim_min`, and no run is preempted twice within `victim_gap`.
 
-So lower goals use the capacity the top goal can't use while it waits on the owner, and yield the moment it can run.
+So lower goals use the capacity the top goal can't use while it waits on the owner, and yield the moment it can run. Because every open goal's score keeps rising while it is neglected, no goal is starved: a goal waiting only on capacity eventually outranks the goals that hold it, unless one is expedited.
 
 **6. Oracle lanes.** There are two lanes, each with its own capacity.
 - The **gate lane** serves gate queries and comment parses. It is never held.
-- The **main lane** serves decisions, reviews and plans. Policy orders it (default: decisions, then reviews, then plans; each by rank, then age).
+- The **main lane** serves decisions, reviews and plans. Policy orders it (default: decisions, then reviews, then plans; each by score, then age).
 
 One request per subject at a time. A request that finds its lane's queue full stays in state, undispatched; it is never refused. Leases run from dispatch.
 
 **7. Owner windows and sittings.**
 - **Kernel sittings.** A kernel sitting opens at a configured time only if some item waits, at most `sittings_per_day`.
 - **`Present{place, until}`** (the owner's "at") opens a window at once. It sends the items for that place plus phone items. Items that become ready inside the window are sent at once. If nothing is ready, the reply names the next item for that place and its ETA, which comes from the plan.
-- **What a window sends.** Policy packs a window (default: rank order within its minutes). Preflight runs at open and again before each card. Dependent steps go one at a time, independent decisions together, disruptive cards last.
+- **What a window sends.** The leader packs one card from every backend's items, and Policy orders it (default: score order of the goal each item holds up, within the window's minutes). Preflight runs at open and again before each card. Dependent steps go one at a time, independent decisions together, disruptive cards last.
 - **End.** A window ends at its budget, at its `until`, or when the owner says "done".
 - **Away.** After two missed kernel sittings the owner is `away`: no sitting notices, one evening summary. Any owner event clears `away` and offers a catch-up window with fresh preflights.
 
@@ -316,6 +320,7 @@ Stage A has no gate hook: Claude Code's own allow and deny lists answer, and any
   - `blocked_by` a done task, a task outside the goal, or one that would close a dependency cycle is a bad result.
   - Re-proposing subtasks that were rejected is a bad result.
   - `needs_owner` must name a gate query answered `escalate`, or an owner step listed in the plan. Anything else becomes a proposal, "owner item the plan didn't list". The card shows the normalized action, never the worker's prose. <!-- polish:allow SESSION_REF,CONVERSATION --> <!-- polish:allow LOCAL_STATE -->
+- **Supervision is per goal owner.** The backend that owns a goal supervises its runs: reconcile, prompts, budgets and archiving. A run stays with the backend that started it until it ends, so a change of owner cancels nothing.
 - **Liveness** comes from the host's timeline and the run's CPU use, never from what the worker says.
 - **Confinement (the `Launcher` port):**
   - read-write on the task's clone only, read-only on the toolchain, network limited to HTTPS and the gate;
@@ -471,7 +476,7 @@ Caps are build constants. "Model" is the value used in model checking.
 | `preflight_max_age`, `sample_max_age`, `resource_alarm` | 10 min, 60 s (Stage B: also on a pressure trigger), 30 min | concrete orderings |
 | `unsent_max` | 30 min | concrete orderings |
 | `drain_max`, `wait_max` | 15 min, 24 h | concrete orderings |
-| `preempt_wait`, `victim_min`, `victim_gap` | 3 min (0 for the priority goal), 15 min, 60 min | Policy |
+| `preempt_wait`, `victim_min`, `victim_gap` | 3 min (0 for the expedited goal), 15 min, 60 min | Policy |
 | `clone_gap` while a job runs | 2 min | abstract |
 | `budget_raise` | 1.5 × | 1.5 × |
 | peak per task kind, `admit_margin`, `shed_margin` | 0.7 GiB until measured; high − 0.6 GiB; high − 0.2 GiB | buckets |
@@ -490,6 +495,7 @@ Each is an `always` property over every reachable state, or a transition propert
 - **S13.** At most one live attempt per task. A live attempt implies an active task.
 - **S15.** Terminal phases absorb. A terminal task has every change merged or abandoned.
 - **S28.** The dependency graph is acyclic in every state.
+- **S29.** At most one goal is expedited. The `serves` and `blocks` relations are acyclic.
 
 **X3. Budget.**
 - **S16.** Every budget counter is within its cap. `decisions` never decreases. At a cap, only the fallback moves are enabled.
@@ -559,15 +565,16 @@ These are stronger than "infinitely often", and are stated as such. They turn mo
 | L8 | Every goal is terminal, or each of its tasks is quiescent. | E1-E4 |
 | L9 | Every outbox entry completes, or takes its escalation. | E2 |
 | L10 | With the owner silent for ever, oracle requests per goal per day, chat batches and phone notices per day stay under fixed constants. | E1 |
+| L11 | No starvation: every open, unheld goal whose tasks can start gets a run slot within a bound, whatever the other goals do. | E1-E4 |
 
-Every deadline's move either ends an attempt, which strictly uses budget, or ends a hold. That is why L3, L5, L7 and L10 are safety properties, and L1, L2 and L8 need only bounded response plus Stateright's cycle-aware `eventually` as a cross-check (§11).
+Every deadline's move either ends an attempt, which strictly uses budget, or ends a hold. That is why L3, L5, L7 and L10 are safety properties, and L1, L2, L8 and L11 need only bounded response plus Stateright's cycle-aware `eventually` as a cross-check (§11).
 
 ## 10. What is proven, what is assumed, what is outside
 
 **Proven for the configurations checked** (§11; small-scope evidence, not a proof for every size):
 - every move of every object, including holds, budgets, deadlines, menu generation, decision checks, admission over the last sample, preemption, gate replies, exceptions, windows and carryover, drains, merge policy and the outbox's ordering;
-- S1-S9, S11-S19, S21-S23 and S25-S28, against every behaviour of the bounded environment (S20 is shell level);
-- L1-L10 under E1-E4.
+- S1-S9, S11-S19, S21-S23 and S25-S29, against every behaviour of the bounded environment (S20 is shell level);
+- L1-L11 under E1-E4.
 
 **Assumed by the environment model, and watched online and nightly by the `allowed` check (§11):**
 - the host: hooks may be lost, duplicated or reordered; snapshots are true; a restart closes agents; idle cleanup is not a crash; a create key is deduplicated;
@@ -578,13 +585,13 @@ Every deadline's move either ends an attempt, which strictly uses budget, or end
 - the host floor text-matches command strings, so some legal actions are refused. Test runs and heavy jobs go through a sanctioned runner, never through a worker's own shell.
 
 **Models that carry authority, and how they are bounded:**
-- **The front agent and the comment parser speak for the owner.** Their output is owner commands. They are bounded in four ways:
+- **The leader and the comment parser speak for the owner.** The leader is the front agent: the only agent the owner talks to. Their output is owner commands. They are bounded in four ways:
   1. every parsed command is echoed in the same receipt or reaction;
   2. each command carries the owner's raw words and message reference, and the kernel checks through the host that the message exists and was written by the owner (where the host records authorship; measured before Stage A);
   3. rule changes and irreversible answers must quote those raw words;
   4. every answer can be replaced until its effect starts.
 
-  The front agent may read the whole record and every agent's status, investigate, steer the work, and ask the oracle to decide; none of that changes what it may write. Its writes are owner commands and investigation notes, never decisions. Where the host doesn't record who wrote a chat message (in the bootstrap, owner and operator messages reach the front agent the same way), bound 2 is unmet: the front agent quotes the owner's words verbatim and the receipt echoes the quote. A choice taken for the owner under a delegation rule is the oracle's decision, shown as "decided for you", and is never written as the owner's answer.
+  The leader may read the whole record and every agent's status, investigate, steer the work, and ask the oracle to decide. It also decides at its own level: which goals, their values, their owners and, only when necessary, shelving or reordering a goal, each with a recorded reason. These are leader events, not owner answers, and the kernel refuses a value that breaks the owner's stated order. A goal lowered or shelved while it has an open alarm is the one leader decision the owner is told about unasked. The leader's owner commands carry the owner's words; its own decisions never do. Where the host doesn't record who wrote a chat message (in the bootstrap, owner and operator messages reach the leader the same way), bound 2 is unmet: the leader quotes the owner's words verbatim and the receipt echoes the quote. A choice taken for the owner under a delegation rule is the oracle's decision, shown as "decided for you", and is never written as the owner's answer.
 
   A misparse can still do a reversible wrong thing once.
 - **The planner's labels.** Irreversibility comes from action classes. Planner text can only add the label, so a planner mistake can make the owner decide more, never less.
@@ -611,7 +618,7 @@ Every deadline's move either ends an attempt, which strictly uses budget, or end
    - GitHub sends owner, non-owner and App-authored comments, and edits.
 2. **Three configurations:**
    - **A:** 1 goal × 5 tasks (plan, two work tasks in a chain, verify, one spare), fault cap 2 and the other caps 1. Targets: re-plan, repair, prerequisite, dropped dependency, goal failure, the handoff loop, S12 chains.
-   - **B:** 2 goals × 3 tasks, 2 holds, overlapping paths, priority. Targets: holds, preemption, rank inheritance, S5, drains, merges in one repo.
+   - **B:** 2 goals × 3 tasks, 2 holds, overlapping paths, priority. Targets: holds, preemption, score order and inheritance, one expedite (S29), no starvation (L11), S5, drains, merges in one repo.
    - **C:** 1 goal × 3 tasks, with owner moves and windows rich and scheduling abstract. Targets: S2, S11, S21, S22, S25, carryover, `later`, auto-take, deny follow-ups.
 3. **Keep the space finite:**
    - order-preserving id compaction, never renaming by first appearance;

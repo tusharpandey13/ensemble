@@ -13,8 +13,8 @@ In its first 36 hours the bootstrap was changed about 20 times by operator messa
 | Detector | code: the turn extractor, `ens check`, the claim check | Turns transcripts and the log into observations, anomalies and counts per failure class | Judges or edits |
 | Observer | a standing observer agent (Opus) | Files findings, writes change records, makes class 0-1 changes, runs shadows and reviews | Edits what it is judged by |
 | Critic | a fresh Opus agent per class 2-3 change | Attacks the record and the diff: unsupported claim, blast radius, revert | Reads the observer's reasoning before forming its own |
-| Approver | the design lead for class 2-3; the owner, through the lead, for class 4 | Writes a `go` line on the change record | Approves without a metric and a revert |
-| Program | lead, backend, workers | Keep running, and learn of a change through their skill and a re-read notice | Change their own skills (they file skill feedback) |
+| Approver | the design lead for class 2-3; the owner, through the leader, for class 4 | Writes a `go` line on the change record | Approves without a metric and a revert |
+| Program | leader, backends, workers | Keep running, and learn of a change through their skill and a re-read notice | Change their own skills (they file skill feedback) |
 
 ## The change record
 
@@ -49,12 +49,12 @@ The metric comes from a fixed catalogue. Adding a metric is its own class-2 chan
 | Class | What | Approves | Rollout |
 |---|---|---|---|
 | 0 | The observer's own data: extractor fields, findings, metric views | observer | extractor tests |
-| 1 | Skill wording that keeps every limit, permission and responsibility exactly as it is: clarity, order, examples, removing duplicates; word count flat or lower | observer | replay of the affected cases, then switch |
-| 2 | Deleting or loosening any limit, "never" line or authority; adding authority or a responsibility; runtime (wakes, watches, heartbeats, models, context policy); the event alphabet; the metric catalogue; how, or how often, the owner is asked | design lead | replay, fresh critic, switch with the revert armed |
-| 3 | A code component that takes a responsibility from the backend or the lead ([REPLACEMENT.md](REPLACEMENT.md)) | design lead | contract, tests through the job queue, critic, shadow with a coverage gate |
+| 1 | Skill wording that keeps every limit, permission and responsibility exactly as it is: clarity, order, examples, removing duplicates; word count flat or lower. This includes rewording a ground rule without changing its limit | observer | replay of the affected cases, then switch |
+| 2 | Deleting or loosening any limit, "never" line or authority; adding authority or a responsibility. Persona text is class 2, because it carries authority: it says who decides what. A ground rule is added only from a recorded finding, and a new limit is class 2; runtime (wakes, watches, heartbeats, models, context policy); the event alphabet; the metric catalogue; how, or how often, the owner is asked | design lead | replay, fresh critic, switch with the revert armed |
+| 3 | A code component that takes a responsibility from the backend or the leader ([REPLACEMENT.md](REPLACEMENT.md)) | design lead | contract, tests through the job queue, critic, shadow with a coverage gate |
 | 4 | Host, floor, notices, root, permissions, the constitution, anything outward-facing | owner, as one card item | its own plan, then as class 3 |
 
-When a change fits two classes, the higher one applies. The owner's own rules go to the program as commands; they don't go through this table.
+When a change fits two classes, the higher one applies. A change to how much a day of neglect costs, or to a goal's value, is a program decision the leader takes on the record, not a system change, and it needs no change record. The owner's own rules go to the program as commands; they don't go through this table.
 
 ## Rollout
 
@@ -64,7 +64,7 @@ When a change fits two classes, the higher one applies. The owner's own rules go
    - a list of which known incidents it catches and which it misses;
    - injected cases for rare events: cycles, cleared pins, unsent items;
    - one live day with no "code wrong".
-3. **Switch.** One commit installs the component together with the skill text that hands the responsibility over. The affected coordinator gets a re-read notice. There is one lead and one backend, so they get no canary: the switch happens with the revert armed and the guards watched for 24 hours. Worker skills can be canaried: new runs get the new skill, and runs in flight finish on theirs.
+3. **Switch.** One commit installs the component together with the skill text that hands the responsibility over. The affected coordinator gets a re-read notice. The leader is one agent, so it gets no canary, and while there is only one backend neither does it: the switch happens with the revert armed and the guards watched for 24 hours. Worker skills can be canaried: new runs get the new skill, and runs in flight finish on theirs. With several backends, a backend persona change can be canaried on one backend first, and the rest follow once its guards hold.
 
 ## Verification and rollback
 
