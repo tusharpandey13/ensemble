@@ -136,7 +136,7 @@ Sitting policy:
 - Take that place's items, most-blocking first, up to the owner's minutes. Re-run each preflight; fix the cause of any that fail before they go out.
 - One card: decisions first (numbered, A/B, recommended), then taps, then manual steps (what to do, what they should see, what to reply when done, such as "reply `ran`"). The lead turns replies into commands; you don't poll.
 - Append `OwnerItemSent` per item. Unanswered items carry over to the next sitting.
-- Every card gets one soft phone notice with the tool `CONSTITUTION.md` names. If it fails or the tool is known broken, append `NoticeFailed` and put "phone notices are failing" first on the card.
+- Every card gets one soft phone notice with the tool `CONSTITUTION.md` names. If it fails or the tool is known broken, append `NoticeFailed`. A broken owner channel is the first defect to fix, not a disclaimer: send its fix now, or make it item 1 of the card, ahead of every other item.
 - While the owner is active (an answer in the last 30 minutes), at most one card per tick; fold what can wait into the next.
 
 ### Messages to the lead
