@@ -101,7 +101,7 @@ describe("cli basics", { skip }, () => {
     assert.equal(readLedger(d).length, ok.length);
   });
 
-  it("ENS_DIR: --dir beats the environment, which beats the current directory", () => {
+  it("ENS_DIR: --dir beats the environment; with neither, every command exits 3 and the current directory is never used", () => {
     const a = tmp();
     const b = tmp();
     const c = tmp();
@@ -113,9 +113,16 @@ describe("cli basics", { skip }, () => {
     assert.equal(ens(a, ["append", "GoalAdded", '{"goal":"G2"}'], { cwd: c }).code, 0);
     assert.equal(readLedger(a).length, 1);
     assert.equal(readLedger(c).length, 0);
-    // cwd is the fallback
-    assert.equal(ens(a, ["append", "GoalAdded", '{"goal":"G3"}'], { cwd: c, noDir: true }).code, 0);
-    assert.equal(readLedger(c).length, 1);
+    // no fallback to the current directory, for any command
+    for (const args of [["append", "GoalAdded", '{"goal":"G3"}'], ["init"], ["state"], ["check"], ["board"], ["verify"]]) {
+      const r = ens(a, args, { cwd: c, noDir: true });
+      assert.equal(r.code, 3, `${args[0]}: ${r.err}`);
+      assert.match(r.err, /ENS_DIR is not set/);
+      assert.ok(r.err.includes(fs.realpathSync(c)) || r.err.includes(c), "the message names the directory it refused");
+    }
+    assert.equal(fs.existsSync(path.join(c, "ledger.jsonl")), false);
+    // an empty ENS_DIR counts as unset
+    assert.equal(ens(a, ["state"], { cwd: c, env: { ENS_DIR: "" } }).code, 3);
   });
 
   it("state prints a short summary and, with --json, valid JSON that carries state.bad", () => {

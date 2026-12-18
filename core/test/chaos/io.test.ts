@@ -165,14 +165,18 @@ describe("C5 I/O failures", { skip }, () => {
     assert.equal(r.code, 3, r.err);
   });
 
-  it("missing ledger: the read commands exit 3; append creates it", () => {
+  it("missing ledger: every command but init exits 3 and creates nothing; init then append works", () => {
     const d = tmp();
     for (const args of [["state"], ["check"], ["board"]]) {
       const r = ens(d, args);
       assert.equal(r.code, 3, `${args[0]}: exit ${r.code}`);
       assert.ok(r.err.trim().length > 0);
     }
-    assert.deepEqual(fs.readdirSync(d), [], "reads create nothing");
+    const a = append(d, "GoalAdded", { goal: "G1" }, undefined, { noInit: true });
+    assert.equal(a.code, 3, a.err);
+    assert.match(a.err, /no ledger at .*ledger\.jsonl; run 'ens init' in that ENS_DIR if this is a new program/);
+    assert.deepEqual(fs.readdirSync(d), [], "reads and a refused append create nothing");
+    assert.equal(ens(d, ["init"]).code, 0);
     assert.equal(append(d, "GoalAdded", { goal: "G1" }).code, 0);
     assert.equal(readLedger(d).length, 1);
   });

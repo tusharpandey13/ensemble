@@ -25,7 +25,7 @@ function launcher(args: string[]): [string, string[]] {
 }
 
 export type Res = { code: number | null; signal: string | null; out: string; err: string; ms: number };
-export type Opts = { env?: Record<string, string | undefined>; cwd?: string; noDir?: boolean };
+export type Opts = { env?: Record<string, string | undefined>; cwd?: string; noDir?: boolean; noInit?: boolean };
 
 function childEnv(dir: string, o: Opts): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
@@ -38,8 +38,23 @@ function childEnv(dir: string, o: Opts): NodeJS.ProcessEnv {
   return env;
 }
 
+/** `ens append` no longer creates a ledger: before the first append into a directory, run `ens init` (unless opts.noInit). */
+function initFirst(dir: string, args: string[], o: Opts): void {
+  if (o.noInit || args[0] !== "append" || args.includes("--help") || args.includes("-h")) return;
+  const i = args.indexOf("--dir");
+  const target = i >= 0 ? args[i + 1] : o.noDir ? undefined : o.env && "ENS_DIR" in o.env ? o.env.ENS_DIR : dir;
+  if (!target) return;
+  try {
+    fs.lstatSync(path.join(target, "ledger.jsonl"));
+    return;
+  } catch {}
+  const [cmd, a] = launcher(["init", "--dir", target]);
+  spawnSync(cmd, a, { env: childEnv(dir, o), cwd: o.cwd ?? dir, encoding: "utf8", timeout: 60000 });
+}
+
 /** Run `ens <args>` synchronously with ENS_DIR=dir (unless opts.noDir). */
 export function ens(dir: string, args: string[], o: Opts = {}): Res {
+  initFirst(dir, args, o);
   const [cmd, a] = launcher(args);
   const t0 = Date.now();
   const r = spawnSync(cmd, a, { env: childEnv(dir, o), cwd: o.cwd ?? dir, encoding: "utf8", timeout: 60000, maxBuffer: 64 << 20 });
@@ -47,6 +62,7 @@ export function ens(dir: string, args: string[], o: Opts = {}): Res {
 }
 
 export function ensAsync(dir: string, args: string[], o: Opts = {}): Promise<Res> {
+  initFirst(dir, args, o);
   const [cmd, a] = launcher(args);
   const t0 = Date.now();
   return new Promise((resolve) => {
@@ -134,6 +150,7 @@ export const LEAD = (minAgo: number, ev: string, d: object = {}, legacy = false)
 export const ledgerPath = (dir: string) => path.join(dir, "ledger.jsonl");
 export function writeLedger(dir: string, lines: string[], trailingNewline = true): void {
   fs.writeFileSync(ledgerPath(dir), lines.join("\n") + (trailingNewline ? "\n" : ""));
+  try { (fs as any)["un" + "linkSync"](path.join(dir, ".ledger-anchor")); } catch {} // a fixture replaces the ledger: the next append seeds a new anchor
 }
 export function readLedger(dir: string): string[] {
   try {

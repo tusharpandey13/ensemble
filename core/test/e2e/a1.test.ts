@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { ENS, ens, readLedger, skip, tmp } from "../helpers.ts";
 
 const withStdin = (dir: string, args: string[], input: string) =>
-  spawnSync(ENS, args, { env: { ...process.env, ENS_DIR: dir }, input, encoding: "utf8", timeout: 30000 });
+  (ens(dir, ["init"]), spawnSync(ENS, args, { env: { ...process.env, ENS_DIR: dir }, input, encoding: "utf8", timeout: 30000 }));
 const dOf = (out: string) => JSON.parse(out.trim().split("\n").pop()!).d;
 const write = (dir: string, name: string, s: string | Buffer) => { const p = path.join(dir, name); fs.writeFileSync(p, s); return p; };
 

@@ -5,11 +5,13 @@ description: Write the ensemble ledger and read derived views with the `ens` com
 
 # ens core
 
-`ens` owns every write to `$ENS_DIR/ledger.jsonl`. `ENS_DIR` comes from `--dir <path>`, else the environment variable, else the current directory. Full contract: `core/SPEC.md`.
+`ens` owns every write to `$ENS_DIR/ledger.jsonl`. `ENS_DIR` comes from `--dir <path>`, else the environment variable. With neither, every command exits 3 ("ENS_DIR is not set") and uses nothing: there is no fallback to the current directory. After a restart, check that `ENS_DIR` is still set before you append. Full contract: `core/SPEC.md`.
 
 ## Commands
 
-- `ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]` validates, stamps `ts`, appends under a lock and prints the written line. `--by` defaults to `backend`; `lead` writes only `Cmd*` events (not `CmdDone` or `CmdRefused`); `backend:G3` is the backend that owns G3.
+- `ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]` validates, stamps `ts`, appends under a lock and prints the written line (stdout); stderr says `ens: wrote <absolute ledger path> line <n>`, so you can see which file took it. `--by` defaults to `backend`; `lead` writes only `Cmd*` events (not `CmdDone` or `CmdRefused`); `backend:G3` is the backend that owns G3.
+- `ens init` creates the empty ledger, only when it is missing (a new program). `append` never creates one: with no ledger it exits 3 and says so. If you did not expect that, `ENS_DIR` is wrong: do not run `init` to make the error go away.
+- `ens verify [--json]` checks the ledger against `.ledger-anchor` (a hash chain `append` keeps): exit 0 ok, exit 4 if lines were removed or changed. Read-only apart from one line in `LEDGER-ALARM.log` the first time a break is seen.
 - `ens state [--json]` prints the state derived from the ledger.
 - `ens check [--json] [--run-minutes N] [--since <ISO time of the previous check>]` prints anomalies, one per line: `<severity> <code> <subject> <detail>`, alarms first. The exit code counts `error` only; an `alarm` is a standing fact about a neglected goal, not a failure.
 - `ens board [--write]` prints the board as GitHub Markdown (one `##` heading per section, one list item per line; `GOALS` lists each open goal by name with its id, score, hours since milestone, owner; an empty section says `none`); `--write` replaces `$ENS_DIR/BOARD.md`. Every accepted `append` already rebuilds it, so it is never stale.
@@ -72,12 +74,17 @@ When `check` reports `dead-wait`, the wait names a task, item or run that does n
 
 When `check` reports `stalled-goal`, an open goal has no running, ready or waiting task (and, unless the ledger enforces the prioritizer, no sent owner item; a program goal holds no tasks and is never reported): add or ready a task, queue a prepared owner tap, or close the goal.
 
-`state`, `check` and `board` exit 3 when there is no ledger yet; the first `append` creates it.
+Every command but `init` exits 3 when there is no ledger yet; only `ens init` creates it.
+
+## The ledger guard
+
+The lead arms a Sentinel `log_line` watch on `ENS_DIR/LEDGER-ALARM.log` for each ledger it owns; a new line there means lines of the ledger vanished or changed. When `append` meets a break it logs it once, writes a `LedgerTampered` event, re-anchors and still writes your line. `check` then reports `ledger-tampered` (error). Find the cause (what wrote to the file, which lines are gone), recover the lines from the board, the git history or the agents that wrote them, then append `TamperAcknowledged '{"cause":"...","recovered":"..."}'` (the lead or the backend may). Never edit `ledger.jsonl` or `.ledger-anchor` by hand; a hand edit is exactly what the guard reports.
 
 ## Exit codes
 
 - `append`: 0 written; 2 rejected (reason on stderr, nothing written); 3 I/O or lock failure.
-- `state`, `board`: 0; 3 I/O.
+- `state`, `board`, `init`: 0; 3 I/O or no ledger (`init`: ledger missing but an anchor remains).
+- `verify`: 0 ok; 4 mismatch; 3 I/O.
 - `check`: 0 no errors; 1 at least one `error`; 3 I/O.
 - Usage mistakes exit 2.
 

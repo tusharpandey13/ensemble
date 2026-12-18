@@ -42,7 +42,7 @@ describe("p1f the prioritizer setting", { skip }, () => {
     setting(off, "off");
     const r = append(off, "OwnerItemQueued", { ...q, kind: "decision" });
     assert.equal(r.code, 0, r.err);
-    assert.equal(r.err, "", "no warning in off");
+    assert.ok(!/warning/.test(r.err), "no warning in off");
   });
   it("off prints no alarm; an unknown setting is a config error", () => {
     const d = tmp();
