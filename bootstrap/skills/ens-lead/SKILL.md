@@ -66,7 +66,7 @@ The backend acts only on what is in the ledger. Turn the owner's intent, and you
 Write a command with `ens` (`<skills folder>/ens-core/ens`, with `ENS_DIR` set). It stamps the time and rejects a malformed command with the field to fix:
 
 ```bash
-ens append CmdHold '{"scope":"all","end":"resumed","now":true}' --by lead
+ens append CmdHold '{"scope":"all","end":"2026-12-19T09:00:00+05:30","now":true}' --by lead
 ```
 
 `ens board` and `ens check` give you the derived state and what's stuck.

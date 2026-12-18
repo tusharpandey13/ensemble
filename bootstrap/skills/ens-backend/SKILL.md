@@ -52,7 +52,10 @@ ens append TaskStarted '{"task":"G1.T3","run":"r2","agent":"<id>","budget_min":4
 ```
 
 - `append` stamps the time and rejects a bad line (exit 2) naming the field to fix. `ens check` lists what is stuck; its `error` lines come first. `ens board --write` is the only writer of `BOARD.md`.
-- **Waits are typed:** `TaskWaiting {"task", "on": ...}` with `{"task"}`, `{"item"}`, `{"run"}`, `{"at"}`, `{"file"}`, `{"note"}` or a list. A wait you can't type is `{"owner": "<what>"}` and needs a linked owner item.
+- **Waits are typed:** `TaskWaiting {"task", "on": ...}` with `{"task"}`, `{"item"}`, `{"run"}`, `{"at"}`, `{"file"}`, `{"note"}`, `{"pin":"STEP"}` (optionally `"was":"<sha256>"` for a re-pin), `{"sitting_step":"<id>"}` or a list. A wait you can't type is `{"owner": "<what>"}` and needs a linked owner item beside it. A string `on` is rejected.
+- **Config:** `ENS_DIR/ens.config.json` names the pins file and the program roots outside `ENS_DIR` that `file` waits may point into (`{"pins":"/abs/PINS.md","roots":["/abs/dir"]}`). Pin waits need it.
+- **Producers:** a task that will produce a pin or finish a sitting step says so on `TaskAdded`/`TaskStarted` with `"produces":{"pin":"STEP"}` or `{"sitting_step":"<id>"}`. A sitting or owner step that other tasks wait on is modelled as such a task, so `ens check` can see a wait cycle through it. When a sitting step is done, append `SittingStepDone {"sitting_step":"<id>"}`.
+- Never start a note, `why`, `text` or `what` with a clock time ("13:35: ..."): `append` stamps the time and rejects it.
 - Other times you write (commits, card headers, sitting ids) come from `date` at that moment.
 
 ### Wakes and watches
@@ -64,8 +67,9 @@ You wake on a `CMD` nudge from the lead, a Paseo notice (a worker finished or ne
 | `TaskStarted` (worker or judge) | `expect` `run-<task>-<run>`: `{"type":"agent_status","agent":<id>,"status":["error","closed"]}`, deadline = the brief's time budget, `on_met: "none"`, brief on a miss: "ens run <task>/<run> passed its time budget: reconcile it" |
 | `OwnerItemSent` for a manual step that writes a file | `expect` `item-<I>`: `{"type":"file_updated","path":<file>}`, deadline 24h, `on_met: "wake"` |
 | A hold end, or a sitting due later | `wake_at` `hold-<scope>` or `sitting`, at that time, prompt `TICK` |
+| A `pin` wait | `expect` `pin-<STEP>`: `{"type":"file_updated","path":<pins file>}`, deadline 24h, `on_met: "wake"` |
 
-Watched files must be inside `ENS_DIR`. A tick that did something ends with `BackendTick {"runs","ready","waiting_owner"}`, `ens board --write`, a git commit of `ENS_DIR` (`ens tick <date +%H:%M>`), and `expect_list` showing a watch for every open wait. An idle tick (no running worker, no new ledger line, no cleared wait, no sitting due) writes nothing and replies `[agent]`.
+Watched files are inside `ENS_DIR` or a root listed in `ens.config.json`. A tick that did something ends with `BackendTick {"runs","ready","waiting_owner"}`, `ens board --write`, a git commit of `ENS_DIR` (`ens tick <date +%H:%M>`), and `expect_list` showing a watch for every open wait. An idle tick (no running worker, no new ledger line, no cleared wait, no sitting due) writes nothing and replies `[agent]`.
 
 ### Starting a worker
 
