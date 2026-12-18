@@ -228,7 +228,7 @@ function withLock<T>(root: string, fn: () => T): T {
 }
 
 /** Append one line under the lock: repair a torn tail, one O_APPEND write, fsync. */
-export function appendLine(dir: string, line: string): void {
+export function appendLine(dir: string, line: string, afterWrite?: () => void): void {
   const p = ledgerPath(dir);
   const root = path.dirname(p);
   withLock(root, () => {
@@ -258,6 +258,10 @@ export function appendLine(dir: string, line: string): void {
       if (n !== buf.length) throw new LedgerError("short write to ledger");
       fs.fsyncSync(fd);
     } finally { fs.closeSync(fd); }
+    if (afterWrite) {
+      // Still under the lock. The line is already written: a failure here warns and never fails the append.
+      try { afterWrite(); } catch (e: any) { process.stderr.write(`ens: warning: board not updated: ${String(e?.message ?? e).slice(0, 200)}\n`); }
+    }
   });
 }
 

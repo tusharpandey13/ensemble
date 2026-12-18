@@ -15,6 +15,7 @@ export type Prio = {
   sets: PrioSet[];
   milestones: Dict<Milestone[]>; // goal -> milestones in first-set order
   lastReached: Dict<string>; // goal -> ts of its latest MilestoneReached
+  noteReached: Dict<string>; // goal -> ts of its latest Note {"kind":"milestone-reached","goal":...}; the board reads it, ranking does not
   owners: Dict<{ agent: string; ts: string; line: number }>; // goal -> latest GoalOwnerSet
   reviews: Review[];
   used: boolean; // any prioritizer field or event is in the ledger
@@ -69,7 +70,7 @@ const BACKWARDS_MS = 5 * 60 * 1000;
 export function emptyState(): State {
   return {
     lines: 0, goals: dict(), tasks: dict(), runs: dict(), items: dict(), holds: dict(),
-    commands: [], priority: null, prio: { sets: [], milestones: dict(), lastReached: dict(), owners: dict(), reviews: [], used: false }, backend: { lastTs: null, lastTickTs: null },
+    commands: [], priority: null, prio: { sets: [], milestones: dict(), lastReached: dict(), noteReached: dict(), owners: dict(), reviews: [], used: false }, backend: { lastTs: null, lastTickTs: null },
     bad: [], bypass: [], backwards: [],
     marks: { taskDone: dict(), itemClosed: dict(), runEnd: dict(), sittingStepDone: dict(), judged: [], notes: [] },
   };
@@ -299,6 +300,7 @@ export function reduce(lines: string[]): State {
         return;
       case "Note":
         s.marks.notes.push({ line: n, d });
+        if (d.kind === "milestone-reached" && typeof d.goal === "string") s.prio.noteReached[d.goal] = ts;
         // A decision taken for the owner closes the item as decided, never as answered.
         if (d.kind === "decision" && by === "backend" && typeof d.item === "string" && typeof d.choice === "string" && typeof d.rule === "string") {
           const it = (s.items[d.item] ??= { id: d.item, state: "queued", ts });
