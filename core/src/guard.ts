@@ -40,7 +40,7 @@ function step(prev: string, line: Buffer): string {
 const RE_HEX = /^[0-9a-f]{64}$/;
 
 /** Calls each(line, endOffset) for every newline-terminated line from byte `from`; stops when it returns false. A torn tail is not a line. */
-function scanLines(fd: number, from: number, each: (line: Buffer, end: number) => boolean): void {
+function scanLines(fd: number, from: number, each: (line: Buffer, end: number) => boolean, stats?: { bytes: number }): void {
   const buf = Buffer.allocUnsafe(CHUNK);
   let pos = from;
   let carry: Buffer = Buffer.alloc(0);
@@ -49,6 +49,7 @@ function scanLines(fd: number, from: number, each: (line: Buffer, end: number) =
     const n = fs.readSync(fd, buf, 0, CHUNK, pos);
     if (n === 0) return;
     pos += n;
+    if (stats) stats.bytes += n;
     const data = carry.length > 0 ? Buffer.concat([carry, buf.subarray(0, n)]) : buf.subarray(0, n);
     let s = 0;
     for (;;) {
@@ -144,7 +145,7 @@ export function load(root: string): Loaded {
 }
 
 /** The anchor against the ledger: one streaming pass over the first anchor.lines lines. null when they agree (the file may have grown). */
-export function compare(p: string, a: Anchor): Tamper | null {
+export function compare(p: string, a: Anchor, stats?: { bytes: number }): Tamper | null {
   let fd: number;
   try { fd = openRead(p); } catch (e: any) {
     if (e?.code === "ENOENT") return a.lines > 0 ? { kind: "missing", detail: `the ledger file is gone; the anchor holds ${a.lines} lines`, first_bad_line: 1 } : null;
@@ -168,7 +169,7 @@ export function compare(p: string, a: Anchor): Tamper | null {
         okTo = n;
       }
       return n < a.lines;
-    });
+    }, stats);
     if (badAt > 0) return { kind: "altered", detail: `a line between ${okTo + 1} and ${badAt} was altered, inserted or removed`, first_bad_line: okTo + 1 };
     if (n < a.lines) {
       const k = a.lines - n;

@@ -10,7 +10,8 @@ const alarms = (d: string): any[] => {
   try { return fs.readFileSync(alarmPath(d), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; }
 };
 const anchorOf = (d: string) => JSON.parse(fs.readFileSync(path.join(d, ".ledger-anchor"), "utf8"));
-const verify = (d: string, ...more: string[]) => ens(d, ["verify", ...more]);
+// --full: these cases test the streaming pass itself; the default stat shortcut is tested in g1v.test.ts.
+const verify = (d: string, ...more: string[]) => ens(d, ["verify", "--full", ...more]);
 const lines = (d: string) => fs.readFileSync(ledgerPath(d), "utf8").split("\n").filter((l) => l !== "");
 const put = (d: string, ls: string[]) => fs.writeFileSync(ledgerPath(d), ls.join("\n") + "\n");
 
@@ -226,7 +227,7 @@ describe("g1g the ledger guard", { skip }, () => {
     assert.deepEqual(fs.readdirSync(d).filter((f) => f.endsWith(".tmp")), [], "no temp anchor left");
   });
 
-  it("append skips the full pass when size and mtime match the anchor; verify never skips", () => {
+  it("append skips the full pass when size and mtime match the anchor; verify --full never skips", () => {
     const d = fresh(3);
     const t = fs.readFileSync(ledgerPath(d), "utf8");
     fs.writeFileSync(ledgerPath(d), t.replace("G2", "Gx")); // same size
