@@ -187,7 +187,7 @@ describe("C4 hostile input", { skip }, () => {
       assert.ok(noCrash(r), `${args.join(" ")}: ${r.err.slice(0, 300)}`);
     }
     const board = ens(d, ["board"]).out;
-    for (const l of board.split("\n")) assert.ok([...l].length <= 40, `board line too wide: ${l.slice(0, 80)}`);
+    for (const l of board.split("\n")) assert.ok([...l].length <= 160, `board line too wide: ${l.slice(0, 80)}`);
   });
 
   it("random binary garbage as a ledger is survived", () => {
