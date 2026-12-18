@@ -135,8 +135,9 @@ describe("reason kinds", () => {
     assert.match(w[0].key, /^alarm:no-outcome:G1:2026-12-20T06:\d\d:\d\d\+05:30$/);
     assert.equal(w[0].key, `alarm:no-outcome:G1:${w[0].since}`);
     assert.equal(w[0].severity, "alarm");
-    assert.equal(wakes(lines, reduce(lines), { now: at(5.9) }, null).wakes.length, 0);
-    assert.equal(wakes(lines, reduce(lines), { now: at(6.1), prioritizer: "off" }, null).wakes.length, 0);
+    const alarmsAt = (f: object) => wakes(lines, reduce(lines), f as never, null).wakes.filter((x) => x.kind === "alarm").length; // the CmdPriority line is a pending command, a different reason
+    assert.equal(alarmsAt({ now: at(5.9) }), 0);
+    assert.equal(alarmsAt({ now: at(6.1), prioritizer: "off" }), 0);
   });
 });
 
