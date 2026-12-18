@@ -9,7 +9,7 @@ description: Write the ensemble ledger and read derived views with the `ens` com
 
 ## Commands
 
-- `ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]` validates, stamps `ts`, appends under a lock and prints the written line (stdout); stderr says `ens: wrote <absolute ledger path> line <n>`, so you can see which file took it. `--by` defaults to `backend`; `lead` writes only `Cmd*` events (not `CmdDone` or `CmdRefused`); `backend:G3` is the backend that owns G3.
+- `ENS_DIR=<dir> ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]` validates, stamps `ts`, appends under a lock and prints the written line (stdout); stderr says `ens: wrote <absolute ledger path> line <n>`, so you can see which file took it. `--by` defaults to `backend`; `lead` writes only `Cmd*` events (not `CmdDone` or `CmdRefused`); `backend:G3` is the backend that owns G3.
 - `ens init` creates the empty ledger, only when it is missing (a new program). `append` never creates one: with no ledger it exits 3 and says so. If you did not expect that, `ENS_DIR` is wrong: do not run `init` to make the error go away.
 - `ens verify [--json] [--full] [--full-every <minutes>]` checks the ledger against `.ledger-anchor` (a hash chain `append` keeps): exit 0 ok, exit 4 if lines were removed or changed. When the file's size and mtime match the anchor it reads nothing (`mode: stat`); it does the full pass otherwise, on every 10th minute of the hour clock (set the period with `--full-every`), and with `--full`. A change to size or mtime is caught on the next run; a same-size rewrite with a preserved mtime is caught within the period. Read-only apart from one line in `LEDGER-ALARM.log` the first time a break is seen.
 - `ens state [--json]` prints the state derived from the ledger.
@@ -98,14 +98,16 @@ Keep `.ledger-anchor` out of git. If it is committed, a checkout or reset that r
 
 ## Examples
 
+Every `ens` command needs `ENS_DIR` (or `--dir`), an absolute path to the ledger directory; there is no fallback to the current directory.
+
 ```
-ens append TaskStarted '{"task":"G3.T2","run":"r1","agent":"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d","task_class":"build","budget_min":45}'
-ens append TaskWaiting '{"task":"G3.T3","on":[{"task":"G3.T2"},{"item":"I23"}]}'
-ens append GoalAdded '{"goal":"G8","kind":"internal","serves":["G3"],"text":"runner"}'
-ens append CmdPriority '{"goal":"G3","rate":8,"why":"asked first, three times"}' --by lead
-ens append PrioritySet '{"goal":"G3","rate":8,"why":"asked first, three times","cmd_ts":"<ts of that CmdPriority>"}'
-ens append MilestoneReached '{"goal":"G3","milestone":"M1","evidence":"drill passed, run r4"}' --by backend:G3
-ens focus --agent backend:G3
-ens append CmdHold '{"scope":"G3","end":"2026-12-19T09:00:00+05:30","now":true}' --by lead
-ens check --json
+ENS_DIR=/abs/path/to/ledger-dir ens append TaskStarted '{"task":"G3.T2","run":"r1","agent":"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d","task_class":"build","budget_min":45}'
+ENS_DIR=/abs/path/to/ledger-dir ens append TaskWaiting '{"task":"G3.T3","on":[{"task":"G3.T2"},{"item":"I23"}]}'
+ENS_DIR=/abs/path/to/ledger-dir ens append GoalAdded '{"goal":"G8","kind":"internal","serves":["G3"],"text":"runner"}'
+ENS_DIR=/abs/path/to/ledger-dir ens append CmdPriority '{"goal":"G3","rate":8,"why":"asked first, three times"}' --by lead
+ENS_DIR=/abs/path/to/ledger-dir ens append PrioritySet '{"goal":"G3","rate":8,"why":"asked first, three times","cmd_ts":"<ts of that CmdPriority>"}'
+ENS_DIR=/abs/path/to/ledger-dir ens append MilestoneReached '{"goal":"G3","milestone":"M1","evidence":"drill passed, run r4"}' --by backend:G3
+ENS_DIR=/abs/path/to/ledger-dir ens focus --agent backend:G3
+ENS_DIR=/abs/path/to/ledger-dir ens append CmdHold '{"scope":"G3","end":"2026-12-19T09:00:00+05:30","now":true}' --by lead
+ENS_DIR=/abs/path/to/ledger-dir ens check --json
 ```
