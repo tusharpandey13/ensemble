@@ -59,7 +59,8 @@ describe("score details", () => {
     assert.equal(goalCycles(s).length, 1);
     assert.ok(!check(s, { now: NOW }).some((a) => a.code === "goal-cycle"), "silent while no prioritizer field is used");
     const used = ledger([...rows, ...P("2026-12-18T01:43:00+05:30", { goal: "G1", rate: 3, why: "w" })]);
-    assert.ok(check(used, { now: NOW }).some((a) => a.code === "goal-cycle" && a.severity === "error"));
+    assert.ok(check(used, { now: NOW }).some((a) => a.code === "goal-cycle" && a.severity === "warn"), "a warning under the default setting");
+    assert.ok(check(used, { now: NOW, prioritizer: "enforce" }).some((a) => a.code === "goal-cycle" && a.severity === "error"));
   });
 
   it("a program goal has a rate unless it serves; its neglect can come from a sub-ledger the caller read", () => {

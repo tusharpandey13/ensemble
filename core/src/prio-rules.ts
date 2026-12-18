@@ -2,6 +2,7 @@
 import { RE_GOAL, quote } from "./events.ts";
 import type { Obj, By } from "./events.ts";
 import type { State } from "./reduce.ts";
+import type { Tree } from "./tree.ts";
 import { DEFAULT_RATE, hasRate } from "./priority.ts";
 
 /** Task, run and milestone events: written only by the goal's owner, and never on a program goal. */
@@ -17,6 +18,7 @@ export type Need = "no" | "scan" | "yes";
  */
 export function needsState(by: By, name: string, d: Obj): Need {
   if (name === "GoalOwnerSet" || name === "PriorityReviewed" || name === "MilestoneSet" || name === "MilestoneReached") return "yes";
+  if (name === "OwnerItemQueued") return d.for !== undefined ? "yes" : "no";
   if (name === "GoalAdded") return d.kind !== undefined || d.serves !== undefined || d.owner_rank !== undefined ? "yes" : "no";
   if (name === "PrioritySet") return d.rate !== undefined || d.profile !== undefined || d.sub_order !== undefined ? "yes" : "no";
   if (OWNED_EVENTS.has(name)) return by.startsWith("backend:") ? "yes" : "scan";
@@ -61,6 +63,15 @@ function command(state: State, d: Obj, ev: string, keys: string[] = []): { c?: O
   return { c: c.d };
 }
 
+/** Is `ledger` (a real path) the sub-ledger of the program goal, or one below it in the loaded tree? Pure over the tree. */
+export function inGoalTree(tree: Tree, goal: string, ledger: string, real: (p: string) => string): boolean {
+  const sub = tree.subs[goal];
+  if (!sub) return false;
+  const want = real(ledger);
+  const walk = (s: Tree["subs"][string]): boolean => real(s.ledger) === want || Object.values(s.tree.subs).some(walk);
+  return walk(sub);
+}
+
 /** Returns a rejection message or null. `by` is the --by value as written. */
 export function prioCheck(by: By, name: string, d: Obj, state: State): string | null {
   if (OWNED_EVENTS.has(name)) {
@@ -81,6 +92,13 @@ export function prioCheck(by: By, name: string, d: Obj, state: State): string | 
   }
 
   switch (name) {
+    case "OwnerItemQueued": {
+      // A tap queued for a sub-program lives in this (the top) ledger, under the program goal on the chain.
+      const g = typeof d.goal === "string" ? state.goals[d.goal] : undefined;
+      if (!g || g.kind !== "program" || g.state !== "open" || !g.ledger) return `d.goal: ${quote(d.goal)} must be an open program goal of this ledger when "for" is given`;
+      // Whether d.for.ledger lies in this goal's ledger tree is checked by the caller against the tree it loads (realpaths).
+      return null;
+    }
     case "GoalAdded": {
       for (const h of Array.isArray(d.serves) ? d.serves : []) {
         const g = state.goals[h];

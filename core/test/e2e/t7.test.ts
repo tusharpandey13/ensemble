@@ -44,7 +44,7 @@ describe("T7 fixes", { skip }, () => {
 
   it("F2: the CLI refuses an answer made for the owner, and a CmdSet without owner_words", () => {
     const d = tmp();
-    must(d, "OwnerItemQueued", { item: "I1", kind: "decision", title: "t", place: "p", minutes: 1 });
+    must(d, "OwnerItemQueued", { item: "I1", kind: "manual", class: "physical", title: "t", place: "p", minutes: 1 });
     assert.equal(append(d, "OwnerItemAnswered", { item: "I1", choice: "you-decide", decided: "A" }).code, 2);
     assert.equal(append(d, "OwnerItemAnswered", { item: "I1", choice: "A" }).code, 2);
     assert.equal(append(d, "OwnerItemAnswered", { item: "I1", choice: "A", cmd_ts: "2026-12-18T10:00:00+05:30" }).code, 2);
@@ -57,7 +57,7 @@ describe("T7 fixes", { skip }, () => {
     const d = tmp();
     must(d, "GoalAdded", { goal: "G1" });
     must(d, "TaskAdded", { task: "G1.A", goal: "G1" });
-    must(d, "OwnerItemQueued", { item: "I1", kind: "decision", title: "t", place: "p", minutes: 1 });
+    must(d, "OwnerItemQueued", { item: "I1", kind: "manual", class: "physical", title: "t", place: "p", minutes: 1 });
     must(d, "TaskWaiting", { task: "G1.A", on: { item: "I1" } });
     assert.ok(!codes(check(d)).includes("idle-with-work"));
   });

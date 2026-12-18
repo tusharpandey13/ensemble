@@ -12,9 +12,9 @@ describe("p1d", { skip }, () => {
     const d = tmp();
     assert.ok(!fs.existsSync(path.join(d, "BOARD.md")));
     must(d, "GoalAdded", { goal: "G1", text: "first goal" });
-    assert.match(boardOf(d), /GOALS\n {2}G1 - 0h add backend first goal/);
+    assert.match(boardOf(d), /GOALS\n {2}G1 1\.0 0h add backend first goal/);
     must(d, "GoalAdded", { goal: "G2", text: "second" });
-    assert.match(boardOf(d), /G2 - /);
+    assert.match(boardOf(d), /G2 1\.0 /);
     const before = boardOf(d);
     assert.equal(append(d, "GoalAdded", { goal: "bad" }).code, 2);
     assert.equal(boardOf(d), before);
@@ -30,7 +30,7 @@ describe("p1d", { skip }, () => {
     assert.equal(readLedger(d).length, 1);
   });
 
-  it("goal lines: rate, hours since milestone, owner; closed goals are absent", () => {
+  it("goal lines: score, hours since milestone, owner; closed goals are absent", () => {
     const d = withLedger([
       L(600, "GoalAdded", { goal: "G1", text: "alpha" }),
       L(600, "GoalAdded", { goal: "G2", text: "beta" }),
@@ -39,7 +39,7 @@ describe("p1d", { skip }, () => {
     must(d, "MilestoneSet", { goal: "G1", milestone: "M1", outcome: "o", check: "c" });
     must(d, "MilestoneReached", { goal: "G1", milestone: "M1", evidence: "e" });
     const b = boardOf(d);
-    assert.match(b, /G1 - 0h ms backend alpha/);
+    assert.match(b, /G1 1\.0 0h ms backend alpha/);
     assert.doesNotMatch(b, /beta/);
   });
 

@@ -2,6 +2,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { parsePins } from "./pins.ts";
+import type { Io } from "./tree.ts";
 
 export class LedgerError extends Error {}
 
@@ -64,7 +65,10 @@ export function readLines(dir: string): string[] {
   return lines;
 }
 
-export type Config = { pins?: string; roots: string[]; tau_hours?: number };
+export type PrioMode = "off" | "warn" | "enforce";
+export type Config = { pins?: string; roots: string[]; tau_hours?: number; prioritizer?: PrioMode };
+/** The prioritizer setting of a ledger: "warn" when the config or the key is missing. */
+export const prioMode = (cfg: Config | null | undefined): PrioMode => cfg?.prioritizer ?? "warn";
 
 /** ENS_DIR/ens.config.json: {"pins": "<abs path>", "roots": ["<abs dir>", ...]}. Missing: null. Anything else wrong: LedgerError. */
 export function readConfig(dir: string): Config | null {
@@ -76,7 +80,7 @@ export function readConfig(dir: string): Config | null {
   let o: unknown;
   try { o = JSON.parse(fs.readFileSync(p, "utf8")); } catch { throw new LedgerError("ens.config.json is not valid JSON"); }
   if (typeof o !== "object" || o === null || Array.isArray(o)) throw new LedgerError('ens.config.json must be an object like {"pins":"/abs/PINS.md","roots":["/abs/dir"]}');
-  for (const k of Object.keys(o)) if (k !== "pins" && k !== "roots" && k !== "tau_hours") throw new LedgerError(`ens.config.json: unknown key ${JSON.stringify(k.slice(0, 40))}; allowed: pins, roots, tau_hours`);
+  for (const k of Object.keys(o)) if (k !== "pins" && k !== "roots" && k !== "tau_hours" && k !== "prioritizer") throw new LedgerError(`ens.config.json: unknown key ${JSON.stringify(k.slice(0, 40))}; allowed: pins, roots, tau_hours, prioritizer`);
   const cfg: Config = { roots: [] };
   if (Object.hasOwn(o, "pins")) {
     const v = (o as any).pins;
@@ -87,6 +91,11 @@ export function readConfig(dir: string): Config | null {
     const v = (o as any).tau_hours;
     if (typeof v !== "number" || !Number.isFinite(v) || v <= 0 || v > 1000) throw new LedgerError("ens.config.json: tau_hours must be a number above 0 and at most 1000");
     cfg.tau_hours = v;
+  }
+  if (Object.hasOwn(o, "prioritizer")) {
+    const v = (o as any).prioritizer;
+    if (v !== "off" && v !== "warn" && v !== "enforce") throw new LedgerError('ens.config.json: prioritizer must be "off", "warn" or "enforce"');
+    cfg.prioritizer = v;
   }
   if (Object.hasOwn(o, "roots")) {
     const v = (o as any).roots;
@@ -278,4 +287,30 @@ export function writeBoard(dir: string, text: string): string {
     throw new LedgerError(`cannot write board: ${e?.code ?? e}`);
   }
   return target;
+}
+
+/** The reader the tree uses on the disk: sub-ledgers stay inside ENS_DIR or the configured roots, are read-only, and a symlinked or missing ledger is an error. */
+export function treeIo(topDir: string, cfg: Config | null): Io {
+  const realOr = (p: string) => { try { return fs.realpathSync(p); } catch { return p; } };
+  return {
+    read(d: string): string[] {
+      requireLedger(d);
+      return readLines(d);
+    },
+    confined: (d: string) => confined(topDir, d, cfg),
+    real: realOr,
+    tau(d: string): number | undefined { try { return readConfig(d)?.tau_hours; } catch { return undefined; } },
+    sleep,
+  };
+}
+
+/** One read of a ledger an item wait points at: its reduced lines, or null when it cannot be read or lies outside the roots. */
+export function readOther(topDir: string, d: string, cfg: Config | null): string[] | null {
+  try {
+    if (!confined(topDir, d, cfg)) return null;
+    requireLedger(d);
+    return readLines(d);
+  } catch {
+    return null;
+  }
 }

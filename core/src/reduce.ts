@@ -11,8 +11,15 @@ export type Goal = { id: string; state: string; text?: string; rank?: number; ts
 export type PrioSet = { goal: string; line: number; ts: string; rate?: number; profile?: string; date?: string; subOrder?: string[]; why?: string; cmdTs?: string };
 export type Milestone = { id: string; goal: string; outcome?: string; check?: string; ts: string; line: number; reached?: { ts: string; line: number; evidence?: string } };
 export type Review = { goal: string; outcome: string; ts: string; line: number; why?: string };
+/** A goal shelved: held, cancelled, or done without its final milestone. `hold` is recorded for a HoldSet scoped to the goal id. */
+export type Shelved = { goal: string; ts: string; line: number; how: "hold" | "cancel" | "done-without-milestone"; owner?: boolean }; // owner: the command that settled it carries owner_words
+/** A rate lowered by a PrioritySet. */
+export type Lowered = { goal: string; ts: string; line: number; from: number; to: number; owner?: boolean };
 export type Prio = {
   sets: PrioSet[];
+  reachedAt: Dict<string[]>; // goal -> ts of every MilestoneReached, in ledger order
+  shelved: Shelved[];
+  lowered: Lowered[];
   milestones: Dict<Milestone[]>; // goal -> milestones in first-set order
   lastReached: Dict<string>; // goal -> ts of its latest MilestoneReached
   noteReached: Dict<string>; // goal -> ts of its latest Note {"kind":"milestone-reached","goal":...}; the board reads it, ranking does not
@@ -36,8 +43,11 @@ export type Run = {
 export type Item = {
   id: string; state: string; ts: string; kind?: string; title?: string; place?: string;
   minutes?: number; goal?: string; task?: string; sentTs?: string;
+  class?: string; forLedger?: string; check?: string; command?: string; closedTs?: string; v?: boolean; // v: queued on a line the tool wrote
   decision?: { choice: string; rule: string; ts: string };
 };
+/** A default taken for the owner: a decision Note with basis "recommended" (or the alias Note kind default-taken). */
+export type Default = { ts: string; choice: string; why?: string; title?: string };
 export type Hold = { scope: string; end?: string; ts: string };
 export type Command = { ts: string; ev: string; d: Obj; pending: boolean; line: number };
 export type State = {
@@ -48,6 +58,7 @@ export type State = {
   items: Dict<Item>;
   holds: Dict<Hold>;
   commands: Command[];
+  defaults: Default[];
   priority: string | null;
   prio: Prio;
   backend: { lastTs: string | null; lastTickTs: string | null };
@@ -70,7 +81,7 @@ const BACKWARDS_MS = 5 * 60 * 1000;
 export function emptyState(): State {
   return {
     lines: 0, goals: dict(), tasks: dict(), runs: dict(), items: dict(), holds: dict(),
-    commands: [], priority: null, prio: { sets: [], milestones: dict(), lastReached: dict(), noteReached: dict(), owners: dict(), reviews: [], used: false }, backend: { lastTs: null, lastTickTs: null },
+    commands: [], defaults: [], priority: null, prio: { sets: [], reachedAt: dict(), shelved: [], lowered: [], milestones: dict(), lastReached: dict(), noteReached: dict(), owners: dict(), reviews: [], used: false }, backend: { lastTs: null, lastTickTs: null },
     bad: [], bypass: [], backwards: [],
     marks: { taskDone: dict(), itemClosed: dict(), runEnd: dict(), sittingStepDone: dict(), judged: [], notes: [] },
   };
@@ -168,6 +179,18 @@ export function reduce(lines: string[]): State {
     apply(o.ev, d, ts, n, itemIds, o.by);
   }
 
+  /** Does the command that this event settles carry the owner's words? By cmd_ts when the event names one, else the latest command of that kind on that scope (or goal) before it. */
+  function ownerOrdered(cmdEv: string, d: Obj, ts: string, scope: string | undefined): boolean {
+    const norm = (x: unknown) => (typeof x === "string" ? x.replace(/^goal:/, "") : undefined);
+    const words = (c: { d: Obj }) => typeof c.d.owner_words === "string" && c.d.owner_words.trim() !== "";
+    if (typeof d.cmd_ts === "string") return s.commands.some((c) => c.ev === cmdEv && c.ts === d.cmd_ts && (scope === undefined || norm(c.d.scope ?? c.d.goal) === scope) && words(c));
+    for (let i = s.commands.length - 1; i >= 0; i--) {
+      const c = s.commands[i];
+      if (c.ev === cmdEv && (scope === undefined || norm(c.d.scope ?? c.d.goal) === scope) && (parseTs(c.ts) ?? 0) <= (parseTs(ts) ?? 0)) return words(c);
+    }
+    return false;
+  }
+
   function apply(ev: string, d: Obj, ts: string, n: number, itemIds: string[], by: unknown) {
     if (ev.startsWith("Cmd") && ev !== "CmdDone" && ev !== "CmdRefused") {
       s.commands.push({ ts, ev, d, pending: true, line: n });
@@ -193,6 +216,11 @@ export function reduce(lines: string[]): State {
         const g = (s.goals[d.goal] ??= { id: d.goal, state: "open", ts });
         g.state = ev === "GoalDone" ? "done" : ev === "GoalFailed" ? "failed" : "cancelled";
         g.ts = ts;
+        if (ev === "GoalCancelled") s.prio.shelved.push({ goal: d.goal, ts, line: n, how: "cancel", owner: ownerOrdered("CmdCancel", d, ts, d.goal) });
+        else if (ev === "GoalDone") {
+          const ms = s.prio.milestones[d.goal] ?? [];
+          if (ms.length === 0 || !ms[ms.length - 1].reached) s.prio.shelved.push({ goal: d.goal, ts, line: n, how: "done-without-milestone" });
+        }
         return;
       }
       case "PrioritySet":
@@ -200,6 +228,11 @@ export function reduce(lines: string[]): State {
           s.priority = d.goal;
           if (typeof d.rate === "number" || typeof d.profile === "string" || Array.isArray(d.sub_order)) {
             s.prio.used = true;
+            if (typeof d.rate === "number") {
+              let prev: number | undefined;
+              for (const x of s.prio.sets) if (x.goal === d.goal && x.rate !== undefined) prev = x.rate;
+              if (prev !== undefined && d.rate < prev) s.prio.lowered.push({ goal: d.goal, ts, line: n, from: prev, to: d.rate, owner: ownerOrdered("CmdPriority", d, ts, d.goal) });
+            }
             s.prio.sets.push({ goal: d.goal, line: n, ts, rate: num(d.rate), profile: str(d.profile), date: str(d.date), subOrder: Array.isArray(d.sub_order) ? strs(d.sub_order) : undefined, why: str(d.why), cmdTs: str(d.cmd_ts) });
           }
         }
@@ -217,6 +250,7 @@ export function reduce(lines: string[]): State {
         if (typeof d.goal !== "string" || typeof d.milestone !== "string") return;
         s.prio.used = true;
         s.prio.lastReached[d.goal] = ts;
+        (s.prio.reachedAt[d.goal] ??= []).push(ts);
         const m = s.prio.milestones[d.goal]?.find((x) => x.id === d.milestone);
         if (m && !m.reached) m.reached = { ts, line: n, evidence: str(d.evidence) };
         return;
@@ -272,7 +306,11 @@ export function reduce(lines: string[]): State {
         return;
       }
       case "HoldSet":
-        if (typeof d.scope === "string") s.holds[d.scope] = { scope: d.scope, end: str(d.end), ts };
+        if (typeof d.scope === "string") {
+          s.holds[d.scope] = { scope: d.scope, end: str(d.end), ts };
+          const hg = /^(?:goal:)?(G\d+)$/.exec(d.scope);
+          if (hg) s.prio.shelved.push({ goal: hg[1], ts, line: n, how: "hold", owner: ownerOrdered("CmdHold", d, ts, hg[1]) });
+        }
         return;
       case "HoldEnded":
         if (typeof d.scope === "string") delete s.holds[d.scope];
@@ -282,11 +320,12 @@ export function reduce(lines: string[]): State {
           let it = s.items[id];
           if (!it) it = s.items[id] = { id, state: "queued", ts };
           if (ev === "OwnerItemQueued") {
-            Object.assign(it, { state: "queued", ts, kind: str(d.kind), title: str(d.title), place: str(d.place), minutes: num(d.minutes), goal: str(d.goal), task: str(d.task) });
+            Object.assign(it, { state: "queued", ts, kind: str(d.kind), title: str(d.title), place: str(d.place), minutes: num(d.minutes), goal: str(d.goal), task: str(d.task), class: str(d.class), forLedger: isObj(d.for) ? str(d.for.ledger) : undefined, check: str(d.check), command: str(d.command), v: !curLegacy });
           } else if (ev === "OwnerItemSent") {
             it.state = "sent"; it.sentTs = ts;
           } else {
             it.state = ev === "OwnerItemAnswered" ? "answered" : "withdrawn";
+            it.closedTs = ts;
             s.marks.itemClosed[id] = n;
           }
         }
@@ -301,6 +340,9 @@ export function reduce(lines: string[]): State {
       case "Note":
         s.marks.notes.push({ line: n, d });
         if (d.kind === "milestone-reached" && typeof d.goal === "string") s.prio.noteReached[d.goal] = ts;
+        if ((d.kind === "decision" && d.basis === "recommended") || d.kind === "default-taken") {
+          if (typeof d.choice === "string") s.defaults.push({ ts, choice: d.choice, why: str(d.why), title: str(d.title) });
+        }
         // A decision taken for the owner closes the item as decided, never as answered.
         if (d.kind === "decision" && by === "backend" && typeof d.item === "string" && typeof d.choice === "string" && typeof d.rule === "string") {
           const it = (s.items[d.item] ??= { id: d.item, state: "queued", ts });
@@ -315,5 +357,16 @@ export function reduce(lines: string[]): State {
   }
 
   return s;
+}
+
+/** Is the goal held now: a hold on its id (`G4` or the platform's spelling `goal:G4`) or on `all` that has not reached its end. */
+export function isHeld(state: State, goal: string, nowMs: number): boolean {
+  for (const scope of [goal, `goal:${goal}`, "all"]) {
+    const h = state.holds[scope];
+    if (!h) continue;
+    const end = parseTs(h.end);
+    if (end === null || nowMs < end) return true;
+  }
+  return false;
 }
 

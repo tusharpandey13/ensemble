@@ -1,0 +1,41 @@
+{
+ "description": "A neglected sub-program whose sub-ledger ranking also contradicts sub_order: two alarms are open on the program goal, and only one of them wakes.",
+ "now": "2026-12-20T12:00:00+05:30",
+ "parent": [
+  "{\"ts\":\"2026-12-16T08:00:00+05:30\",\"by\":\"backend\",\"ev\":\"GoalAdded\",\"d\":{\"goal\":\"G1\",\"kind\":\"program\",\"ledger\":\"/w/sub\",\"text\":\"sesame\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T09:00:00+05:30\",\"by\":\"lead\",\"ev\":\"CmdGoalOwner\",\"d\":{\"goal\":\"G1\",\"agent\":\"leader:sesame\",\"why\":\"x\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T09:00:00+05:30\",\"by\":\"backend\",\"ev\":\"GoalOwnerSet\",\"d\":{\"goal\":\"G1\",\"agent\":\"leader:sesame\",\"why\":\"x\",\"cmd_ts\":\"2026-12-16T09:00:00+05:30\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T10:00:00+05:30\",\"by\":\"lead\",\"ev\":\"CmdPriority\",\"d\":{\"goal\":\"G1\",\"rate\":8,\"why\":\"x\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T10:00:00+05:30\",\"by\":\"backend\",\"ev\":\"PrioritySet\",\"d\":{\"goal\":\"G1\",\"rate\":8,\"why\":\"evidence\",\"cmd_ts\":\"2026-12-16T10:00:00+05:30\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T00:00:00+05:30\",\"by\":\"lead\",\"ev\":\"CmdPriority\",\"d\":{\"goal\":\"G1\",\"sub_order\":[\"G3\",\"G2\"],\"owner_words\":\"G3 before G2\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T00:00:01+05:30\",\"by\":\"backend\",\"ev\":\"PrioritySet\",\"d\":{\"goal\":\"G1\",\"sub_order\":[\"G3\",\"G2\"],\"why\":\"owner\",\"cmd_ts\":\"2026-12-16T00:00:00+05:30\"},\"v\":1}"
+ ],
+ "subs": {
+  "/w/sub": {
+   "lines": [
+    "{\"ts\":\"2026-12-18T20:00:00+05:30\",\"by\":\"backend\",\"ev\":\"GoalAdded\",\"d\":{\"goal\":\"G1\",\"text\":\"goal G1\"},\"v\":1}",
+    "{\"ts\":\"2026-12-19T05:59:24+05:30\",\"by\":\"backend\",\"ev\":\"MilestoneSet\",\"d\":{\"goal\":\"G1\",\"milestone\":\"M1\",\"outcome\":\"done\",\"check\":\"c\"},\"v\":1}",
+    "{\"ts\":\"2026-12-19T06:00:00+05:30\",\"by\":\"backend\",\"ev\":\"MilestoneReached\",\"d\":{\"goal\":\"G1\",\"milestone\":\"M1\",\"evidence\":\"e\"},\"v\":1}",
+    "{\"ts\": \"2026-12-19T00:00:00+05:30\", \"by\": \"backend\", \"ev\": \"GoalAdded\", \"d\": {\"goal\": \"G2\"}, \"v\": 1}",
+    "{\"ts\": \"2026-12-19T00:00:00+05:30\", \"by\": \"backend\", \"ev\": \"GoalAdded\", \"d\": {\"goal\": \"G3\"}, \"v\": 1}",
+    "{\"ts\": \"2026-12-19T00:00:05+05:30\", \"by\": \"backend\", \"ev\": \"PrioritySet\", \"d\": {\"goal\": \"G2\", \"rate\": 9, \"why\": \"w\", \"cmd_ts\": \"2026-12-19T00:00:00+05:30\"}, \"v\": 1}"
+   ]
+  }
+ },
+ "check": "parent",
+ "expect": {
+  "codes": [
+   {
+    "code": "no-outcome",
+    "subject": "G1"
+   },
+   {
+    "code": "owner-order",
+    "subject": "G1"
+   }
+  ],
+  "wakes_nonempty_alarms_on": {
+   "G1": 1
+  }
+ }
+}

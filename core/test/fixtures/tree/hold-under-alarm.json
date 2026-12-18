@@ -1,0 +1,33 @@
+{
+ "description": "The sub-leader holds a goal that has had no outcome for 37 h: lowered-under-alarm reaches the parent.",
+ "now": "2026-12-20T12:00:00+05:30",
+ "parent": [
+  "{\"ts\":\"2026-12-16T08:00:00+05:30\",\"by\":\"backend\",\"ev\":\"GoalAdded\",\"d\":{\"goal\":\"G1\",\"kind\":\"program\",\"ledger\":\"/w/sub\",\"text\":\"sesame\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T09:00:00+05:30\",\"by\":\"lead\",\"ev\":\"CmdGoalOwner\",\"d\":{\"goal\":\"G1\",\"agent\":\"leader:sesame\",\"why\":\"x\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T09:00:00+05:30\",\"by\":\"backend\",\"ev\":\"GoalOwnerSet\",\"d\":{\"goal\":\"G1\",\"agent\":\"leader:sesame\",\"why\":\"x\",\"cmd_ts\":\"2026-12-16T09:00:00+05:30\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T10:00:00+05:30\",\"by\":\"lead\",\"ev\":\"CmdPriority\",\"d\":{\"goal\":\"G1\",\"rate\":8,\"why\":\"x\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T10:00:00+05:30\",\"by\":\"backend\",\"ev\":\"PrioritySet\",\"d\":{\"goal\":\"G1\",\"rate\":8,\"why\":\"evidence\",\"cmd_ts\":\"2026-12-16T10:00:00+05:30\"},\"v\":1}"
+ ],
+ "subs": {
+  "/w/sub": {
+   "lines": [
+    "{\"ts\":\"2026-12-18T10:00:00+05:30\",\"by\":\"backend\",\"ev\":\"GoalAdded\",\"d\":{\"goal\":\"G1\",\"text\":\"neglected\"},\"v\":1}",
+    "{\"ts\":\"2026-12-18T10:00:00+05:30\",\"by\":\"backend\",\"ev\":\"GoalAdded\",\"d\":{\"goal\":\"G2\",\"text\":\"other\"},\"v\":1}",
+    "{\"ts\":\"2026-12-18T19:59:24+05:30\",\"by\":\"backend\",\"ev\":\"MilestoneSet\",\"d\":{\"goal\":\"G1\",\"milestone\":\"M1\",\"outcome\":\"done\",\"check\":\"c\"},\"v\":1}",
+    "{\"ts\":\"2026-12-18T20:00:00+05:30\",\"by\":\"backend\",\"ev\":\"MilestoneReached\",\"d\":{\"goal\":\"G1\",\"milestone\":\"M1\",\"evidence\":\"e\"},\"v\":1}",
+    "{\"ts\":\"2026-12-20T10:59:24+05:30\",\"by\":\"backend\",\"ev\":\"MilestoneSet\",\"d\":{\"goal\":\"G2\",\"milestone\":\"M1\",\"outcome\":\"done\",\"check\":\"c\"},\"v\":1}",
+    "{\"ts\":\"2026-12-20T11:00:00+05:30\",\"by\":\"backend\",\"ev\":\"MilestoneReached\",\"d\":{\"goal\":\"G2\",\"milestone\":\"M1\",\"evidence\":\"e\"},\"v\":1}",
+    "{\"ts\":\"2026-12-20T09:00:00+05:30\",\"by\":\"backend\",\"ev\":\"HoldSet\",\"d\":{\"scope\":\"G1\",\"end\":\"2026-12-21T09:00:00+05:30\"},\"v\":1}"
+   ]
+  }
+ },
+ "check": "parent",
+ "expect": {
+  "codes": [
+   {
+    "code": "lowered-under-alarm",
+    "subject": "G1/G1"
+   }
+  ]
+ }
+}

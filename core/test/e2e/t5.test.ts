@@ -55,7 +55,7 @@ describe("T5 contract", { skip }, () => {
     const rule = must(d, "CmdRule", { quoted: "decide the reversible ones" }, "lead");
     assert.equal(append(d, "RuleAdopted", { quoted: "other words", cmd_ts: rule.ts }).code, 2);
     const adopted = must(d, "RuleAdopted", { quoted: "decide the reversible ones", cmd_ts: rule.ts });
-    must(d, "OwnerItemQueued", { item: "I1", kind: "decision", title: "pick one", place: "phone", minutes: 1 });
+    must(d, "OwnerItemQueued", { item: "I1", kind: "manual", class: "physical", title: "pick one", place: "phone", minutes: 1 });
     assert.equal(append(d, "Note", { kind: "decision", item: "I1", choice: "A", rule: adopted.ts }, "lead").code, 2);
     assert.equal(append(d, "Note", { kind: "decision", item: "I9", choice: "A", rule: adopted.ts }).code, 2);
     assert.equal(append(d, "Note", { kind: "decision", item: "I1", choice: "A", rule: "2020-01-01T00:00:00+05:30" }).code, 2);

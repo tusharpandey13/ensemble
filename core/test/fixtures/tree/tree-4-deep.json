@@ -1,0 +1,42 @@
+{
+ "description": "Parent, sub, sub-sub, sub-sub-sub: the fourth ledger is not read; ledger-depth.",
+ "now": "2026-12-20T12:00:00+05:30",
+ "parent": [
+  "{\"ts\":\"2026-12-16T08:00:00+05:30\",\"by\":\"backend\",\"ev\":\"GoalAdded\",\"d\":{\"goal\":\"G1\",\"kind\":\"program\",\"ledger\":\"/w/sub\",\"text\":\"sesame\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T09:00:00+05:30\",\"by\":\"lead\",\"ev\":\"CmdGoalOwner\",\"d\":{\"goal\":\"G1\",\"agent\":\"leader:sesame\",\"why\":\"x\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T09:00:00+05:30\",\"by\":\"backend\",\"ev\":\"GoalOwnerSet\",\"d\":{\"goal\":\"G1\",\"agent\":\"leader:sesame\",\"why\":\"x\",\"cmd_ts\":\"2026-12-16T09:00:00+05:30\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T10:00:00+05:30\",\"by\":\"lead\",\"ev\":\"CmdPriority\",\"d\":{\"goal\":\"G1\",\"rate\":8,\"why\":\"x\"},\"v\":1}",
+  "{\"ts\":\"2026-12-16T10:00:00+05:30\",\"by\":\"backend\",\"ev\":\"PrioritySet\",\"d\":{\"goal\":\"G1\",\"rate\":8,\"why\":\"evidence\",\"cmd_ts\":\"2026-12-16T10:00:00+05:30\"},\"v\":1}"
+ ],
+ "subs": {
+  "/w/sub": {
+   "lines": [
+    "{\"ts\":\"2026-12-18T20:00:00+05:30\",\"by\":\"backend\",\"ev\":\"GoalAdded\",\"d\":{\"goal\":\"G1\",\"kind\":\"program\",\"ledger\":\"/w/sub2\"},\"v\":1}"
+   ]
+  },
+  "/w/sub2": {
+   "lines": [
+    "{\"ts\":\"2026-12-18T20:00:00+05:30\",\"by\":\"backend\",\"ev\":\"GoalAdded\",\"d\":{\"goal\":\"G1\",\"kind\":\"program\",\"ledger\":\"/w/sub3\"},\"v\":1}"
+   ]
+  },
+  "/w/sub3": {
+   "lines": [
+    "{\"ts\":\"2026-12-18T20:00:00+05:30\",\"by\":\"backend\",\"ev\":\"GoalAdded\",\"d\":{\"goal\":\"G1\",\"kind\":\"program\",\"ledger\":\"/w/sub4\"},\"v\":1}"
+   ]
+  },
+  "/w/sub4": {
+   "lines": [
+    "{\"ts\":\"2026-12-18T20:00:00+05:30\",\"by\":\"backend\",\"ev\":\"GoalAdded\",\"d\":{\"goal\":\"G1\",\"text\":\"goal G1\"},\"v\":1}"
+   ]
+  }
+ },
+ "check": "parent",
+ "expect": {
+  "codes": [
+   {
+    "code": "ledger-depth",
+    "subject": "G1/G1/G1"
+   }
+  ]
+ }
+}

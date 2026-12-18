@@ -48,7 +48,7 @@ describe("owner journeys", { skip }, () => {
     const d = tmp();
     must(d, "GoalAdded", { goal: "G1" });
     must(d, "TaskAdded", { task: "G1.A", goal: "G1" });
-    must(d, "OwnerItemQueued", { item: "I5", kind: "decision", title: "pick", place: "desk", minutes: 2 });
+    must(d, "OwnerItemQueued", { item: "I5", kind: "manual", class: "physical", title: "pick", place: "desk", minutes: 2 });
     must(d, "OwnerItemSent", { item: "I5" });
     must(d, "TaskWaiting", { task: "G1.A", on: { item: "I5" } });
     assert.equal(check(d).code, 0, "wait not cleared yet");
@@ -158,7 +158,7 @@ describe("owner journeys", { skip }, () => {
 
   it("O5 owner pastes output after a manual step: CmdFeedback leaves the item open until answered", () => {
     const d = tmp();
-    must(d, "OwnerItemQueued", { item: "I27", kind: "manual", title: "run the thing", place: "desk", minutes: 5 });
+    must(d, "OwnerItemQueued", { item: "I27", kind: "manual", class: "physical", title: "run the thing", place: "desk", minutes: 5 });
     must(d, "OwnerItemSent", { item: "I27" });
     const fb = must(d, "CmdFeedback", { text: "here is the output you asked for", about: "I27" }, "lead");
     let st = statusesOf(stateJson(d), "I27");
@@ -179,7 +179,7 @@ describe("owner journeys", { skip }, () => {
 
   it("O5 OwnerItemWithdrawn closes an item too", () => {
     const d = tmp();
-    must(d, "OwnerItemQueued", { item: "I9", kind: "secret", title: "t", place: "p", minutes: 1 });
+    must(d, "OwnerItemQueued", { item: "I9", kind: "secret", class: "secret", title: "t", place: "p", minutes: 1 });
     must(d, "OwnerItemWithdrawn", { item: "I9" });
     assert.ok(statusesOf(stateJson(d), "I9").has("withdrawn"));
   });
