@@ -1,18 +1,21 @@
 // ens CLI: argument parsing, exit codes, nothing else.
 import { buildLine, crossCheck, legacyIds, isObj, tooDeep, lineTooLong, quote, validateEvent, waitFilePaths, waitPins } from "./src/events.ts";
-import type { Side } from "./src/events.ts";
 import { reduce } from "./src/reduce.ts";
 import type { State } from "./src/reduce.ts";
 import { check, filesToStat, needsPins } from "./src/check.ts";
 import type { Facts } from "./src/check.ts";
 import { board } from "./src/board.ts";
+import { focus, rankText, score } from "./src/priority.ts";
+import { ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
 import { LedgerError, appendLine, confined, nowIso, readConfig, readLines, readPinsFile, requireLedger, statFile, writeBoard } from "./src/ledger.ts";
 
 const USAGE = `usage:
-  ens append <Event> '<json d>' [--by lead|backend]
+  ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]
   ens state [--json]
   ens check [--json] [--run-minutes N] [--unsent-minutes N]
   ens board [--write]
+  ens rank [--json]
+  ens focus --agent <leader|backend|backend:Gn>
   common: [--dir <path>]   (else $ENS_DIR, else the current directory)`;
 
 class Usage extends Error {}
@@ -72,7 +75,7 @@ function load(dir: string, runMinutes?: number, unsentMinutes?: number) {
 function main(argv: string[]): number {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "--help" || cmd === "-h") { out(USAGE); return cmd ? 0 : 2; }
-  const { pos, opt } = parse(rest, ["dir", "by", "run-minutes", "unsent-minutes"], ["json", "write"]);
+  const { pos, opt } = parse(rest, ["dir", "by", "run-minutes", "unsent-minutes", "agent"], ["json", "write"]);
   const dir = typeof opt.dir === "string" ? opt.dir : process.env.ENS_DIR || ".";
 
   switch (cmd) {
@@ -94,7 +97,19 @@ function main(argv: string[]): number {
       if (waitPins(d.on).length > 0 && !cfg?.pins) return reject('d.on.pin: needs ENS_DIR/ens.config.json with {"pins":"<abs path of the pins file>"}; the file is missing or has no "pins"');
       const cross = crossCheck(pos[0], d, readLines(dir));
       if (cross) return reject(cross);
-      const line = buildLine(nowIso(), by as Side, pos[0], d);
+      const need = needsState(by, pos[0], d);
+      if (need !== "no") {
+        const all = readLines(dir);
+        if (need === "yes" || ledgerUsesOwnership(all)) {
+          const pr = prioCheck(by, pos[0], d, reduce(all));
+          if (pr) return reject(pr);
+        }
+      }
+      if (pos[0] === "GoalAdded" && d.kind === "program") {
+        const pcfg = readConfig(dir);
+        if (!confined(dir, String(d.ledger), pcfg)) return reject(`d.ledger: must lie inside ENS_DIR or a root listed in ENS_DIR/ens.config.json, got ${quote(d.ledger)}`);
+      }
+      const line = buildLine(nowIso(), by, pos[0], d);
       if (lineTooLong(line)) return reject("line: longer than 16 KiB; shorten the text fields");
       appendLine(dir, line);
       out(line);
@@ -126,6 +141,20 @@ function main(argv: string[]): number {
       const text = board(state, anomalies, facts.now);
       if (opt.write) writeBoard(dir, text);
       else out(text);
+      return 0;
+    }
+    case "rank": {
+      requireLedger(dir);
+      const rk = score(reduce(readLines(dir)), nowIso(), { tauHours: readConfig(dir)?.tau_hours });
+      out(opt.json ? JSON.stringify(rk) : rankText(rk));
+      return 0;
+    }
+    case "focus": {
+      if (typeof opt.agent !== "string") throw new Usage("focus needs --agent <leader|backend|backend:Gn>");
+      requireLedger(dir);
+      const lines = focus(reduce(readLines(dir)), opt.agent, nowIso(), { tauHours: readConfig(dir)?.tau_hours });
+      if (!lines) throw new Usage(`--agent must be leader, backend or backend:<goal> like backend:G3, got ${quote(opt.agent)}`);
+      out(lines.join("\n"));
       return 0;
     }
     default:

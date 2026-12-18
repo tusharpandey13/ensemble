@@ -15,7 +15,11 @@ TypeScript, run directly by Node 24 (type stripping), no dependencies, no build 
 | `src/check.ts` | `check(state, facts) → Anomaly[]`. Pure. `facts` carries `now` and file stats. |
 | `src/board.ts` | `board(state, anomalies, now) → string`. Pure. |
 | `src/pins.ts` | `parsePins(text)`. Pure. |
+| `src/priority.ts` | `score(state, now)`, `focus(state, agent, now)`, `goalCycles(state)`. Pure: the prioritizer (see Prioritizer below). |
+| `src/prio-rules.ts` | `prioCheck(by, ev, d, state)`: the append-time rules of the prioritizer that need the ledger as it stands. Pure over the reduced state. |
+| `hooks/ens-turn-header.sh` | The turn-header hook: prints `ens focus --agent <id>`. Ready; not installed by the repo. |
 | `src/ledger.ts` | The only I/O: read lines, locked append, config, pins file, file stats under `ENS_DIR` and the configured roots. |
+| `test/fixtures/score/` | Language-neutral score fixtures: ledger lines, `now`, expected ranking. |
 | `test/unit/` | Per-module tests (`node --test`). |
 | `test/e2e/` | Black-box tests of the CLI against fixture ledgers, including the journeys. |
 | `test/chaos/` | Concurrency, torn writes, stale locks, hostile input. |
@@ -30,7 +34,7 @@ Tests run with `node --test core/test/*/*.test.ts`. The whole suite finishes in 
 ```
 
 - `ts`: local time with offset, seconds precision, from the tool's clock. Never from the caller.
-- `by`: `lead` or `backend` (from `--by`, default `backend`).
+- `by`: `lead`, `backend` or `backend:<goal>` such as `backend:G3` (from `--by`, default `backend`). The leader of the program is the `lead`: it writes only `Cmd*` lines.
 - `v`: `1` on every line the tool writes. Lines without `v` are legacy (written before the switch).
 - One line, at most 16 KiB. JSON escaping keeps newlines inside strings out of the file.
 
@@ -40,9 +44,11 @@ Tests run with `node --test core/test/*/*.test.ts`. The whole suite finishes in 
 
 | Command | Does | Exit |
 |---|---|---|
-| `ens append <Ev> '<json d>' [--by lead\|backend]` | Validate, stamp, append one line under the lock. Prints the written line. | 0 written; 2 rejected (reason on stderr, nothing written); 3 I/O or lock failure |
+| `ens append <Ev> '<json d>' [--by lead\|backend\|backend:<goal>]` | Validate, stamp, append one line under the lock. Prints the written line. | 0 written; 2 rejected (reason on stderr, nothing written); 3 I/O or lock failure |
 | `ens state [--json]` | Reduce the ledger and print the state (JSON with `--json`, else a short summary). | 0; 3 I/O |
 | `ens check [--json] [--run-minutes N] [--unsent-minutes N]` | Print anomalies, one per line (`<severity> <code> <subject> <detail>`), or JSON. | 0 none at `error`; 1 at least one `error`; 3 I/O |
+| `ens rank [--json]` | The prioritizer's ranking of open, unheld goals (table, or JSON `{ranked, held, tau_hours, expedite}`). | 0; 3 I/O |
+| `ens focus --agent <id>` | The turn header: at most 6 lines, for `leader` (the lead; alias `lead`), `backend` (the remainder backend) or `backend:<goal>`. Another id is a usage error (exit 2). | 0; 2 usage; 3 I/O |
 | `ens board [--write]` | Render the board. `--write` replaces `$ENS_DIR/BOARD.md` atomically (temp file in the same folder, then rename). | 0; 3 I/O |
 
 A ledger or lock that is a symlink is refused (exit 3, message names it); the ledger is opened with `O_NOFOLLOW`, and a lock is `lstat`ed before anything is renamed, listed or removed. A missing ledger: `append` creates it; `state`, `check` and `board` exit 3 with a message that names the path and says to run `ens append`, and create nothing.
@@ -55,7 +61,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 
 ## Validation (append)
 
-1. `Ev` is in the event table. `by` may write it (`lead` writes only `Cmd*` except `CmdDone` and `CmdRefused`; `backend` writes everything else).
+1. `Ev` is in the event table. `by` may write it. `lead` writes only `Cmd*` except `CmdDone` and `CmdRefused`. `backend` and `backend:<goal>` write everything else. An unknown `--by` value is rejected.
 2. `d` is a JSON object. Required fields present with the right type; no field outside required + optional + the common optional fields `why` and `note`. `Note` takes any fields but needs `kind`.
 3. Ids match their patterns: goal `^G\d+$`; task `^G\d+\.[A-Z][A-Za-z0-9]*$`; run `^r\d+$`; item `^I\d+$`. An event that only references an item or task (not `OwnerItemQueued` or `TaskAdded`) also accepts an id that fails its pattern when a legacy line (no `v`) already holds that exact id; otherwise the rejection names the field and says "unknown legacy id".
 4. `d` holds no `ts`, and no free-text field (`why`, `note`, `text`, `what`) starts with a clock time (`^\s*\d{1,2}:\d{2}\b`). Times come from the tool.
@@ -69,7 +75,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 
 | Event | Required | Optional |
 |---|---|---|
-| `GoalAdded` | `goal` | `cmd_ts` s, `rank` n, `text` s |
+| `GoalAdded` | `goal` | `cmd_ts` s, `rank` n, `text` s, `kind` (`owner\|internal\|program`), `serves` [goal], `ledger` s, `owner_rank` n |
 | `GoalDone` | `goal` | |
 | `GoalFailed` | `goal`, `why` | |
 | `GoalCancelled` | `goal` | `cmd_ts` s |
@@ -88,7 +94,11 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `RunArchived` | `agents` [s] | |
 | `HoldSet` | `scope` s, `end` s | `cmd_ts` s |
 | `HoldEnded` | `scope` s | |
-| `PrioritySet` | `goal` | `cmd_ts` s |
+| `PrioritySet` | `goal` | `cmd_ts` s, `rate` n 1-10, `profile` (`standard\|expedite\|fixed_date`), `date` ISO time, `sub_order` [goal] |
+| `MilestoneSet` | `goal`, `milestone` (`M<n>`), `outcome` s, `check` s | `cmd_ts` s |
+| `MilestoneReached` | `goal`, `milestone`, `evidence` s | `cmd_ts` s |
+| `GoalOwnerSet` | `goal`, `agent` (`backend`, `backend:<goal>` or `leader:<name>`), `why`, `cmd_ts` s | |
+| `PriorityReviewed` | `goal`, `outcome` (`next_step\|rate_changed\|shelved\|owner_item`), `why`, `cmd_ts` s | `what` s, `agent` (as above), `item` |
 | `OwnerItemQueued` | `item`, `kind` (`identity\|decision\|secret\|manual`), `title` s, `place` s, `minutes` n | `goal` s, `task`, `why_you` s, `options` o, `recommended` s, `blocks` s, `check` s, `preflight` s, `command` s |
 | `OwnerItemSent` | `item` | `sitting` s |
 | `OwnerItemAnswered` | `item`, `cmd_ts` s (a line with `v`) | `choice` s, `answer` s, `decided` s (legacy lines only) |
@@ -108,10 +118,12 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 `OwnerItemAnswered` on a line with `v` is the owner's answer and nothing else: it needs `cmd_ts`, and `append` checks that it names a `CmdAnswer` for that item (or a `CmdFeedback` whose `about` is the item) in the ledger, so every answer traces to the owner's words. `decided` is rejected on such a line: a choice taken without the owner is only a `Note` `kind` `decision`. Legacy lines (no `v`) with `decided` or no `cmd_ts` stay readable.
 
 `produces` is `{"pin":"<STEP>"}` or `{"sitting_step":"<id>"}`: the task says it will produce that pin or sitting step. `origin` names the task a follow-up descends from; `cap_runs` is the run cap of a task family (the root task's value counts).
-| `CmdGoal` (lead) | `text` s | `rank` n |
+| `CmdGoal` (lead) | `text` s | `rank` n, `owner_words` s, non-empty |
 | `CmdHold` (lead) | `scope` s, `end` s, `now` b | |
 | `CmdRelease`, `CmdCancel` (lead) | `scope` s | |
-| `CmdPriority` (lead) | `goal` | |
+| `CmdPriority` (lead) | `goal` | `rate` n 1-10, `profile` (as `PrioritySet`), `date` ISO time, `sub_order` [goal], `why`, `owner_words` s, non-empty |
+| `CmdGoalOwner` (lead) | `goal`, `agent` (as `GoalOwnerSet`), `why` | |
+| `CmdReview` (lead) | `goal`, `outcome` (as `PriorityReviewed`), `why` | `what` s, `agent`, `item` |
 | `CmdAnswer` (lead) | `item`, `choice` s, `owner_words` s (non-empty) | |
 | `CmdAt` (lead) | `place` s, `minutes` n | |
 | `CmdRule` (lead) | `quoted` s | |
@@ -140,7 +152,7 @@ Waits on free text are rejected by `append`; legacy lines that have them stay re
 
 ### Config
 
-`ENS_DIR/ens.config.json`, missing by default: `{"pins":"/abs/path/PINS.md","roots":["/abs/dir"]}`. Both keys are optional; unknown keys, relative paths or a symlinked config are errors (exit 3). A `pin` wait without a `pins` path is rejected at `append`, naming the config. The pins file is a Markdown table; the first word of a row's first cell is the step name and the first 64-hex word in the row is its sha256. A row marked SUPERSEDED, RETIRED or VOID (any case, anywhere in the row) is not live and is skipped; with several live rows for a step the last one in the file is the pin. The pins path must be a regular file (checked with `fstat` after a non-blocking open); a FIFO, directory or other path is an error, `check-failed` `pin-wait` naming the path, never a hang. Roots in the config are resolved with `realpath` when it is loaded, so a symlinked root works whichever way a file is spelled; confinement still checks the real path of the target (a symlink, even a dangling one, that leaves the roots is refused). Nothing else is read from the environment.
+`ENS_DIR/ens.config.json`, missing by default: `{"pins":"/abs/path/PINS.md","roots":["/abs/dir"],"tau_hours":12}`. All keys are optional; `tau_hours` (a number above 0, at most 1000) is the prioritizer's neglect time constant, default 12; unknown keys, relative paths or a symlinked config are errors (exit 3). A `pin` wait without a `pins` path is rejected at `append`, naming the config. The pins file is a Markdown table; the first word of a row's first cell is the step name and the first 64-hex word in the row is its sha256. A row marked SUPERSEDED, RETIRED or VOID (any case, anywhere in the row) is not live and is skipped; with several live rows for a step the last one in the file is the pin. The pins path must be a regular file (checked with `fstat` after a non-blocking open); a FIFO, directory or other path is an error, `check-failed` `pin-wait` naming the path, never a hang. Roots in the config are resolved with `realpath` when it is loaded, so a symlinked root works whichever way a file is spelled; confinement still checks the real path of the target (a symlink, even a dangling one, that leaves the roots is refused). Nothing else is read from the environment.
 
 ## State (reduce)
 
@@ -152,7 +164,8 @@ Replay every parseable line in order. Lines that don't parse, or legacy lines th
 - **Items:** `queued` → `sent` → `answered`, `withdrawn` or `decided` (a decision note, see above).
 - **Holds:** `HoldSet` until `HoldEnded` for the same scope. `end` is an ISO time with offset, like an `at` wait (both `HoldSet.end` and `CmdHold.end`). A hold counts only while now is before its `end`; after that it stops suppressing `idle-with-work` and `stalled-goal`, and `check` reports `expired-hold` (warn) until `HoldEnded` is written.
 - **Commands:** each `Cmd*` line is pending until a `CmdDone` or `CmdRefused` whose `cmd_ts` equals its `ts`. A `CmdDone` or `CmdRefused` with `v` settles exactly one command, the oldest still pending with that `ts`; two commands stamped in the same second need two settlements. A legacy one (no `v`) settles every pending command with that `ts`, as it always did.
-- **Backend:** `ts` of its last line and of its last `BackendTick`.
+- **Backend:** `ts` of its last line (from `backend` or any `backend:<goal>`) and of its last `BackendTick`.
+- **Prioritizer (`state.prio`):** `sets` (each `PrioritySet` that carries a rate or profile, in order), `milestones` (per goal, in first-set order; a repeated `MilestoneSet` id replaces the earlier one and keeps its `reached`), `lastReached` (per goal, the `ts` of its latest `MilestoneReached`), `owners` (per goal, its latest `GoalOwnerSet`), `reviews`, and `used` (true once any prioritizer field or event is in the ledger). Goals also keep `opened` (the `GoalAdded` `ts`), `kind`, `serves` and `ownerRank`.
 
 ## Anomalies (check)
 
@@ -173,10 +186,46 @@ Budget: `check` on a live-size ledger (100 000 lines) stays under 2 s of CPU tim
 | `stale-backend` | error | A run is open and the backend's last line is more than 40 minutes old |
 | `bypass` | error | A JSON object line without `v` after the first line with `v`, whether or not it is event-shaped |
 | `check-failed` | error | An internal failure inside one check; the other checks still run. Reads never exit 3 on ledger content |
+| `goal-cycle` | error | Open goals serve or block each other in a cycle (edges as in Prioritizer below). Reported only once `state.prio.used`, so a ledger that never used the prioritizer sees no new finding |
 | `bad-line` | error (warn for legacy) | A line that doesn't parse or validate. Legacy: it has no `v`; a line that doesn't parse takes the legacy-ness of the nearest earlier parseable line (the first line counts as not legacy) |
 | `untyped-wait` | warn | A waiting task whose wait is a legacy string, or an `owner` wait with no item wait beside it |
 | `old-item` | warn | An item sent more than 24 hours ago and still open |
 | `time-backwards` | warn | A line's `ts` is earlier than the line before it by more than 5 minutes |
+
+## Prioritizer
+
+Agents never write scores: `ens` computes them from the ledger and the clock. Everything here is optional: a ledger with none of the new fields is read exactly as it always was, and old lines stay valid.
+
+### Fields and who writes them
+
+The leader of a program is the `lead`, and the lead writes only commands. Each decision of the leader is a `Cmd*` line; the backend writes the event it causes, naming the command by `cmd_ts`, and `append` checks that they agree. Only a command that carries `owner_words` (the owner's own text) can set `owner_rank`, `expedite` or `sub_order`.
+
+- `GoalAdded.kind` is `owner` (default when absent), `internal` (tooling for the agents) or `program` (a sub-program with its own ledger). An `internal` goal must carry `serves`, a non-empty list of distinct open owner or program goals; a `program` goal may carry `serves` too (it then has no rate of its own). `serves` on an owner goal, `owner_rank` on an internal goal, and a goal serving itself are rejected. A `program` goal carries `ledger`, the sub-program's absolute `ENS_DIR` (no `..`), which must lie inside `ENS_DIR` or a configured root; `ledger` on any other goal is rejected. `append` rejects tasks (`TaskAdded` and every later task event) and milestones on a program goal. `owner_rank` is the order the owner stated (lower is first); `append` requires `cmd_ts` naming a `CmdGoal` or `CmdPriority` that carries `owner_words`. Sub-ledgers are not read yet: a program goal ranks like an owner goal.
+- `PrioritySet` with `rate` (1-10), `profile` or `sub_order` settles a `CmdPriority` for the same goal: `cmd_ts` names it and each field must equal the command's. It needs `why` (the evidence), and the goal must be open and have a rate of its own (an internal goal, or a program goal that serves others, has none). `expedite` and `sub_order` need the command to carry `owner_words`; `sub_order` (a list of goal ids inside the sub-program) is for program goals only. `fixed_date` needs `date`, and `date` needs `fixed_date`. A `PrioritySet` with none of `rate`, `profile` and `sub_order` is the old shape and is not checked.
+- `MilestoneSet` names an outcome the owner would recognise (not a task) and the `check` that proves it; ids are `M1`, `M2`, ... per goal. A reached milestone cannot be set again. `MilestoneReached` needs the milestone to exist and not be reached; it is the only progress event (`TaskDone` is never progress). Reaching the last milestone does not close the goal: `GoalDone` is still written.
+- `GoalOwnerSet` settles a `CmdGoalOwner` (same goal and agent). It gives a goal to `backend:<goal>`, or back to `backend` (the remainder backend); a program goal is owned by its sub-program's leader, `leader:<name>`, and only a program goal is. A goal with no line belongs to the remainder backend. `PriorityReviewed` settles a `CmdReview` (same goal and outcome): `next_step` needs `what` (and may name `agent`), `owner_item` needs `item`.
+- **Start ownership.** Task, run and milestone events (`Task*`, `Run*`, `PlanningMiss`, `MilestoneSet`, `MilestoneReached`, including `TaskStarted`) are written only by the goal's owner: the owner its latest `GoalOwnerSet` names, else `backend`. A goal comes from the event's `goal`, or from the task (its recorded goal, else the `G<n>` before the dot in its id). A `backend:<goal>` is held to this for every goal; the plain `backend` is held to it for goals that have an owner line, so a ledger with no `GoalOwnerSet` and no `backend:<goal>` writer is not restricted at all. A previous owner may still close out what it started: run ends, `TaskDone`, `TaskFailed` and `TaskWaiting` for a task that is `running` and whose latest run started before the latest `GoalOwnerSet` line; a run the new owner started is the new owner's alone. Ownership moves with every new `GoalOwnerSet` for the goal (to another `backend:<goal>`, or to `backend` to return it to the remainder backend), and the owner it moved away from is refused from that line on. Events without a goal are not restricted. **Caller identity:** `--by backend:<goal>` is self-declared, exactly like every `--by` value. Nothing proves that the caller is the owner a `GoalOwnerSet` names; the rule stops honest mistakes (a backend writing for a goal it has been told it does not own) and every line records who claimed to write it. Proof of the caller comes with the kernel.
+
+### Score
+
+At `now`, for each open goal not under a hold (a hold on its id or on `all` that has not reached its `end`); done, failed, cancelled and held goals have no score:
+
+- **Neglect** `s`: hours since the goal's latest `MilestoneReached`, else since `GoalAdded`. Waiting does not pause it.
+- **Rate** is the latest `PrioritySet.rate`, default 1 when none was set. An internal goal, or a program goal that serves others, has none.
+- **r** = `rate x (1 + s/tau)`, `tau` = `tau_hours` (default 12). From 48 h before a `fixed_date` goal's `date`, on and after it, r is multiplied by 5. An internal goal has r = 0.
+- **r_eff** = `r` + the sum of `r_eff` of every open, unheld goal `h` that the goal serves (`serves`) or blocks. A goal `g` blocks `h` when an open task of `h` waits on, or depends on, an open task of `g` (waits by `task`, by `run`, or by `pin` or `sitting_step` that an open task of `g` `produces`). A cycle is cut where it closes during scoring; `check` reports `goal-cycle`. `via` names the goal contributing the largest inherited part.
+- **Rank**: an expedited goal first, then `r_eff` descending, then the older goal (`GoalAdded` time, then goal number).
+- **expedite**: the newest `PrioritySet` with `profile: expedite` wins. Any older expedite is superseded for good and reads as if never written, so that goal returns to the rate and profile it had before. A later `profile: standard` on the expedited goal ends it.
+- Profile and rate are separate: a `PrioritySet` without `rate` keeps the earlier rate; one without `profile` keeps the earlier profile; `standard` clears a `date`.
+- **Owner order** (hard constraint at `append`): a `PrioritySet` rate is rejected when it gives a goal with `owner_rank` a higher base rate than an open owner goal with a smaller `owner_rank` (ranked above it), or a lower one than a goal ranked below it. Equal ranks and goals with no `owner_rank` are not constrained. Inheritance may still lift a goal past the order.
+
+`score(state, now, opts)` takes one reduced ledger. `opts.neglectHours` replaces a goal's neglect with hours the caller computed, which is how a parent can feed it the neglect read from a sub-ledger; the module itself never reads a second ledger.
+
+Fixtures in `test/fixtures/score/*.json` have `ledger` (ledger lines), `now`, optional `tau_hours`, and `expect` (`ranked`: goal, `r`, `r_eff`, optional `via`, within 0.05; `held`; optional `expedite`). A port must pass them.
+
+### Turn header (`ens focus`)
+
+Leader (at most 6 lines): `PRIORITIES · <dd-Mon HH:MM>`, then one row per goal in rank order: rank, goal, name, `r_eff`, `no outcome <n>h` (no milestone reached, or the last one 12 h or more ago) or `outcome <n>h ago`, `via <goal>` when it inherits, and its owner (`remainder` for the plain backend); the top goal's wait chain (`waits: G3.T2 → G8.T1 → G8`, from its longest-waiting task, following `task` waits) on a second line; `+N more: ens rank` when rows are cut; and `Top goal share of starts, last 12h: <n>%` when any run started in that window. Backend (`backend` or `backend:<goal>`): per owned goal, `YOU OWN <goal> <name> · rank <n> · <r_eff>, rising <x>/h` (`rising` is `r_eff` one hour ahead minus now), `No outcome for <n>h` or `Last outcome <n>h ago`, then `next milestone: "<outcome>"` (or `no milestones set`, `all milestones reached`), and `Blocked: <wait chain>` when a task of the goal waits. Alarms are not part of the header yet.
 
 ## Board
 

@@ -1,0 +1,111 @@
+{
+ "name": "fixed-date-window",
+ "note": "within 2 days of date the goal's r is x5",
+ "now": "2026-12-18T13:40:00+05:30",
+ "ledger": [
+  {
+   "ts": "2026-12-18T01:40:00+05:30",
+   "by": "backend",
+   "ev": "GoalAdded",
+   "d": {
+    "goal": "G1"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:40:01+05:30",
+   "by": "backend",
+   "ev": "GoalAdded",
+   "d": {
+    "goal": "G2"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:41:00+05:30",
+   "by": "lead",
+   "ev": "CmdPriority",
+   "d": {
+    "goal": "G1",
+    "rate": 2,
+    "why": "w"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:41:00+05:30",
+   "by": "backend",
+   "ev": "PrioritySet",
+   "d": {
+    "goal": "G1",
+    "rate": 2,
+    "why": "w",
+    "cmd_ts": "2026-12-18T01:41:00+05:30"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:41:01+05:30",
+   "by": "lead",
+   "ev": "CmdPriority",
+   "d": {
+    "goal": "G2",
+    "rate": 6,
+    "why": "w"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:41:01+05:30",
+   "by": "backend",
+   "ev": "PrioritySet",
+   "d": {
+    "goal": "G2",
+    "rate": 6,
+    "why": "w",
+    "cmd_ts": "2026-12-18T01:41:01+05:30"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:41:02+05:30",
+   "by": "lead",
+   "ev": "CmdPriority",
+   "d": {
+    "goal": "G1",
+    "profile": "fixed_date",
+    "date": "2026-12-20T13:00:00+05:30",
+    "why": "real date"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T01:41:02+05:30",
+   "by": "backend",
+   "ev": "PrioritySet",
+   "d": {
+    "goal": "G1",
+    "profile": "fixed_date",
+    "date": "2026-12-20T13:00:00+05:30",
+    "why": "real date",
+    "cmd_ts": "2026-12-18T01:41:02+05:30"
+   },
+   "v": 1
+  }
+ ],
+ "expect": {
+  "ranked": [
+   {
+    "goal": "G1",
+    "r": 20,
+    "r_eff": 20
+   },
+   {
+    "goal": "G2",
+    "r": 12,
+    "r_eff": 12
+   }
+  ],
+  "held": []
+ }
+}

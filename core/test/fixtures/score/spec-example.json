@@ -1,0 +1,181 @@
+{
+ "name": "spec-example",
+ "note": "PRIORITIZER section 4 table: G3 8/25h, G5 4/30h, G2 8/2h, G8 internal serving G3; tie G3/G8 to older G3",
+ "now": "2026-12-18T13:40:00+05:30",
+ "ledger": [
+  {
+   "ts": "2026-12-17T07:40:00+05:30",
+   "by": "backend",
+   "ev": "GoalAdded",
+   "d": {
+    "goal": "G5",
+    "text": "sesame"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-17T12:40:00+05:30",
+   "by": "backend",
+   "ev": "GoalAdded",
+   "d": {
+    "goal": "G3",
+    "text": "gate"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-17T12:42:00+05:30",
+   "by": "backend",
+   "ev": "GoalAdded",
+   "d": {
+    "goal": "G2",
+    "text": "owngoal"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-17T12:43:00+05:30",
+   "by": "backend",
+   "ev": "GoalAdded",
+   "d": {
+    "goal": "G8",
+    "text": "runner",
+    "kind": "internal",
+    "serves": [
+     "G3"
+    ]
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-17T12:50:00+05:30",
+   "by": "lead",
+   "ev": "CmdPriority",
+   "d": {
+    "goal": "G3",
+    "rate": 8,
+    "why": "pushed hardest"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-17T12:50:00+05:30",
+   "by": "backend",
+   "ev": "PrioritySet",
+   "d": {
+    "goal": "G3",
+    "rate": 8,
+    "why": "pushed hardest",
+    "cmd_ts": "2026-12-17T12:50:00+05:30"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-17T12:50:01+05:30",
+   "by": "lead",
+   "ev": "CmdPriority",
+   "d": {
+    "goal": "G2",
+    "rate": 8,
+    "why": "pushed hard"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-17T12:50:01+05:30",
+   "by": "backend",
+   "ev": "PrioritySet",
+   "d": {
+    "goal": "G2",
+    "rate": 8,
+    "why": "pushed hard",
+    "cmd_ts": "2026-12-17T12:50:01+05:30"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-17T12:50:02+05:30",
+   "by": "lead",
+   "ev": "CmdPriority",
+   "d": {
+    "goal": "G5",
+    "rate": 4,
+    "why": "asked once"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-17T12:50:02+05:30",
+   "by": "backend",
+   "ev": "PrioritySet",
+   "d": {
+    "goal": "G5",
+    "rate": 4,
+    "why": "asked once",
+    "cmd_ts": "2026-12-17T12:50:02+05:30"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-17T12:51:00+05:30",
+   "by": "backend",
+   "ev": "MilestoneSet",
+   "d": {
+    "goal": "G2",
+    "milestone": "M1",
+    "outcome": "o",
+    "check": "c"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-17T12:51:30+05:30",
+   "by": "backend",
+   "ev": "MilestoneSet",
+   "d": {
+    "goal": "G5",
+    "milestone": "M1",
+    "outcome": "o",
+    "check": "c"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T11:40:00+05:30",
+   "by": "backend",
+   "ev": "MilestoneReached",
+   "d": {
+    "goal": "G2",
+    "milestone": "M1",
+    "evidence": "e"
+   },
+   "v": 1
+  }
+ ],
+ "expect": {
+  "ranked": [
+   {
+    "goal": "G3",
+    "r": 24.666666666666668,
+    "r_eff": 24.666666666666668
+   },
+   {
+    "goal": "G8",
+    "r": 0,
+    "r_eff": 24.666666666666668,
+    "via": "G3"
+   },
+   {
+    "goal": "G5",
+    "r": 14.0,
+    "r_eff": 14.0
+   },
+   {
+    "goal": "G2",
+    "r": 9.333333333333334,
+    "r_eff": 9.333333333333334
+   }
+  ],
+  "held": []
+ }
+}

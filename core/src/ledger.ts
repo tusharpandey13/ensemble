@@ -64,7 +64,7 @@ export function readLines(dir: string): string[] {
   return lines;
 }
 
-export type Config = { pins?: string; roots: string[] };
+export type Config = { pins?: string; roots: string[]; tau_hours?: number };
 
 /** ENS_DIR/ens.config.json: {"pins": "<abs path>", "roots": ["<abs dir>", ...]}. Missing: null. Anything else wrong: LedgerError. */
 export function readConfig(dir: string): Config | null {
@@ -76,12 +76,17 @@ export function readConfig(dir: string): Config | null {
   let o: unknown;
   try { o = JSON.parse(fs.readFileSync(p, "utf8")); } catch { throw new LedgerError("ens.config.json is not valid JSON"); }
   if (typeof o !== "object" || o === null || Array.isArray(o)) throw new LedgerError('ens.config.json must be an object like {"pins":"/abs/PINS.md","roots":["/abs/dir"]}');
-  for (const k of Object.keys(o)) if (k !== "pins" && k !== "roots") throw new LedgerError(`ens.config.json: unknown key ${JSON.stringify(k.slice(0, 40))}; allowed: pins, roots`);
+  for (const k of Object.keys(o)) if (k !== "pins" && k !== "roots" && k !== "tau_hours") throw new LedgerError(`ens.config.json: unknown key ${JSON.stringify(k.slice(0, 40))}; allowed: pins, roots, tau_hours`);
   const cfg: Config = { roots: [] };
   if (Object.hasOwn(o, "pins")) {
     const v = (o as any).pins;
     if (typeof v !== "string" || !path.isAbsolute(v)) throw new LedgerError("ens.config.json: pins must be an absolute path");
     cfg.pins = v;
+  }
+  if (Object.hasOwn(o, "tau_hours")) {
+    const v = (o as any).tau_hours;
+    if (typeof v !== "number" || !Number.isFinite(v) || v <= 0 || v > 1000) throw new LedgerError("ens.config.json: tau_hours must be a number above 0 and at most 1000");
+    cfg.tau_hours = v;
   }
   if (Object.hasOwn(o, "roots")) {
     const v = (o as any).roots;

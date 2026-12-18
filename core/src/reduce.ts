@@ -1,18 +1,31 @@
 // reduce(lines) -> State. Pure: no clock, no I/O.
-import { isObj, legacyIds, parseTs, tooDeep, validateLine, EVENTS } from "./events.ts";
+import { isObj, legacyIds, parseTs, sideOf, tooDeep, validateLine, EVENTS } from "./events.ts";
 import type { Obj } from "./events.ts";
 
 type Dict<T> = { [k: string]: T };
 const dict = <T>(): Dict<T> => Object.create(null);
 
 export type BadLine = { line: number; reason: string; legacy: boolean };
-export type Goal = { id: string; state: string; text?: string; rank?: number; ts: string };
+export type Goal = { id: string; state: string; text?: string; rank?: number; ts: string; opened?: string; kind?: string; serves?: string[]; ledger?: string; ownerRank?: number };
+/** A PrioritySet (or its owner-facing fields) as written, in ledger order. Only lines that carry rate or profile. */
+export type PrioSet = { goal: string; line: number; ts: string; rate?: number; profile?: string; date?: string; subOrder?: string[]; why?: string; cmdTs?: string };
+export type Milestone = { id: string; goal: string; outcome?: string; check?: string; ts: string; line: number; reached?: { ts: string; line: number; evidence?: string } };
+export type Review = { goal: string; outcome: string; ts: string; line: number; why?: string };
+export type Prio = {
+  sets: PrioSet[];
+  milestones: Dict<Milestone[]>; // goal -> milestones in first-set order
+  lastReached: Dict<string>; // goal -> ts of its latest MilestoneReached
+  owners: Dict<{ agent: string; ts: string; line: number }>; // goal -> latest GoalOwnerSet
+  reviews: Review[];
+  used: boolean; // any prioritizer field or event is in the ledger
+};
 export type Task = {
   id: string; goal?: string; state: string; title?: string; rank?: number;
   deps: string[]; owned_paths: string[]; items: string[];
   wait: unknown; waitTs: string | null; waitLine: number; ts: string;
   produces?: Obj; origin?: string; capRuns?: number;
   legacy?: boolean; // the line that last set the task's state had no v
+  runLine?: number; // line of the latest TaskStarted
 };
 export type Run = {
   key: string; task: string; run: string; open: boolean; ts: string;
@@ -35,6 +48,7 @@ export type State = {
   holds: Dict<Hold>;
   commands: Command[];
   priority: string | null;
+  prio: Prio;
   backend: { lastTs: string | null; lastTickTs: string | null };
   bad: BadLine[];
   bypass: number[];
@@ -55,7 +69,7 @@ const BACKWARDS_MS = 5 * 60 * 1000;
 export function emptyState(): State {
   return {
     lines: 0, goals: dict(), tasks: dict(), runs: dict(), items: dict(), holds: dict(),
-    commands: [], priority: null, backend: { lastTs: null, lastTickTs: null },
+    commands: [], priority: null, prio: { sets: [], milestones: dict(), lastReached: dict(), owners: dict(), reviews: [], used: false }, backend: { lastTs: null, lastTickTs: null },
     bad: [], bypass: [], backwards: [],
     marks: { taskDone: dict(), itemClosed: dict(), runEnd: dict(), sittingStepDone: dict(), judged: [], notes: [] },
   };
@@ -146,7 +160,7 @@ export function reduce(lines: string[]): State {
       prevMs = ms;
       prevTs = ts;
     }
-    if (o.by === "backend") {
+    if (sideOf(o.by) === "backend") {
       s.backend.lastTs = ts;
       if (o.ev === "BackendTick") s.backend.lastTickTs = ts;
     }
@@ -165,7 +179,13 @@ export function reduce(lines: string[]): State {
         for (const c of s.commands) if (c.pending && c.ts === d.cmd_ts) { c.pending = false; if (!curLegacy) break; }
         return;
       case "GoalAdded":
-        if (typeof d.goal === "string") s.goals[d.goal] = { id: d.goal, state: "open", text: str(d.text), rank: num(d.rank), ts };
+        if (typeof d.goal === "string") {
+          s.goals[d.goal] = { id: d.goal, state: "open", text: str(d.text), rank: num(d.rank), ts, opened: ts };
+          if (d.kind === "owner" || d.kind === "internal" || d.kind === "program") { s.goals[d.goal].kind = d.kind; s.prio.used = true; }
+          if (typeof d.ledger === "string") s.goals[d.goal].ledger = d.ledger;
+          if (Array.isArray(d.serves)) { s.goals[d.goal].serves = strs(d.serves); s.prio.used = true; }
+          if (typeof d.owner_rank === "number") { s.goals[d.goal].ownerRank = d.owner_rank; s.prio.used = true; }
+        }
         return;
       case "GoalDone": case "GoalFailed": case "GoalCancelled": {
         if (typeof d.goal !== "string") return;
@@ -175,7 +195,36 @@ export function reduce(lines: string[]): State {
         return;
       }
       case "PrioritySet":
-        if (typeof d.goal === "string") s.priority = d.goal;
+        if (typeof d.goal === "string") {
+          s.priority = d.goal;
+          if (typeof d.rate === "number" || typeof d.profile === "string" || Array.isArray(d.sub_order)) {
+            s.prio.used = true;
+            s.prio.sets.push({ goal: d.goal, line: n, ts, rate: num(d.rate), profile: str(d.profile), date: str(d.date), subOrder: Array.isArray(d.sub_order) ? strs(d.sub_order) : undefined, why: str(d.why), cmdTs: str(d.cmd_ts) });
+          }
+        }
+        return;
+      case "MilestoneSet": {
+        if (typeof d.goal !== "string" || typeof d.milestone !== "string") return;
+        s.prio.used = true;
+        const list = (s.prio.milestones[d.goal] ??= []);
+        const at = list.findIndex((m) => m.id === d.milestone);
+        const m: Milestone = { id: d.milestone, goal: d.goal, outcome: str(d.outcome), check: str(d.check), ts, line: n, reached: at >= 0 ? list[at].reached : undefined };
+        if (at >= 0) list[at] = m; else list.push(m);
+        return;
+      }
+      case "MilestoneReached": {
+        if (typeof d.goal !== "string" || typeof d.milestone !== "string") return;
+        s.prio.used = true;
+        s.prio.lastReached[d.goal] = ts;
+        const m = s.prio.milestones[d.goal]?.find((x) => x.id === d.milestone);
+        if (m && !m.reached) m.reached = { ts, line: n, evidence: str(d.evidence) };
+        return;
+      }
+      case "GoalOwnerSet":
+        if (typeof d.goal === "string" && typeof d.agent === "string") { s.prio.used = true; s.prio.owners[d.goal] = { agent: d.agent, ts, line: n }; }
+        return;
+      case "PriorityReviewed":
+        if (typeof d.goal === "string" && typeof d.outcome === "string") { s.prio.used = true; s.prio.reviews.push({ goal: d.goal, outcome: d.outcome, ts, line: n, why: str(d.why) }); }
         return;
       case "TaskAdded": {
         if (typeof d.task !== "string") return;
@@ -191,6 +240,7 @@ export function reduce(lines: string[]): State {
       case "TaskReady": setTask(d.task, "ready", ts); return;
       case "TaskStarted": {
         const st = setTask(d.task, "running", ts);
+        if (st) st.runLine = n;
         if (st && isObj(d.produces)) st.produces = d.produces;
         if (typeof d.task === "string" && typeof d.run === "string") {
           const key = `${d.task}/${d.run}`;

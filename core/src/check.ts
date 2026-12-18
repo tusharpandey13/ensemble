@@ -1,6 +1,7 @@
 // check(state, facts) -> Anomaly[]. Pure: `facts` carries now and file stats.
 import { isObj, isUntypedWait, parseTs, waitParts, waitFilePaths, waitPins } from "./events.ts";
 import type { State, Task } from "./reduce.ts";
+import { goalCycles } from "./priority.ts";
 
 export type Anomaly = { severity: "error" | "warn"; code: string; subject: string; detail: string };
 export type Facts = {
@@ -310,6 +311,7 @@ export function check(state: State, facts: Facts): Anomaly[] {
   guard("unsent-item", () => unsentItems(state, nowMs, facts.unsentMinutes ?? 30, add));
   guard("idle-with-work", () => idleWithWork(state, nowMs, add));
   guard("budget-cap", () => budgetCaps(state, add));
+  if (state.prio.used) guard("goal-cycle", () => { for (const c of goalCycles(state)) add("error", "goal-cycle", c.join(" -> "), "goals serve or block each other in a cycle; no goal can rank through it. Break one serves, wait or dep"); });
   if (!facts.pins && needsPins(state)) add("error", "check-failed", "pin-wait", facts.pinsPath ? `a task waits on a pin but the pins file ${facts.pinsPath} is not a readable regular file` : "a task waits on a pin but ens.config.json has no readable pins file");
   for (const n of state.bypass) add("error", "bypass", `line:${n}`, "line without v after the tool took over the ledger");
   for (const b of state.bad) add(b.legacy ? "warn" : "error", "bad-line", `line:${b.line}`, b.reason);

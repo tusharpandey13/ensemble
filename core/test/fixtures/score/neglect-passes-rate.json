@@ -1,0 +1,109 @@
+{
+ "name": "neglect-passes-rate",
+ "note": "a rate-4 goal untouched 25h+ passes a rate-8 goal that just reached a milestone (spec example)",
+ "now": "2026-12-18T13:40:00+05:30",
+ "ledger": [
+  {
+   "ts": "2026-12-17T00:00:00+05:30",
+   "by": "backend",
+   "ev": "GoalAdded",
+   "d": {
+    "goal": "G1"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-17T00:00:01+05:30",
+   "by": "backend",
+   "ev": "GoalAdded",
+   "d": {
+    "goal": "G2"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-17T00:01:00+05:30",
+   "by": "lead",
+   "ev": "CmdPriority",
+   "d": {
+    "goal": "G1",
+    "rate": 4,
+    "why": "w"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-17T00:01:00+05:30",
+   "by": "backend",
+   "ev": "PrioritySet",
+   "d": {
+    "goal": "G1",
+    "rate": 4,
+    "why": "w",
+    "cmd_ts": "2026-12-17T00:01:00+05:30"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-17T00:01:01+05:30",
+   "by": "lead",
+   "ev": "CmdPriority",
+   "d": {
+    "goal": "G2",
+    "rate": 8,
+    "why": "w"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-17T00:01:01+05:30",
+   "by": "backend",
+   "ev": "PrioritySet",
+   "d": {
+    "goal": "G2",
+    "rate": 8,
+    "why": "w",
+    "cmd_ts": "2026-12-17T00:01:01+05:30"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-17T00:02:00+05:30",
+   "by": "backend",
+   "ev": "MilestoneSet",
+   "d": {
+    "goal": "G2",
+    "milestone": "M1",
+    "outcome": "o",
+    "check": "c"
+   },
+   "v": 1
+  },
+  {
+   "ts": "2026-12-18T13:40:00+05:30",
+   "by": "backend",
+   "ev": "MilestoneReached",
+   "d": {
+    "goal": "G2",
+    "milestone": "M1",
+    "evidence": "e"
+   },
+   "v": 1
+  }
+ ],
+ "expect": {
+  "ranked": [
+   {
+    "goal": "G1",
+    "r": 16.555555555555557,
+    "r_eff": 16.555555555555557
+   },
+   {
+    "goal": "G2",
+    "r": 8,
+    "r_eff": 8
+   }
+  ],
+  "held": []
+ }
+}
