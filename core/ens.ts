@@ -11,11 +11,7 @@ import { alarmSet, nextDeadline } from "./src/alarms.ts";
 import { loadTree, neglectOverrides } from "./src/tree.ts";
 import type { Tree } from "./src/tree.ts";
 import { inGoalTree, ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
-<<<<<<< HEAD
-import { AppendRefused, LedgerError, appendLine, confined, initLedger, nowIso, prioMode, readConfig, readLines, readOther, readPayload, readPinsFile, requireLedger, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
-=======
-import { AppendRefused, LedgerError, appendLine, confined, hashConfined, readCostState, nowIso, prioMode, readConfig, readLines, readOther, readPayload, readPinsFile, requireLedger, statFile, treeIo, writeBoard } from "./src/ledger.ts";
->>>>>>> core/v0
+import { AppendRefused, LedgerError, appendLine, confined, hashConfined, initLedger, readCostState, nowIso, prioMode, readConfig, readLines, readOther, readPayload, readPinsFile, requireLedger, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
 
 const USAGE = `usage:
   ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]
