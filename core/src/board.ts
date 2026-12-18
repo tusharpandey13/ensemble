@@ -1,0 +1,65 @@
+// board(state, anomalies, now) -> string. Pure. At most 40 columns, plain text.
+import { parseTs } from "./events.ts";
+import { describeWait } from "./check.ts";
+import type { Anomaly } from "./check.ts";
+import type { State } from "./reduce.ts";
+
+const WIDTH = 40;
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function cut(s: string): string {
+  const chars = [...s];
+  return chars.length > WIDTH ? chars.slice(0, WIDTH - 1).join("") + "…" : chars.join("");
+}
+
+/** `now` is an ISO time with offset; local date and time are read from its own text. */
+function asOf(now: string): string {
+  const m = /^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d)/.exec(now);
+  return m ? `${m[2]}-${MON[Number(m[1]) - 1] ?? m[1]} ${m[3]}` : now;
+}
+
+export function board(state: State, anomalies: Anomaly[], now: string): string {
+  const nowMs = parseTs(now) ?? 0;
+  const out: string[] = [];
+  const section = (title: string, rows: string[]) => {
+    out.push(title);
+    if (rows.length === 0) out.push("  -");
+    for (const r of rows) out.push(cut("  " + r.replace(/\s+/g, " ").trim()));
+  };
+
+  out.push(cut(`AS OF · ${asOf(now)}`));
+
+  const errors = anomalies.filter((a) => a.severity === "error");
+  section("CHECK", errors.length === 0
+    ? ["clean"]
+    : [`${errors.length} error${errors.length === 1 ? "" : "s"}`, ...errors.slice(0, 3).map((a) => `${a.code} ${a.subject}`)]);
+
+  section("WAITING ON YOU", Object.values(state.items)
+    .filter((i) => i.state === "queued" || i.state === "sent")
+    .map((i) => `${i.id} ${i.title ?? ""}${i.minutes !== undefined ? ` (${i.minutes}m)` : ""}`));
+
+  section("RUNNING", Object.values(state.runs).filter((r) => r.open).map((r) => {
+    const t = parseTs(r.ts);
+    return `${r.key} ${t === null ? "?" : Math.max(0, Math.floor((nowMs - t) / 60000))}m`;
+  }));
+
+  section("WAITING", Object.values(state.tasks).filter((t) => t.state === "waiting").map((t) => `${t.id} ${describeWait(t.wait)}`));
+
+  section("HELD", Object.values(state.holds).map((h) => `${h.scope}${h.end ? ` until ${h.end}` : ""}`));
+
+  // LATE: runs over budget, commands stuck, items unanswered for a day, backend silent.
+  const late = new Set(["open-run", "pending-cmd", "old-item", "stale-backend"]);
+  section("LATE", anomalies.filter((a) => late.has(a.code)).map((a) => `${a.code} ${a.subject}`));
+
+  const day = now.slice(0, 10);
+  const today: string[] = [];
+  for (const t of Object.values(state.tasks)) {
+    if ((t.state === "done" || t.state === "failed") && t.ts.slice(0, 10) === day) today.push(`${t.state} ${t.id}`);
+  }
+  for (const g of Object.values(state.goals)) {
+    if (g.state !== "open" && g.ts.slice(0, 10) === day) today.push(`goal ${g.state} ${g.id}`);
+  }
+  section("TODAY", today);
+
+  return out.join("\n") + "\n";
+}

@@ -1,0 +1,219 @@
+// reduce(lines) -> State. Pure: no clock, no I/O.
+import { isObj, parseTs, validateLine, EVENTS } from "./events.ts";
+import type { Obj } from "./events.ts";
+
+type Dict<T> = { [k: string]: T };
+const dict = <T>(): Dict<T> => Object.create(null);
+
+export type BadLine = { line: number; reason: string; legacy: boolean };
+export type Goal = { id: string; state: string; text?: string; rank?: number; ts: string };
+export type Task = {
+  id: string; goal?: string; state: string; title?: string; rank?: number;
+  deps: string[]; owned_paths: string[]; items: string[];
+  wait: unknown; waitTs: string | null; waitLine: number; ts: string;
+};
+export type Run = {
+  key: string; task: string; run: string; open: boolean; ts: string;
+  agent?: string; budget_min?: number; endTs?: string; endEv?: string; status?: string;
+};
+export type Item = {
+  id: string; state: string; ts: string; kind?: string; title?: string; place?: string;
+  minutes?: number; goal?: string; task?: string; sentTs?: string;
+};
+export type Hold = { scope: string; end?: string; ts: string };
+export type Command = { ts: string; ev: string; d: Obj; pending: boolean; line: number };
+export type State = {
+  lines: number;
+  goals: Dict<Goal>;
+  tasks: Dict<Task>;
+  runs: Dict<Run>;
+  items: Dict<Item>;
+  holds: Dict<Hold>;
+  commands: Command[];
+  priority: string | null;
+  backend: { lastTs: string | null; lastTickTs: string | null };
+  bad: BadLine[];
+  bypass: number[];
+  backwards: { line: number; ts: string; prev: string }[];
+  marks: {
+    taskDone: Dict<number>;
+    itemClosed: Dict<number>;
+    runEnd: Dict<number>;
+    notes: { line: number; d: Obj }[];
+  };
+};
+
+const TASK_STATES = ["added", "ready", "running", "waiting", "done", "failed", "cancelled"];
+const BACKWARDS_MS = 5 * 60 * 1000;
+
+export function emptyState(): State {
+  return {
+    lines: 0, goals: dict(), tasks: dict(), runs: dict(), items: dict(), holds: dict(),
+    commands: [], priority: null, backend: { lastTs: null, lastTickTs: null },
+    bad: [], bypass: [], backwards: [],
+    marks: { taskDone: dict(), itemClosed: dict(), runEnd: dict(), notes: [] },
+  };
+}
+
+const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+const num = (v: unknown): number | undefined => (typeof v === "number" ? v : undefined);
+const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
+
+export function reduce(lines: string[]): State {
+  const s = emptyState();
+  let seenV = false;
+  let prevMs: number | null = null;
+  let prevTs = "";
+
+  const task = (id: string, ts: string): Task => {
+    let t = s.tasks[id];
+    if (!t) {
+      t = s.tasks[id] = { id, state: "added", deps: [], owned_paths: [], items: [], wait: null, waitTs: null, waitLine: 0, ts };
+    }
+    return t;
+  };
+  const setTask = (id: unknown, state: string, ts: string) => {
+    if (typeof id !== "string") return null;
+    const t = task(id, ts);
+    t.state = state;
+    t.ts = ts;
+    if (state !== "waiting") { t.wait = null; t.waitTs = null; t.waitLine = 0; }
+    return t;
+  };
+
+  lines.forEach((raw, i) => {
+    const n = i + 1;
+    s.lines = n;
+    if (raw.trim() === "") return;
+    let o: unknown;
+    try { o = JSON.parse(raw); } catch {
+      s.bad.push({ line: n, reason: "does not parse as JSON", legacy: false });
+      return;
+    }
+    if (!isObj(o) || typeof o.ev !== "string" || !isObj(o.d)) {
+      s.bad.push({ line: n, reason: "not an event line (needs ev and d object)", legacy: !isObj(o) || !("v" in o) });
+      return;
+    }
+    const legacy = !("v" in o);
+    if (!legacy) seenV = true;
+    else if (seenV) s.bypass.push(n);
+
+    // Legacy tolerance: id -> item, ids -> items.
+    const d: Obj = o.d;
+    let itemIds: string[] = [];
+    if (typeof d.item === "string") itemIds = [d.item];
+    else if (typeof d.id === "string") itemIds = [d.id];
+    else itemIds = strs(d.ids);
+
+    const reason = validateLine(o);
+    if (reason !== null) {
+      const known = Object.hasOwn(EVENTS, o.ev);
+      s.bad.push({ line: n, reason, legacy });
+      if (!known) return;
+    }
+
+    const ts = typeof o.ts === "string" ? o.ts : "";
+    const ms = parseTs(ts);
+    if (ms !== null) {
+      if (prevMs !== null && ms < prevMs - BACKWARDS_MS) s.backwards.push({ line: n, ts, prev: prevTs });
+      prevMs = ms;
+      prevTs = ts;
+    }
+    if (o.by === "backend") {
+      s.backend.lastTs = ts;
+      if (o.ev === "BackendTick") s.backend.lastTickTs = ts;
+    }
+    apply(o.ev, d, ts, n, itemIds);
+  });
+
+  function apply(ev: string, d: Obj, ts: string, n: number, itemIds: string[]) {
+    if (ev.startsWith("Cmd") && ev !== "CmdDone" && ev !== "CmdRefused") {
+      s.commands.push({ ts, ev, d, pending: true, line: n });
+      return;
+    }
+    switch (ev) {
+      case "CmdDone":
+      case "CmdRefused":
+        for (const c of s.commands) if (c.pending && c.ts === d.cmd_ts) c.pending = false;
+        return;
+      case "GoalAdded":
+        if (typeof d.goal === "string") s.goals[d.goal] = { id: d.goal, state: "open", text: str(d.text), rank: num(d.rank), ts };
+        return;
+      case "GoalDone": case "GoalFailed": case "GoalCancelled": {
+        if (typeof d.goal !== "string") return;
+        const g = (s.goals[d.goal] ??= { id: d.goal, state: "open", ts });
+        g.state = ev === "GoalDone" ? "done" : ev === "GoalFailed" ? "failed" : "cancelled";
+        g.ts = ts;
+        return;
+      }
+      case "PrioritySet":
+        if (typeof d.goal === "string") s.priority = d.goal;
+        return;
+      case "TaskAdded": {
+        if (typeof d.task !== "string") return;
+        delete s.tasks[d.task];
+        const t = task(d.task, ts);
+        t.goal = str(d.goal); t.title = str(d.title); t.rank = num(d.rank);
+        t.deps = strs(d.deps); t.owned_paths = strs(d.owned_paths); t.items = strs(d.items);
+        if (typeof d.state === "string" && TASK_STATES.includes(d.state) && d.state !== "waiting") t.state = d.state;
+        return;
+      }
+      case "TaskReady": setTask(d.task, "ready", ts); return;
+      case "TaskStarted": {
+        setTask(d.task, "running", ts);
+        if (typeof d.task === "string" && typeof d.run === "string") {
+          const key = `${d.task}/${d.run}`;
+          s.runs[key] = { key, task: d.task, run: d.run, open: true, ts, agent: str(d.agent), budget_min: num(d.budget_min) };
+        }
+        return;
+      }
+      case "TaskWaiting": {
+        const t = setTask(d.task, "waiting", ts);
+        if (t) { t.wait = d.on; t.waitTs = ts; t.waitLine = n; }
+        return;
+      }
+      case "TaskDone":
+        if (setTask(d.task, "done", ts)) s.marks.taskDone[d.task] = n;
+        return;
+      case "TaskFailed": setTask(d.task, "failed", ts); return;
+      case "TaskCancelled": setTask(d.task, "cancelled", ts); return;
+      case "RunEnded": case "RunLost": case "RunError": case "RunStopped": {
+        if (typeof d.task !== "string" || typeof d.run !== "string") return;
+        const key = `${d.task}/${d.run}`;
+        const r = (s.runs[key] ??= { key, task: d.task, run: d.run, open: true, ts });
+        r.open = false; r.endTs = ts; r.endEv = ev; r.status = str(d.status);
+        s.marks.runEnd[key] = n;
+        return;
+      }
+      case "HoldSet":
+        if (typeof d.scope === "string") s.holds[d.scope] = { scope: d.scope, end: str(d.end), ts };
+        return;
+      case "HoldEnded":
+        if (typeof d.scope === "string") delete s.holds[d.scope];
+        return;
+      case "OwnerItemQueued": case "OwnerItemSent": case "OwnerItemAnswered": case "OwnerItemWithdrawn": {
+        for (const id of itemIds) {
+          let it = s.items[id];
+          if (!it) it = s.items[id] = { id, state: "queued", ts };
+          if (ev === "OwnerItemQueued") {
+            Object.assign(it, { state: "queued", ts, kind: str(d.kind), title: str(d.title), place: str(d.place), minutes: num(d.minutes), goal: str(d.goal), task: str(d.task) });
+          } else if (ev === "OwnerItemSent") {
+            it.state = "sent"; it.sentTs = ts;
+          } else {
+            it.state = ev === "OwnerItemAnswered" ? "answered" : "withdrawn";
+            s.marks.itemClosed[id] = n;
+          }
+        }
+        return;
+      }
+      case "Note":
+        s.marks.notes.push({ line: n, d });
+        return;
+      default:
+        return;
+    }
+  }
+
+  return s;
+}
+

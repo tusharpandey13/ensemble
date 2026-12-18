@@ -1,0 +1,139 @@
+// ens CLI: argument parsing, exit codes, nothing else.
+import { buildLine, isObj, lineTooLong, quote, validateEvent, waitFilePaths } from "./src/events.ts";
+import type { Side } from "./src/events.ts";
+import { reduce } from "./src/reduce.ts";
+import type { State } from "./src/reduce.ts";
+import { check, filesToStat } from "./src/check.ts";
+import type { Facts } from "./src/check.ts";
+import { board } from "./src/board.ts";
+import { LedgerError, appendLine, confined, nowIso, readLines, statFile, writeBoard } from "./src/ledger.ts";
+
+const USAGE = `usage:
+  ens append <Event> '<json d>' [--by lead|backend]
+  ens state [--json]
+  ens check [--json] [--run-minutes N]
+  ens board [--write]
+  common: [--dir <path>]   (else $ENS_DIR, else the current directory)`;
+
+class Usage extends Error {}
+
+function parse(argv: string[], valued: string[], flags: string[]) {
+  const pos: string[] = [];
+  const opt: { [k: string]: string | true } = Object.create(null);
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith("--")) {
+      const k = a.slice(2);
+      if (valued.includes(k)) {
+        const v = argv[++i];
+        if (v === undefined) throw new Usage(`--${k} needs a value`);
+        opt[k] = v;
+      } else if (flags.includes(k)) opt[k] = true;
+      else throw new Usage(`unknown option ${quote(a)}`);
+    } else pos.push(a);
+  }
+  return { pos, opt };
+}
+
+function out(s: string) { process.stdout.write(s.endsWith("\n") ? s : s + "\n"); }
+
+function summary(s: State): string {
+  const count = (vals: { state: string }[]) => {
+    const c: { [k: string]: number } = {};
+    for (const v of vals) c[v.state] = (c[v.state] ?? 0) + 1;
+    const e = Object.entries(c);
+    return e.length ? e.map(([k, n]) => `${k}=${n}`).join(" ") : "none";
+  };
+  const open = Object.values(s.runs).filter((r) => r.open).map((r) => r.key);
+  return [
+    `lines: ${s.lines}`,
+    `goals: ${count(Object.values(s.goals))}`,
+    `tasks: ${count(Object.values(s.tasks))}`,
+    `runs open: ${open.length ? open.join(" ") : "none"}`,
+    `items: ${count(Object.values(s.items))}`,
+    `holds: ${Object.keys(s.holds).join(" ") || "none"}`,
+    `commands pending: ${s.commands.filter((c) => c.pending).length}`,
+    `backend last: ${s.backend.lastTs ?? "never"}`,
+    `bad lines: ${s.bad.length}`,
+  ].join("\n");
+}
+
+function load(dir: string, runMinutes?: number) {
+  const state = reduce(readLines(dir));
+  const files: { [k: string]: number | null } = Object.create(null);
+  for (const p of filesToStat(state)) files[p] = statFile(dir, p);
+  const facts: Facts = { now: nowIso(), runMinutes, files };
+  return { state, facts, anomalies: check(state, facts) };
+}
+
+function main(argv: string[]): number {
+  const [cmd, ...rest] = argv;
+  if (!cmd || cmd === "--help" || cmd === "-h") { out(USAGE); return cmd ? 0 : 2; }
+  const { pos, opt } = parse(rest, ["dir", "by", "run-minutes"], ["json", "write"]);
+  const dir = typeof opt.dir === "string" ? opt.dir : process.env.ENS_DIR || ".";
+
+  switch (cmd) {
+    case "append": {
+      if (pos.length !== 2) throw new Usage("append takes <Event> and '<json d>'");
+      const by = typeof opt.by === "string" ? opt.by : "backend";
+      let d: unknown;
+      try { d = JSON.parse(pos[1]); } catch { return reject(`d: not valid JSON: ${quote(pos[1])}`); }
+      const err = validateEvent(by, pos[0], d);
+      if (err) return reject(err);
+      if (!isObj(d)) return reject("d: must be a JSON object");
+      for (const p of waitFilePaths(d.on)) {
+        if (!confined(dir, p)) return reject(`d.on.file: must stay inside ENS_DIR, got ${quote(p)}`);
+      }
+      const line = buildLine(nowIso(), by as Side, pos[0], d);
+      if (lineTooLong(line)) return reject("line: longer than 16 KiB; shorten the text fields");
+      appendLine(dir, line);
+      out(line);
+      return 0;
+    }
+    case "state": {
+      const { state } = load(dir);
+      out(opt.json ? JSON.stringify(state) : summary(state));
+      return 0;
+    }
+    case "check": {
+      let rm: number | undefined;
+      if (typeof opt["run-minutes"] === "string") {
+        rm = Number(opt["run-minutes"]);
+        if (!Number.isFinite(rm) || rm <= 0) throw new Usage("--run-minutes needs a positive number");
+      }
+      const { anomalies } = load(dir, rm);
+      if (opt.json) out(JSON.stringify(anomalies));
+      else for (const a of anomalies) out(`${a.severity} ${a.code} ${a.subject} ${a.detail}`);
+      return anomalies.some((a) => a.severity === "error") ? 1 : 0;
+    }
+    case "board": {
+      const { state, facts, anomalies } = load(dir);
+      const text = board(state, anomalies, facts.now);
+      if (opt.write) writeBoard(dir, text);
+      else out(text);
+      return 0;
+    }
+    default:
+      throw new Usage(`unknown command ${quote(cmd)}`);
+  }
+}
+
+function reject(msg: string): number {
+  process.stderr.write(`ens: rejected: ${msg}\n`);
+  return 2;
+}
+
+try {
+  process.exitCode = main(process.argv.slice(2));
+} catch (e) {
+  if (e instanceof Usage) {
+    process.stderr.write(`ens: ${e.message}\n${USAGE}\n`);
+    process.exitCode = 2;
+  } else if (e instanceof LedgerError) {
+    process.stderr.write(`ens: ${e.message}\n`);
+    process.exitCode = 3;
+  } else {
+    process.stderr.write(`ens: internal error: ${quote((e as Error)?.message ?? e)}\n`);
+    process.exitCode = 3;
+  }
+}

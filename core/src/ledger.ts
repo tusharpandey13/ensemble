@@ -1,0 +1,195 @@
+// The only module that touches the clock or the disk. Everything stays inside ENS_DIR.
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+export class LedgerError extends Error {}
+
+const LOCK_WAIT_MS = 5000;
+const LOCK_RETRY_MS = 20;
+const LOCK_STALE_MS = 10_000;
+
+/** Local time with offset, seconds precision: 2026-12-18T10:59:37+05:30. */
+export function nowIso(date: Date = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  const off = -date.getTimezoneOffset();
+  const sign = off >= 0 ? "+" : "-";
+  const a = Math.abs(off);
+  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}T${p(date.getHours())}:${p(date.getMinutes())}:${p(date.getSeconds())}${sign}${p(Math.floor(a / 60))}:${p(a % 60)}`;
+}
+
+function realDir(dir: string): string {
+  try {
+    const r = fs.realpathSync(dir);
+    if (!fs.statSync(r).isDirectory()) throw new Error("not a directory");
+    return r;
+  } catch (e) {
+    throw new LedgerError(`ENS_DIR ${JSON.stringify(dir)} is not a usable directory`);
+  }
+}
+
+function inside(root: string, p: string): boolean {
+  const rel = path.relative(root, p);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+/** Resolve the ledger path; refuse a ledger that is a symlink leading outside ENS_DIR. */
+function ledgerPath(dir: string): string {
+  const root = realDir(dir);
+  const p = path.join(root, "ledger.jsonl");
+  try {
+    if (!inside(root, fs.realpathSync(p))) throw new LedgerError("ledger.jsonl resolves outside ENS_DIR");
+  } catch (e) {
+    if (e instanceof LedgerError) throw e;
+    // missing file: fine
+  }
+  return p;
+}
+
+/** Lines of the ledger (no trailing empty element). A missing ledger is empty. */
+export function readLines(dir: string): string[] {
+  const p = ledgerPath(dir);
+  let text: string;
+  try {
+    text = fs.readFileSync(p, "utf8");
+  } catch (e: any) {
+    if (e?.code === "ENOENT") return [];
+    throw new LedgerError(`cannot read ledger: ${e?.code ?? e}`);
+  }
+  if (text === "") return [];
+  const lines = text.split("\n");
+  if (lines[lines.length - 1] === "") lines.pop();
+  return lines;
+}
+
+/** mtime in ms of a file inside ENS_DIR, or null when absent or outside. */
+export function statFile(dir: string, rel: string): number | null {
+  try {
+    const root = realDir(dir);
+    const r = fs.realpathSync(path.resolve(root, rel));
+    if (!inside(root, r)) return null;
+    return fs.statSync(r).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
+/** True when a file wait path stays inside ENS_DIR after resolving `..` and symlinks (absent file: parent checked). */
+export function confined(dir: string, rel: string): boolean {
+  try {
+    const root = realDir(dir);
+    const full = path.resolve(root, rel);
+    if (!inside(root, full)) return false;
+    let probe = full;
+    for (;;) {
+      try { return inside(root, fs.realpathSync(probe)); } catch (e: any) {
+        if (e?.code !== "ENOENT") return false;
+        const up = path.dirname(probe);
+        if (up === probe) return false;
+        probe = up;
+      }
+    }
+  } catch {
+    return false;
+  }
+}
+
+function sleep(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function pidAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (e: any) { return e?.code === "EPERM"; }
+}
+
+function breakIfStale(lock: string): boolean {
+  let st: fs.Stats;
+  try { st = fs.statSync(lock); } catch { return true; } // vanished: retry
+  if (Date.now() - st.mtimeMs < LOCK_STALE_MS) return false;
+  let pid = NaN;
+  try { pid = Number(fs.readFileSync(path.join(lock, "owner"), "utf8").split(/\s+/)[0]); } catch { /* no owner file */ }
+  if (Number.isInteger(pid) && pid > 0 && pidAlive(pid)) return false;
+  const aside = `${lock}.stale.${process.pid}.${Date.now()}`;
+  try {
+    fs.renameSync(lock, aside); // atomic: only one breaker wins
+  } catch {
+    return true;
+  }
+  try {
+    for (const f of fs.readdirSync(aside)) fs.unlinkSync(path.join(aside, f));
+    fs.rmdirSync(aside);
+  } catch { /* leftover is harmless */ }
+  process.stderr.write(`ens: broke stale ledger lock (holder pid ${Number.isInteger(pid) ? pid : "unknown"})\n`);
+  return true;
+}
+
+function withLock<T>(root: string, fn: () => T): T {
+  const lock = path.join(root, ".ledger.lock");
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      fs.mkdirSync(lock, { mode: 0o755 });
+      break;
+    } catch (e: any) {
+      if (e?.code !== "EEXIST") throw new LedgerError(`cannot create lock: ${e?.code ?? e}`);
+      if (breakIfStale(lock)) continue;
+      if (Date.now() >= deadline) throw new LedgerError("ledger lock busy for 5 s");
+      sleep(LOCK_RETRY_MS);
+    }
+  }
+  try {
+    try { fs.writeFileSync(path.join(lock, "owner"), `${process.pid} ${Date.now()}\n`, { mode: 0o644 }); } catch { /* best effort */ }
+    return fn();
+  } finally {
+    try { fs.unlinkSync(path.join(lock, "owner")); } catch { /* ignore */ }
+    try { fs.rmdirSync(lock); } catch { /* ignore */ }
+  }
+}
+
+/** Append one line under the lock: repair a torn tail, one O_APPEND write, fsync. */
+export function appendLine(dir: string, line: string): void {
+  const p = ledgerPath(dir);
+  const root = path.dirname(p);
+  withLock(root, () => {
+    let prefix = "";
+    try {
+      const st = fs.statSync(p);
+      if (st.size > 0) {
+        const rfd = fs.openSync(p, "r");
+        try {
+          const b = Buffer.alloc(1);
+          fs.readSync(rfd, b, 0, 1, st.size - 1);
+          if (b[0] !== 0x0a) prefix = "\n";
+        } finally { fs.closeSync(rfd); }
+      }
+    } catch (e: any) {
+      if (e?.code !== "ENOENT") throw new LedgerError(`cannot stat ledger: ${e?.code ?? e}`);
+    }
+    const buf = Buffer.from(prefix + line + "\n", "utf8");
+    let fd: number;
+    try {
+      fd = fs.openSync(p, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT, 0o644);
+    } catch (e: any) {
+      throw new LedgerError(`cannot open ledger: ${e?.code ?? e}`);
+    }
+    try {
+      const n = fs.writeSync(fd, buf);
+      if (n !== buf.length) throw new LedgerError("short write to ledger");
+      fs.fsyncSync(fd);
+    } finally { fs.closeSync(fd); }
+  });
+}
+
+/** Replace BOARD.md atomically: temp file in the same folder, then rename. */
+export function writeBoard(dir: string, text: string): string {
+  const root = realDir(dir);
+  const target = path.join(root, "BOARD.md");
+  const tmp = path.join(root, `.BOARD.md.${process.pid}.${Date.now()}.tmp`);
+  try {
+    fs.writeFileSync(tmp, text, { mode: 0o644, flag: "wx" });
+    fs.renameSync(tmp, target);
+  } catch (e: any) {
+    try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+    throw new LedgerError(`cannot write board: ${e?.code ?? e}`);
+  }
+  return target;
+}
