@@ -11,8 +11,15 @@ export type Goal = { id: string; state: string; text?: string; rank?: number; ts
 export type PrioSet = { goal: string; line: number; ts: string; rate?: number; profile?: string; date?: string; subOrder?: string[]; why?: string; cmdTs?: string };
 export type Milestone = { id: string; goal: string; outcome?: string; check?: string; ts: string; line: number; reached?: { ts: string; line: number; evidence?: string } };
 export type Review = { goal: string; outcome: string; ts: string; line: number; why?: string };
+/** A goal shelved: held, cancelled, or done without its final milestone. `hold` is recorded for a HoldSet scoped to the goal id. */
+export type Shelved = { goal: string; ts: string; line: number; how: "hold" | "cancel" | "done-without-milestone" };
+/** A rate lowered by a PrioritySet. */
+export type Lowered = { goal: string; ts: string; line: number; from: number; to: number };
 export type Prio = {
   sets: PrioSet[];
+  reachedAt: Dict<string[]>; // goal -> ts of every MilestoneReached, in ledger order
+  shelved: Shelved[];
+  lowered: Lowered[];
   milestones: Dict<Milestone[]>; // goal -> milestones in first-set order
   lastReached: Dict<string>; // goal -> ts of its latest MilestoneReached
   noteReached: Dict<string>; // goal -> ts of its latest Note {"kind":"milestone-reached","goal":...}; the board reads it, ranking does not
@@ -74,7 +81,7 @@ const BACKWARDS_MS = 5 * 60 * 1000;
 export function emptyState(): State {
   return {
     lines: 0, goals: dict(), tasks: dict(), runs: dict(), items: dict(), holds: dict(),
-    commands: [], defaults: [], priority: null, prio: { sets: [], milestones: dict(), lastReached: dict(), noteReached: dict(), owners: dict(), reviews: [], used: false }, backend: { lastTs: null, lastTickTs: null },
+    commands: [], defaults: [], priority: null, prio: { sets: [], reachedAt: dict(), shelved: [], lowered: [], milestones: dict(), lastReached: dict(), noteReached: dict(), owners: dict(), reviews: [], used: false }, backend: { lastTs: null, lastTickTs: null },
     bad: [], bypass: [], backwards: [],
     marks: { taskDone: dict(), itemClosed: dict(), runEnd: dict(), sittingStepDone: dict(), judged: [], notes: [] },
   };
@@ -197,6 +204,11 @@ export function reduce(lines: string[]): State {
         const g = (s.goals[d.goal] ??= { id: d.goal, state: "open", ts });
         g.state = ev === "GoalDone" ? "done" : ev === "GoalFailed" ? "failed" : "cancelled";
         g.ts = ts;
+        if (ev === "GoalCancelled") s.prio.shelved.push({ goal: d.goal, ts, line: n, how: "cancel" });
+        else if (ev === "GoalDone") {
+          const ms = s.prio.milestones[d.goal] ?? [];
+          if (ms.length === 0 || !ms[ms.length - 1].reached) s.prio.shelved.push({ goal: d.goal, ts, line: n, how: "done-without-milestone" });
+        }
         return;
       }
       case "PrioritySet":
@@ -204,6 +216,11 @@ export function reduce(lines: string[]): State {
           s.priority = d.goal;
           if (typeof d.rate === "number" || typeof d.profile === "string" || Array.isArray(d.sub_order)) {
             s.prio.used = true;
+            if (typeof d.rate === "number") {
+              let prev: number | undefined;
+              for (const x of s.prio.sets) if (x.goal === d.goal && x.rate !== undefined) prev = x.rate;
+              if (prev !== undefined && d.rate < prev) s.prio.lowered.push({ goal: d.goal, ts, line: n, from: prev, to: d.rate });
+            }
             s.prio.sets.push({ goal: d.goal, line: n, ts, rate: num(d.rate), profile: str(d.profile), date: str(d.date), subOrder: Array.isArray(d.sub_order) ? strs(d.sub_order) : undefined, why: str(d.why), cmdTs: str(d.cmd_ts) });
           }
         }
@@ -221,6 +238,7 @@ export function reduce(lines: string[]): State {
         if (typeof d.goal !== "string" || typeof d.milestone !== "string") return;
         s.prio.used = true;
         s.prio.lastReached[d.goal] = ts;
+        (s.prio.reachedAt[d.goal] ??= []).push(ts);
         const m = s.prio.milestones[d.goal]?.find((x) => x.id === d.milestone);
         if (m && !m.reached) m.reached = { ts, line: n, evidence: str(d.evidence) };
         return;
@@ -276,7 +294,10 @@ export function reduce(lines: string[]): State {
         return;
       }
       case "HoldSet":
-        if (typeof d.scope === "string") s.holds[d.scope] = { scope: d.scope, end: str(d.end), ts };
+        if (typeof d.scope === "string") {
+          s.holds[d.scope] = { scope: d.scope, end: str(d.end), ts };
+          if (/^G\d+$/.test(d.scope)) s.prio.shelved.push({ goal: d.scope, ts, line: n, how: "hold" });
+        }
         return;
       case "HoldEnded":
         if (typeof d.scope === "string") delete s.holds[d.scope];
@@ -323,5 +344,16 @@ export function reduce(lines: string[]): State {
   }
 
   return s;
+}
+
+/** Is the goal held now: a hold on its id or on `all` that has not reached its end. */
+export function isHeld(state: State, goal: string, nowMs: number): boolean {
+  for (const scope of [goal, "all"]) {
+    const h = state.holds[scope];
+    if (!h) continue;
+    const end = parseTs(h.end);
+    if (end === null || nowMs < end) return true;
+  }
+  return false;
 }
 

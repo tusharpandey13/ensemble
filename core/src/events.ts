@@ -220,6 +220,13 @@ export function waitPins(on: unknown): { step: string; was?: string }[] {
   return out;
 }
 
+/** Ledgers named by cross-ledger item waits inside `on`: [{item, ledger}]. */
+export function waitLedgers(on: unknown): string[] {
+  const out: string[] = [];
+  for (const w of waitParts(on)) if (isObj(w) && typeof w.item === "string" && typeof w.ledger === "string") out.push(w.ledger);
+  return out;
+}
+
 /** File paths named by file waits inside `on`. */
 export function waitFilePaths(on: unknown): string[] {
   const out: string[] = [];

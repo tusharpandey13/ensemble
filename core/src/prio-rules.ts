@@ -17,6 +17,7 @@ export type Need = "no" | "scan" | "yes";
  */
 export function needsState(by: By, name: string, d: Obj): Need {
   if (name === "GoalOwnerSet" || name === "PriorityReviewed" || name === "MilestoneSet" || name === "MilestoneReached") return "yes";
+  if (name === "OwnerItemQueued") return d.for !== undefined ? "yes" : "no";
   if (name === "GoalAdded") return d.kind !== undefined || d.serves !== undefined || d.owner_rank !== undefined ? "yes" : "no";
   if (name === "PrioritySet") return d.rate !== undefined || d.profile !== undefined || d.sub_order !== undefined ? "yes" : "no";
   if (OWNED_EVENTS.has(name)) return by.startsWith("backend:") ? "yes" : "scan";
@@ -81,6 +82,16 @@ export function prioCheck(by: By, name: string, d: Obj, state: State): string | 
   }
 
   switch (name) {
+    case "OwnerItemQueued": {
+      // A tap queued for a sub-program lives in this (the top) ledger, under the program goal on the chain.
+      const f = d.for as Obj;
+      const g = typeof d.goal === "string" ? state.goals[d.goal] : undefined;
+      if (!g || g.kind !== "program" || g.state !== "open" || !g.ledger) return `d.goal: ${quote(d.goal)} must be an open program goal of this ledger when "for" is given`;
+      const base = g.ledger.replace(/\/+$/, "");
+      const at = String(f.ledger).replace(/\/+$/, "");
+      if (at !== base && !at.startsWith(base + "/")) return `d.for.ledger: ${quote(f.ledger)} is not the ledger of ${d.goal} (${quote(g.ledger)}) or one inside it`;
+      return null;
+    }
     case "GoalAdded": {
       for (const h of Array.isArray(d.serves) ? d.serves : []) {
         const g = state.goals[h];

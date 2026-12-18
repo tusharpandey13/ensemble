@@ -2,7 +2,10 @@
 // The input is one reduced state and `now`, so a ranking across several ledgers can be built on top later.
 // Spec: core/SPEC.md "Prioritizer". Inputs are the reduced state and `now` (ISO time with offset).
 import { RE_GOAL, parseTs, waitParts, isObj } from "./events.ts";
+import { isHeld } from "./reduce.ts";
 import type { State, Task } from "./reduce.ts";
+import { neglectOverrides } from "./tree.ts";
+import type { Tree } from "./tree.ts";
 
 export const DEFAULT_TAU_H = 12;
 export const DEFAULT_RATE = 1;
@@ -34,6 +37,12 @@ export type Scored = {
 export type Ranking = { ranked: Scored[]; held: string[]; tau_hours: number; expedite: string | null };
 export type Opts = {
   tauHours?: number;
+  /** Read the ledger as it stood at `now`: ignore priority sets, milestones and goals dated after it. For looking back; the default is the whole ledger. */
+  asOf?: boolean;
+  /** The sub-ledgers of program goals, read by the caller: the header shows each program's top goal. */
+  tree?: Tree;
+  /** The worst open alarm code per goal, for the header's ALARM mark. */
+  alarmOf?: { [goal: string]: string };
   /** Neglect hours to use for a goal instead of its own ledger's (a program goal takes the maximum over its sub-ledger). The caller reduces other ledgers; this module never reads one. */
   neglectHours?: { [goal: string]: number };
 };
@@ -44,29 +53,31 @@ export function hasRate(g: { kind?: string; serves?: string[] }): boolean {
 }
 
 const goalNum = (id: string) => Number(id.slice(1)) || 0;
-const goalOfTask = (state: State, id: string): string | null => {
+export const goalOfTask = (state: State, id: string): string | null => {
   const t = state.tasks[id];
   if (t?.goal) return t.goal;
   const i = id.indexOf(".");
   return i > 0 && RE_GOAL.test(id.slice(0, i)) ? id.slice(0, i) : null;
 };
 
-/** Is the goal held now: a hold on its id or on `all` that has not reached its end. */
-function isHeld(state: State, goal: string, nowMs: number): boolean {
-  for (const scope of [goal, "all"]) {
-    const h = state.holds[scope];
-    if (!h) continue;
-    const end = parseTs(h.end);
-    if (end === null || nowMs < end) return true;
+/** The ts of the goal's latest MilestoneReached at or before `ms`, or null. */
+export function lastReachedAt(state: State, goal: string, ms: number): string | null {
+  let best: string | null = null;
+  let bestMs = -Infinity;
+  for (const t of state.prio.reachedAt[goal] ?? []) {
+    const m = parseTs(t);
+    if (m !== null && m <= ms && m >= bestMs) { best = t; bestMs = m; }
   }
-  return false;
+  return best;
 }
+
+export { isHeld } from "./reduce.ts";
 
 type Prio = { rate?: number; profile: "standard" | "expedite" | "fixed_date"; date?: string };
 
 /** Per goal: the latest rate and profile. An expedite is superseded by any later expedite on any goal, and then reads as if never written. */
-function priorities(state: State): { by: { [g: string]: Prio }; expedite: string | null } {
-  const sets = state.prio.sets;
+function priorities(state: State, until?: number): { by: { [g: string]: Prio }; expedite: string | null } {
+  const sets = until === undefined ? state.prio.sets : state.prio.sets.filter((p) => (parseTs(p.ts) ?? 0) <= until);
   let newestExp = -1;
   for (const p of sets) if (p.profile === "expedite" && p.line > newestExp) newestExp = p.line;
   const by: { [g: string]: Prio } = Object.create(null);
@@ -145,17 +156,17 @@ export function goalCycles(state: State): string[][] {
 export function score(state: State, now: string, opts: Opts = {}): Ranking {
   const nowMs = parseTs(now) ?? 0;
   const tau = opts.tauHours !== undefined && opts.tauHours > 0 ? opts.tauHours : DEFAULT_TAU_H;
-  const { by: prios, expedite: exp } = priorities(state);
+  const { by: prios, expedite: exp } = priorities(state, opts.asOf ? nowMs : undefined);
   const e = edges(state);
 
-  const live = Object.values(state.goals).filter((g) => g.state === "open");
+  const live = Object.values(state.goals).filter((g) => g.state === "open" && !(opts.asOf && (parseTs(g.opened ?? g.ts) ?? 0) > nowMs));
   const held: string[] = [];
   const base: { [g: string]: Omit<Scored, "rank" | "r_eff" | "via" | "expedite"> } = Object.create(null);
   for (const g of live) {
     if (isHeld(state, g.id, nowMs)) { held.push(g.id); continue; }
     const unrated = !hasRate(g);
     const p = prios[g.id];
-    const last = state.prio.lastReached[g.id] ?? null;
+    const last = opts.asOf ? lastReachedAt(state, g.id, nowMs) : state.prio.lastReached[g.id] ?? null;
     const sinceMs = parseTs(last) ?? parseTs(g.opened ?? g.ts) ?? nowMs;
     const own = Math.max(0, (nowMs - sinceMs) / H);
     const neglect = opts.neglectHours && typeof opts.neglectHours[g.id] === "number" ? Math.max(0, opts.neglectHours[g.id]) : own;
@@ -209,7 +220,7 @@ export function score(state: State, now: string, opts: Opts = {}): Ranking {
 
 // ---- time helpers ----------------------------------------------------------------------------------------------
 
-function offsetMin(now: string): number {
+export function offsetMin(now: string): number {
   const m = /([+-])(\d\d):(\d\d)$/.exec(now);
   return m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0;
 }
@@ -290,6 +301,16 @@ function topShare(state: State, top: string, nowMs: number): number | null {
   return all === 0 ? null : mine / all;
 }
 
+/** `top G2 checkout, no outcome 30h`: a program's own top goal and how long it has had no outcome. Null when the sub-ledger was not read. */
+function programTop(sub: Tree["subs"][string] | undefined, now: string, nowMs: number): string | null {
+  if (!sub) return null;
+  if (sub.status !== "ok" || !sub.state) return "UNREADABLE sub-ledger";
+  const r = score(sub.state, now, { tauHours: sub.tauHours, neglectHours: neglectOverrides(sub.state, sub.tree, nowMs) });
+  const t = r.ranked[0];
+  if (!t) return "no open goals";
+  return `top ${t.goal} ${short(t.text ?? "", 10)}, ${t.last_outcome === null || t.neglect_h >= NO_OUTCOME_H ? `no outcome ${hours(t.neglect_h)}` : `outcome ${hours(t.neglect_h)} ago`}`;
+}
+
 export const FOCUS_MAX_LINES = 6;
 
 /** The turn header for an agent: `leader`, `backend` (the remainder backend) or `backend:<goal>`. At most 6 lines. Null when the agent id is not one of those. */
@@ -310,11 +331,17 @@ export function focus(state: State, agent: string, now: string, opts: Opts = {})
       const owner = s.owner === "backend" ? "remainder" : s.owner;
       const mark = s.expedite ? "!" : " ";
       let line: string;
-      if (s.kind === "internal" || s.rate === null) line = `${s.rank} ${s.goal}${mark}${name} via ${s.via ?? "-"}`.padEnd(46) + owner;
+      const sub = opts.tree?.subs[s.goal];
+      const alarm = opts.alarmOf?.[s.goal] ? `  ALARM ${opts.alarmOf[s.goal]}` : "";
+      if (s.kind === "program") {
+        const tt = programTop(sub, now, nowMs);
+        const stale = s.neglect_h >= NO_OUTCOME_H;
+        line = `${s.rank} ${s.goal}${mark}${name} ${s.rate === null ? "via " + (s.via ?? "-") : fix1(s.r_eff).padStart(5)}  ${tt ?? (stale ? `no outcome ${hours(s.neglect_h)}` : `outcome ${hours(s.neglect_h)} ago`)}${alarm}`.padEnd(46) + (s.rate !== null && s.via ? `via ${s.via}  ` : "") + owner;
+      } else if (s.kind === "internal" || s.rate === null) line = `${s.rank} ${s.goal}${mark}${name} via ${s.via ?? "-"}`.padEnd(46) + owner;
       else {
         const stale = s.last_outcome === null || s.neglect_h >= NO_OUTCOME_H;
         const age = stale ? `no outcome ${hours(s.neglect_h)}` : `outcome ${hours(s.neglect_h)} ago`;
-        line = `${s.rank} ${s.goal}${mark}${name} ${fix1(s.r_eff).padStart(5)}  ${age}`.padEnd(46) + (s.via ? `via ${s.via}  ` : "") + owner;
+        line = `${s.rank} ${s.goal}${mark}${name} ${fix1(s.r_eff).padStart(5)}  ${age}${alarm}`.padEnd(46) + (s.via ? `via ${s.via}  ` : "") + owner;
       }
       return s.rank === 1 && wc ? [line.trimEnd(), `     waits: ${wc}`] : [line.trimEnd()];
     });
@@ -363,7 +390,7 @@ export function focus(state: State, agent: string, now: string, opts: Opts = {})
 }
 
 /** The ranking as a table, one line per goal. */
-export function rankText(r: Ranking): string {
+export function rankText(r: Ranking, tree?: Tree, now?: string): string {
   const lines = ["rank goal  kind      rate  neglect  r      r_eff  via   owner       name"];
   for (const s of r.ranked) {
     lines.push([
@@ -371,7 +398,7 @@ export function rankText(r: Ranking): string {
       (s.rate === null ? "-" : fix1(s.rate) + (s.rate_source === "default" ? "*" : "")).padEnd(5),
       hours(s.neglect_h).padEnd(8), fix1(s.r).padEnd(6), fix1(s.r_eff).padEnd(6), (s.via ?? "").padEnd(5),
       (s.owner === "backend" ? "remainder" : s.owner).padEnd(11),
-      (s.expedite ? "EXPEDITE " : s.profile === "fixed_date" ? "FIXED " : "") + (s.kind === "program" ? "[prog] " : "") + short(s.text, 40),
+      (s.expedite ? "EXPEDITE " : s.profile === "fixed_date" ? "FIXED " : "") + (s.kind === "program" ? "[prog] " : "") + short(s.text, 40) + (s.kind === "program" && tree && now ? ` | ${programTop(tree.subs[s.goal], now, parseTs(now) ?? 0)}` : ""),
     ].join(" ").trimEnd());
   }
   if (r.held.length) lines.push(`held (no score): ${r.held.join(" ")}`);

@@ -1,13 +1,16 @@
 // ens CLI: argument parsing, exit codes, nothing else.
-import { buildLine, crossCheck, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, quote, validateEvent, waitFilePaths, waitPins } from "./src/events.ts";
+import { buildLine, crossCheck, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, parseTs, quote, validateEvent, waitFilePaths, waitLedgers, waitPins } from "./src/events.ts";
 import { reduce } from "./src/reduce.ts";
 import type { State } from "./src/reduce.ts";
 import { check, filesToStat, needsPins } from "./src/check.ts";
 import type { Facts } from "./src/check.ts";
 import { board } from "./src/board.ts";
 import { focus, rankText, score } from "./src/priority.ts";
+import { alarmSet, nextDeadline } from "./src/alarms.ts";
+import { loadTree, neglectOverrides } from "./src/tree.ts";
+import type { Tree } from "./src/tree.ts";
 import { ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
-import { LedgerError, appendLine, confined, nowIso, readConfig, readLines, readPinsFile, requireLedger, statFile, writeBoard } from "./src/ledger.ts";
+import { LedgerError, appendLine, confined, nowIso, readConfig, readLines, readOther, readPinsFile, requireLedger, statFile, treeIo, writeBoard } from "./src/ledger.ts";
 
 const USAGE = `usage:
   ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]
@@ -16,6 +19,7 @@ const USAGE = `usage:
   ens board [--write]
   ens rank [--json]
   ens focus --agent <leader|backend|backend:Gn>
+  ens next-deadline [--json]
   ens append --help | ens append <Event> --help   (events, writers, fields)
   common: [--dir <path>]   (else $ENS_DIR, else the current directory)`;
 
@@ -62,14 +66,34 @@ function summary(s: State): string {
   ].join("\n");
 }
 
+/** The other ledgers a state needs: the sub-ledgers of its program goals, and the ledgers its item waits point at. */
+function otherLedgers(dir: string, state: State, cfg: ReturnType<typeof readConfig>): { tree?: Tree; remote?: { [ledger: string]: State | null } } {
+  const out: { tree?: Tree; remote?: { [ledger: string]: State | null } } = {};
+  if (Object.values(state.goals).some((g) => g.kind === "program" && g.state === "open")) {
+    const io = treeIo(dir, cfg);
+    out.tree = loadTree(state, io, [io.real(dir)]);
+  }
+  const ledgers = new Set<string>();
+  for (const t of Object.values(state.tasks)) if (t.state === "waiting") for (const l of waitLedgers(t.wait)) ledgers.add(l);
+  if (ledgers.size > 0) {
+    out.remote = Object.create(null);
+    for (const l of ledgers) { const lines = readOther(dir, l, cfg); out.remote![l] = lines ? reduce(lines) : null; }
+  }
+  return out;
+}
+
+const needsOthers = (state: State) =>
+  Object.values(state.goals).some((g) => g.kind === "program" && g.state === "open") ||
+  Object.values(state.tasks).some((t) => t.state === "waiting" && waitLedgers(t.wait).length > 0);
+
 function load(dir: string, runMinutes?: number, unsentMinutes?: number) {
   requireLedger(dir);
   const state = reduce(readLines(dir));
   const files: { [k: string]: number | null } = Object.create(null);
   const paths = filesToStat(state);
-  const cfg = paths.length > 0 || needsPins(state) ? readConfig(dir) : null;
+  const cfg = paths.length > 0 || needsPins(state) || state.prio.used || needsOthers(state) ? readConfig(dir) : null;
   for (const p of paths) files[p] = statFile(dir, p, cfg);
-  const facts: Facts = { now: nowIso(), runMinutes, unsentMinutes, files, pins: needsPins(state) ? readPinsFile(cfg) : null, pinsPath: cfg?.pins };
+  const facts: Facts = { now: nowIso(), runMinutes, unsentMinutes, files, pins: needsPins(state) ? readPinsFile(cfg) : null, pinsPath: cfg?.pins, tauHours: cfg?.tau_hours, ...otherLedgers(dir, state, cfg) };
   return { state, facts, anomalies: check(state, facts) };
 }
 
@@ -97,10 +121,14 @@ function main(argv: string[]): number {
       const err = validateEvent(by, pos[0], d, false, () => (ids ??= legacyIds(readLines(dir))), true);
       if (err) return reject(err);
       if (!isObj(d)) return reject("d: must be a JSON object");
-      const needCfg = waitFilePaths(d.on).some((p) => p.startsWith("/")) || waitPins(d.on).length > 0;
+      const forLedger = isObj(d.for) ? [String(d.for.ledger)] : [];
+      const needCfg = waitFilePaths(d.on).some((p) => p.startsWith("/")) || waitPins(d.on).length > 0 || waitLedgers(d.on).length > 0 || forLedger.length > 0;
       const cfg = needCfg ? readConfig(dir) : null;
       for (const p of waitFilePaths(d.on)) {
         if (!confined(dir, p, cfg)) return reject(`d.on.file: must stay inside ENS_DIR or a root listed in ENS_DIR/ens.config.json, got ${quote(p)}`);
+      }
+      for (const p of [...waitLedgers(d.on), ...forLedger]) {
+        if (!confined(dir, p, cfg)) return reject(`ledger: ${quote(p)} must lie inside ENS_DIR or a root listed in ENS_DIR/ens.config.json`);
       }
       if (waitPins(d.on).length > 0 && !cfg?.pins) return reject('d.on.pin: needs ENS_DIR/ens.config.json with {"pins":"<abs path of the pins file>"}; the file is missing or has no "pins"');
       const cross = crossCheck(pos[0], d, readLines(dir));
@@ -158,14 +186,33 @@ function main(argv: string[]): number {
     }
     case "rank": {
       requireLedger(dir);
-      const rk = score(reduce(readLines(dir)), nowIso(), { tauHours: readConfig(dir)?.tau_hours });
-      out(opt.json ? JSON.stringify(rk) : rankText(rk));
+      const st = reduce(readLines(dir));
+      const cfg = readConfig(dir);
+      const now = nowIso();
+      const tree = otherLedgers(dir, st, cfg).tree;
+      const rk = score(st, now, { tauHours: cfg?.tau_hours, neglectHours: tree ? neglectOverrides(st, tree, parseTs(now) ?? 0) : undefined });
+      out(opt.json ? JSON.stringify(rk) : rankText(rk, tree, now));
+      return 0;
+    }
+    case "next-deadline": {
+      requireLedger(dir);
+      const st = reduce(readLines(dir));
+      const cfg = readConfig(dir);
+      const o = otherLedgers(dir, st, cfg);
+      const nd = nextDeadline(st, nowIso(), { tauHours: cfg?.tau_hours, tree: o.tree, remote: o.remote });
+      out(opt.json ? JSON.stringify(nd) : nd.at ? `${nd.at} ${nd.why}` : "none");
       return 0;
     }
     case "focus": {
       if (typeof opt.agent !== "string") throw new Usage("focus needs --agent <leader|backend|backend:Gn>");
       requireLedger(dir);
-      const lines = focus(reduce(readLines(dir)), opt.agent, nowIso(), { tauHours: readConfig(dir)?.tau_hours });
+      const st = reduce(readLines(dir));
+      const cfg = readConfig(dir);
+      const now = nowIso();
+      const tree = otherLedgers(dir, st, cfg).tree;
+      const alarmOf: { [g: string]: string } = {};
+      if (st.prio.used) for (const a of alarmSet(st, now, { tauHours: cfg?.tau_hours, tree }).alarms) if (a.goal && !alarmOf[a.goal]) alarmOf[a.goal] = a.code;
+      const lines = focus(st, opt.agent, now, { tauHours: cfg?.tau_hours, neglectHours: tree ? neglectOverrides(st, tree, parseTs(now) ?? 0) : undefined, tree, alarmOf });
       if (!lines) throw new Usage(`--agent must be leader, backend or backend:<goal> like backend:G3, got ${quote(opt.agent)}`);
       out(lines.join("\n"));
       return 0;

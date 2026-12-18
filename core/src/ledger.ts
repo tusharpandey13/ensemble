@@ -2,6 +2,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { parsePins } from "./pins.ts";
+import type { Io } from "./tree.ts";
 
 export class LedgerError extends Error {}
 
@@ -278,4 +279,30 @@ export function writeBoard(dir: string, text: string): string {
     throw new LedgerError(`cannot write board: ${e?.code ?? e}`);
   }
   return target;
+}
+
+/** The reader the tree uses on the disk: sub-ledgers stay inside ENS_DIR or the configured roots, are read-only, and a symlinked or missing ledger is an error. */
+export function treeIo(topDir: string, cfg: Config | null): Io {
+  const realOr = (p: string) => { try { return fs.realpathSync(p); } catch { return p; } };
+  return {
+    read(d: string): string[] {
+      requireLedger(d);
+      return readLines(d);
+    },
+    confined: (d: string) => confined(topDir, d, cfg),
+    real: realOr,
+    tau(d: string): number | undefined { try { return readConfig(d)?.tau_hours; } catch { return undefined; } },
+    sleep,
+  };
+}
+
+/** One read of a ledger an item wait points at: its reduced lines, or null when it cannot be read or lies outside the roots. */
+export function readOther(topDir: string, d: string, cfg: Config | null): string[] | null {
+  try {
+    if (!confined(topDir, d, cfg)) return null;
+    requireLedger(d);
+    return readLines(d);
+  } catch {
+    return null;
+  }
 }

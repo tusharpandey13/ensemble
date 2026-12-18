@@ -2,6 +2,9 @@
 import { isObj, isUntypedWait, parseTs, waitParts, waitFilePaths, waitPins } from "./events.ts";
 import type { State, Task } from "./reduce.ts";
 import { goalCycles } from "./priority.ts";
+import { alarmSet, wakesLastHour, WAKE_CAP_PER_HOUR } from "./alarms.ts";
+import { subNeglect } from "./tree.ts";
+import type { Tree } from "./tree.ts";
 
 export type Anomaly = { severity: "error" | "warn"; code: string; subject: string; detail: string };
 export type Facts = {
@@ -11,6 +14,9 @@ export type Facts = {
   pins?: { [step: string]: string[] } | null; // step -> sha256 of each pins-file row; null/absent: no pins file configured
   unsentMinutes?: number; // default 30
   pinsPath?: string; // the configured pins file, for the message when it cannot be read
+  tauHours?: number; // the prioritizer's neglect time constant from the config
+  tree?: Tree; // the sub-ledgers of this ledger's program goals, read by the caller
+  remote?: { [ledger: string]: State | null }; // ledgers that item waits point at, by ENS_DIR; null when unreadable
 };
 
 const MIN = 60_000;
@@ -39,6 +45,12 @@ function leafHolds(w: unknown, t: Task, state: State, nowMs: number, facts: Fact
   if (!isObj(w)) return false;
   const after = t.waitLine;
   if (typeof w.task === "string") return (state.marks.taskDone[w.task] ?? 0) > after;
+  if (typeof w.item === "string" && typeof w.ledger === "string") {
+    // An item in another ledger: it holds once that ledger closed the item at or after this wait was written.
+    const closed = parseTs(facts.remote?.[w.ledger]?.items[w.item]?.closedTs);
+    const since = parseTs(t.waitTs);
+    return closed !== null && since !== null && closed >= since;
+  }
   if (typeof w.item === "string") return (state.marks.itemClosed[w.item] ?? 0) > after;
   if (typeof w.run === "string") return (state.marks.runEnd[w.run] ?? 0) > after;
   if (typeof w.pin === "string") {
@@ -143,6 +155,7 @@ function stalledGoals(state: State, nowMs: number, add: (s: Anomaly["severity"],
     if (t.goal && ["running", "ready", "waiting"].includes(t.state)) moving.add(t.goal);
   }
   for (const it of Object.values(state.items)) {
+    if (state.prio.used) continue; // nothing waits on the owner once the prioritizer is in use: a goal with no work is stalled whatever is sent
     if (it.state !== "sent") continue; // an item not yet on a card is nobody's wait
     if (it.goal) owned.add(it.goal);
     const tg = it.task ? state.tasks[it.task]?.goal : undefined;
@@ -151,7 +164,7 @@ function stalledGoals(state: State, nowMs: number, add: (s: Anomaly["severity"],
   for (const g of Object.values(state.goals)) {
     if (holdActive(state.holds.all, nowMs) || holdActive(state.holds[g.id], nowMs)) continue; // an owner hold stops the work on purpose
     if (g.state === "open" && !moving.has(g.id) && !owned.has(g.id)) {
-      add("error", "stalled-goal", g.id, "open goal with no running, ready or waiting task and no sent owner item");
+      add("error", "stalled-goal", g.id, state.prio.used ? "open goal with no running, ready or waiting task" : "open goal with no running, ready or waiting task and no sent owner item");
     }
   }
 }
@@ -166,13 +179,23 @@ const holdActive = (h: { end?: string } | undefined, nowMs: number): boolean => 
 const oneLine =(s: string) => s.replace(/\s+/g, " ").trim();
 
 /** A wait on a task, item or run that does not exist, or that closed at or before the wait line, can never hold. */
-function deadWaits(state: State, add: (s: Anomaly["severity"], c: string, subj: string, d: string) => void) {
+function deadWaits(state: State, add: (s: Anomaly["severity"], c: string, subj: string, d: string) => void, facts: Facts) {
   for (const t of Object.values(state.tasks)) {
     if (t.state !== "waiting") continue;
     for (const w of waitParts(t.wait)) {
       if (!isObj(w)) continue;
       let why: string | null = null;
       if (typeof w.task === "string") why = deadReason(w.task, state.tasks[w.task] !== undefined, state.marks.taskDone[w.task], t.waitLine);
+      else if (typeof w.item === "string" && typeof w.ledger === "string") {
+        const r = facts.remote?.[w.ledger];
+        if (r) { // an unreadable ledger is the tree's finding, not a dead wait
+          const it = r.items[w.item];
+          const closed = parseTs(it?.closedTs);
+          const since = parseTs(t.waitTs);
+          if (!it) why = `${w.item} is unknown in ${w.ledger}`;
+          else if (closed !== null && since !== null && closed < since) why = `${w.item} was already closed in ${w.ledger} when the wait was recorded`;
+        }
+      }
       else if (typeof w.item === "string") why = deadReason(w.item, state.items[w.item] !== undefined, state.marks.itemClosed[w.item], t.waitLine);
       else if (typeof w.run === "string") why = deadReason(w.run, state.runs[w.run] !== undefined, state.marks.runEnd[w.run], t.waitLine);
       if (why) add("error", "dead-wait", t.id, `wait ${describeWait(t.wait)} can never hold: ${why}`);
@@ -202,6 +225,7 @@ function idleWithWork(state: State, nowMs: number, add: Add) {
   // quiet: nobody can do anything until the world changes (a sent item, a later time, a pin, file, note or sitting step, a task that is itself quiet)
   const quietLeaf = (w: unknown): boolean => {
     if (!isObj(w)) return false;
+    if (typeof w.item === "string" && typeof w.ledger === "string") return true; // an item in the top ledger: the owner's tap, quiet here
     if (typeof w.item === "string") {
       const st = state.items[w.item]?.state;
       return st === "sent" || st === "queued"; // a queued item is the lead's to send: unsent-item reports it once it is older than its limit
@@ -266,6 +290,35 @@ function budgetCaps(state: State, add: Add) {
   }
 }
 
+/** Tree states, alarms and the wake-rate cap. */
+function prioChecks(state: State, facts: Facts, add: Add) {
+  const nowMs = parseTs(facts.now) ?? 0;
+  const tree = facts.tree;
+  if (tree) {
+    const walk = (t: Tree, st: State, prefix: string) => {
+      for (const sub of Object.values(t.subs)) {
+        if (st.goals[sub.goal]?.state !== "open") continue;
+        const name = `${prefix}${sub.goal}`;
+        if (sub.status === "cycle") add("error", "ledger-cycle", name, `${sub.goal} points at a ledger that is already above it in the tree (${sub.ledger.slice(0, 80)}); a tree of ledgers has no cycle`);
+        else if (sub.status === "depth") add("error", "ledger-depth", name, `${sub.goal}'s sub-ledger would be more than 3 ledgers deep (${sub.ledger.slice(0, 80)}); it is not read`);
+        else if (sub.status === "ok" && sub.state) {
+          if (subNeglect(sub, nowMs).eligible === 0) add("warn", "program-empty", name, `${sub.goal}'s sub-ledger has no open, unheld goal: close the program goal, or hold it with a why`);
+          walk(sub.tree, sub.state, `${name}/`);
+        }
+      }
+    };
+    walk(tree, state, "");
+  }
+  const set = alarmSet(state, facts.now, { tauHours: facts.tauHours, tree, remote: facts.remote });
+  for (const a of set.alarms) {
+    const woken = a.wakes.length > 0 ? `; woke ${a.wakes[a.wakes.length - 1].who} at ${a.wakes[a.wakes.length - 1].at}` : "";
+    add("error", a.code, a.subject, `${a.detail}${woken}`);
+  }
+  for (const [g, ws] of Object.entries(wakesLastHour(set.alarms, nowMs))) {
+    if (ws.length > WAKE_CAP_PER_HOUR) add("error", "wake-rate", g, `${ws.length} wakes for ${g} in the last hour (limit ${WAKE_CAP_PER_HOUR}): the alarms are storming`);
+  }
+}
+
 export function check(state: State, facts: Facts): Anomaly[] {
   const out: Anomaly[] = [];
   const add = (severity: Anomaly["severity"], code: string, subject: string, detail: string) =>
@@ -277,7 +330,7 @@ export function check(state: State, facts: Facts): Anomaly[] {
     if (t.state !== "waiting") continue;
     if (waitHolds(t, state, facts)) add("error", "cleared-wait", t.id, `wait ${describeWait(t.wait)} holds but the task is still waiting`);
   }
-  try { deadWaits(state, add); } catch (e) { add("error", "check-failed", "dead-wait", String((e as Error)?.message ?? e).slice(0, 100)); }
+  try { deadWaits(state, add, facts); } catch (e) { add("error", "check-failed", "dead-wait", String((e as Error)?.message ?? e).slice(0, 100)); }
   try {
     for (const c of cycles(state)) add("error", "wait-cycle", c.join(","), `cycle of ${c.length} task${c.length === 1 ? "" : "s"}`);
   } catch (e) { add("error", "check-failed", "wait-cycle", String((e as Error)?.message ?? e).slice(0, 100)); }
@@ -312,6 +365,7 @@ export function check(state: State, facts: Facts): Anomaly[] {
   guard("idle-with-work", () => idleWithWork(state, nowMs, add));
   guard("budget-cap", () => budgetCaps(state, add));
   if (state.prio.used) guard("goal-cycle", () => { for (const c of goalCycles(state)) add("error", "goal-cycle", c.join(" -> "), "goals serve or block each other in a cycle; no goal can rank through it. Break one serves, wait or dep"); });
+  if (state.prio.used || facts.tree) guard("prioritizer", () => prioChecks(state, facts, add));
   if (!facts.pins && needsPins(state)) add("error", "check-failed", "pin-wait", facts.pinsPath ? `a task waits on a pin but the pins file ${facts.pinsPath} is not a readable regular file` : "a task waits on a pin but ens.config.json has no readable pins file");
   for (const n of state.bypass) add("error", "bypass", `line:${n}`, "line without v after the tool took over the ledger");
   for (const b of state.bad) add(b.legacy ? "warn" : "error", "bad-line", `line:${b.line}`, b.reason);
