@@ -156,6 +156,8 @@ Replay every parseable line in order. Lines that don't parse, or legacy lines th
 
 ## Anomalies (check)
 
+Budget: `check` on a live-size ledger (100 000 lines) stays under 2 s of CPU time (user+sys) on an unloaded run; wall time depends on machine load and is not part of the contract.
+
 | Code | Severity | When |
 |---|---|---|
 | `cleared-wait` | error | A waiting task's wait holds, and no later `TaskReady`, `TaskStarted` or `TaskCancelled` |

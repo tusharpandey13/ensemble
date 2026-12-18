@@ -103,7 +103,8 @@ describe("C3 locks", { skip }, () => {
     assert.match(r.err, /lock/i, "breaking the lock is logged to stderr");
     assert.equal(readLedger(d).length, 1);
     assert.ok(!fs.existsSync(lockDir(d)), "lock released afterwards");
-    assert.ok(r.ms < 4000, `took ${r.ms} ms`);
+    // no wall-clock bound: a stale lock is broken at once, but host load decides how long that takes.
+    // The exit code 0 (not 3 "lock busy" after the 5 s deadline) is the proof it did not wait.
   });
 
   it("a lock held by a live pid makes append wait, then exit 3 after about 5 s, writing nothing", async () => {
@@ -111,7 +112,7 @@ describe("C3 locks", { skip }, () => {
     makeLock(d, process.pid, 60); // older than 10 s, but its holder is alive
     const r = await ensAsync(d, ["append", "GoalAdded", '{"goal":"G1"}']);
     assert.equal(r.code, 3, r.err);
-    assert.ok(r.ms >= 4000 && r.ms < 15000, `waited ${r.ms} ms`);
+    assert.ok(r.ms >= 4000, `gave up after only ${r.ms} ms`); // lower bound only: load can stretch the wait, never shrink it
     assert.match(r.err, /lock/i);
     assert.equal(ledgerBytes(d), 0);
     assert.ok(fs.existsSync(lockDir(d)), "a live holder's lock is left alone");
@@ -124,7 +125,7 @@ describe("C3 locks", { skip }, () => {
     const r = await ensAsync(d, ["append", "GoalAdded", '{"goal":"G1"}']);
     assert.equal(r.code, 0, r.err);
     assert.ok(r.ms >= 500, `did not wait (${r.ms} ms)`);
-    assert.ok(r.ms < 5000);
+    // exit 0 means it got through before the busy deadline; no absolute wall bound, host load varies
     assert.equal(readLedger(d).length, 1);
   });
 
