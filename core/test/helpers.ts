@@ -43,7 +43,7 @@ export function ens(dir: string, args: string[], o: Opts = {}): Res {
   const [cmd, a] = launcher(args);
   const t0 = Date.now();
   const r = spawnSync(cmd, a, { env: childEnv(dir, o), cwd: o.cwd ?? dir, encoding: "utf8", timeout: 60000, maxBuffer: 64 << 20 });
-  return { code: r.status, signal: r.signal, out: r.stdout ?? "", err: r.stderr ?? "", ms: Date.now() - t0 };
+  return { code: r.status, signal: r.signal, out: r.stdout ?? "", err: (r.stderr ?? "") + (r.error ? String(r.error) : ""), ms: Date.now() - t0 };
 }
 
 export function ensAsync(dir: string, args: string[], o: Opts = {}): Promise<Res> {
