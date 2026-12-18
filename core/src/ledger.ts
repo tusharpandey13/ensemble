@@ -72,7 +72,7 @@ export function readLines(dir: string): string[] {
 }
 
 export type PrioMode = "off" | "warn" | "enforce";
-export type Config = { pins?: string; roots: string[]; transcripts: string[]; tau_hours?: number; prioritizer?: PrioMode; floors?: string };
+export type Config = { pins?: string; roots: string[]; transcripts: string[]; tau_hours?: number; prioritizer?: PrioMode; floors?: string; lineage_log?: string; results_dir?: string; seed_rules_ref?: string };
 /** The prioritizer setting of a ledger: "warn" when the config or the key is missing. */
 export const prioMode = (cfg: Config | null | undefined): PrioMode => cfg?.prioritizer ?? "warn";
 
@@ -86,7 +86,7 @@ export function readConfig(dir: string): Config | null {
   let o: unknown;
   try { o = JSON.parse(fs.readFileSync(p, "utf8")); } catch { throw new LedgerError("ens.config.json is not valid JSON"); }
   if (typeof o !== "object" || o === null || Array.isArray(o)) throw new LedgerError('ens.config.json must be an object like {"pins":"/abs/PINS.md","roots":["/abs/dir"]}');
-  for (const k of Object.keys(o)) if (k !== "pins" && k !== "roots" && k !== "tau_hours" && k !== "prioritizer" && k !== "transcripts" && k !== "floors") throw new LedgerError(`ens.config.json: unknown key ${JSON.stringify(k.slice(0, 40))}; allowed: pins, roots, transcripts, tau_hours, prioritizer, floors`);
+  for (const k of Object.keys(o)) if (k !== "pins" && k !== "roots" && k !== "tau_hours" && k !== "prioritizer" && k !== "transcripts" && k !== "floors" && k !== "lineage_log" && k !== "results_dir" && k !== "seed_rules_ref") throw new LedgerError(`ens.config.json: unknown key ${JSON.stringify(k.slice(0, 40))}; allowed: pins, roots, transcripts, tau_hours, prioritizer, floors, lineage_log, results_dir, seed_rules_ref`);
   const cfg: Config = { roots: [], transcripts: [] };
   if (Object.hasOwn(o, "pins")) {
     const v = (o as any).pins;
@@ -97,6 +97,17 @@ export function readConfig(dir: string): Config | null {
     const v = (o as any).floors;
     if (typeof v !== "string" || !path.isAbsolute(v)) throw new LedgerError("ens.config.json: floors must be an absolute path");
     cfg.floors = v;
+  }
+  for (const k of ["lineage_log", "results_dir"] as const) {
+    if (!Object.hasOwn(o, k)) continue;
+    const v = (o as any)[k];
+    if (typeof v !== "string" || !path.isAbsolute(v) || v.includes("\0")) throw new LedgerError(`ens.config.json: ${k} must be an absolute path`);
+    cfg[k] = v;
+  }
+  if (Object.hasOwn(o, "seed_rules_ref")) {
+    const v = (o as any).seed_rules_ref;
+    if (typeof v !== "string" || v.length > 300 || /[\r\n\0]/.test(v)) throw new LedgerError("ens.config.json: seed_rules_ref must be one line of at most 300 characters");
+    cfg.seed_rules_ref = v;
   }
   if (Object.hasOwn(o, "tau_hours")) {
     const v = (o as any).tau_hours;
@@ -677,3 +688,106 @@ export function replaceFile(full: string, text: string, mode: number): void {
     throw new LedgerError(`cannot write the sealed brief: ${e?.code ?? e}`);
   }
 }
+
+/** A brief or other text file inside ENS_DIR or a configured root, read for the seed: a plain file of at most 1 MiB, valid UTF-8. Throws LedgerError. */
+export function readConfinedText(dir: string, rel: string, cfg: Config | null, what: string): { text: string; sha256: string } {
+  if (!confined(dir, rel, cfg)) throw new LedgerError(`${what}: ${JSON.stringify(rel.slice(0, 200))} is outside ENS_DIR and the configured roots`);
+  const b = readPlain(path.resolve(realDir(dir), rel), SEAL_MAX);
+  if (!b) throw new LedgerError(`${what}: ${JSON.stringify(rel.slice(0, 200))} is not a readable plain file of at most 1 MiB`);
+  try { return { text: new TextDecoder("utf-8", { fatal: true }).decode(b), sha256: createHash("sha256").update(b).digest("hex") }; } catch { throw new LedgerError(`${what}: not valid UTF-8`); }
+}
+
+/** The latest result file of a run: `<results_dir>/<task>-<run>.json`, a plain file of at most `max` bytes; null when there is none (or no results_dir). */
+export function readResultFile(cfg: Config | null, task: string, run: string, max: number): { name: string; text: string } | null {
+  if (!cfg?.results_dir) return null;
+  const name = `${task}-${run}.json`;
+  const b = readPlain(path.join(cfg.results_dir, name), max);
+  if (!b) return null;
+  try { return { name, text: new TextDecoder("utf-8", { fatal: true }).decode(b) }; } catch { return null; }
+}
+
+const LOG_MAX = 32 * 1024 * 1024;
+const CURSOR_FILE = ".lineage-cursor";
+type Cursor = { file: string; dev: number; ino: number; offset: number; tail: string };
+
+/** Open a lineage log: an absolute regular file, no final symlink, never blocking. Throws LedgerError naming what is wrong. */
+function openLog(p: string): { fd: number; st: fs.Stats } {
+  let l: fs.Stats;
+  try { l = fs.lstatSync(p); } catch (e: any) { throw new LedgerError(`lineage_log ${JSON.stringify(p)}: cannot stat: ${e?.code ?? "error"}`); }
+  if (l.isSymbolicLink()) throw new LedgerError(`lineage_log ${JSON.stringify(p)} is a symlink; refused`);
+  if (!l.isFile()) throw new LedgerError(`lineage_log ${JSON.stringify(p)} is not a regular file; refused`);
+  let fd: number;
+  try { fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK); } catch (e: any) { throw new LedgerError(`lineage_log ${JSON.stringify(p)}: cannot open: ${e?.code ?? "error"}`); }
+  const st = fs.fstatSync(fd);
+  if (!st.isFile()) { fs.closeSync(fd); throw new LedgerError(`lineage_log ${JSON.stringify(p)} is not a regular file; refused`); }
+  return { fd, st };
+}
+
+function readAt(fd: number, pos: number, len: number): Buffer {
+  const buf = Buffer.alloc(len);
+  let n = 0;
+  while (n < len) {
+    const r = fs.readSync(fd, buf, n, len - n, pos + n);
+    if (r === 0) break;
+    n += r;
+  }
+  return buf.subarray(0, n);
+}
+
+const tailHash = (fd: number, offset: number) => {
+  const len = Math.min(256, offset);
+  return createHash("sha256").update(readAt(fd, offset - len, len)).digest("hex");
+};
+
+function readCursor(dir: string): Cursor | null {
+  try {
+    const p = path.join(realDir(dir), CURSOR_FILE);
+    const st = fs.lstatSync(p);
+    if (!st.isFile() || st.size > 4096) return null;
+    const o = JSON.parse(fs.readFileSync(p, "utf8"));
+    if (o && typeof o.file === "string" && Number.isInteger(o.dev) && Number.isInteger(o.ino) && Number.isInteger(o.offset) && o.offset >= 0 && typeof o.tail === "string") return o as Cursor;
+  } catch { /* none, or damaged: read from 0 */ }
+  return null;
+}
+
+function writeCursor(dir: string, c: Cursor): void {
+  try {
+    const root = realDir(dir);
+    const tmp = path.join(root, `.${CURSOR_FILE}.${process.pid}.${Date.now()}.tmp`);
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(c) + "\n", { mode: 0o644, flag: "wx" });
+      fs.renameSync(tmp, path.join(root, CURSOR_FILE));
+    } catch (e) {
+      try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+      throw e;
+    }
+  } catch { /* the cursor is only an optimisation */ }
+}
+
+export type LogRead = { rows: string[]; next: Cursor; fresh: boolean };
+
+/**
+ * The new complete lines of the configured lineage log. Starts at the cursor when the cursor still matches this file (same device, inode and the
+ * bytes just before its offset), else at 0. Reads at most 32 MiB; a last line with no newline yet is left for the next run.
+ */
+export function readLineageLog(dir: string, file: string): LogRead {
+  const { fd, st } = openLog(file);
+  try {
+    const c = readCursor(dir);
+    let from = 0;
+    if (c && c.file === file && c.dev === st.dev && c.ino === st.ino && c.offset <= st.size && (c.offset === 0 || tailHash(fd, c.offset) === c.tail)) from = c.offset;
+    const len = Math.min(st.size - from, LOG_MAX);
+    const buf = readAt(fd, from, len);
+    const end = buf.lastIndexOf(0x0a) + 1; // bytes up to the last newline
+    const text = buf.subarray(0, end).toString("utf8");
+    const rows = text === "" ? [] : text.split("\n").filter((l) => l.trim() !== "");
+    const offset = from + end;
+    return { rows, next: { file, dev: st.dev, ino: st.ino, offset, tail: offset === 0 ? "" : tailHash(fd, offset) }, fresh: from === 0 };
+  } finally { fs.closeSync(fd); }
+}
+
+/** Remember how far the log was read (best effort). */
+export function saveLineageCursor(dir: string, c: Cursor): void { writeCursor(dir, c); }
+
+/** Thrown by an append builder when there is nothing to write. */
+export class NothingToWrite extends Error {}

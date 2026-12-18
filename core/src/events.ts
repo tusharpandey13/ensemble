@@ -10,6 +10,8 @@ export const RE_TASK = /^G\d+\.[A-Z][A-Za-z0-9]*$/;
 export const RE_RUN = /^r\d+$/;
 export const RE_ITEM = /^I\d+$/;
 export const RE_TASK_RUN = /^G\d+\.[A-Z][A-Za-z0-9]*\/r\d+$/;
+export const RE_INSTANCE = /^G\d+\.[A-Z][A-Za-z0-9]*\/r\d+#\d+$/;
+export const RE_EVENT_ID = /^[A-Za-z0-9][A-Za-z0-9._\/#:@-]{0,199}$/;
 export const RE_STEP = /^[A-Z][0-9A-Za-z]{1,8}$/;
 export const RE_SHA = /^[0-9a-f]{64}$/;
 export const RE_SITTING = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -26,6 +28,10 @@ type Spec = { side: Side; req: Fields; opt: Fields; anyFields: boolean };
 function mk(side: Side, req: Fields = {}, opt: Fields = {}, anyFields = false): Spec {
   return { side, req, opt, anyFields };
 }
+/** Written by the backend or the lead (the lead writes no other non-Cmd event). */
+export const EITHER_SIDE = new Set(["TamperAcknowledged", "LineageSet", "RespawnRequested", "ClearPaused", "ClearResumed", "LineageKilled"]);
+/** Written only by `ens ingest-lineage` from pcic's log: `ens append` refuses them. Row `kind` -> event. */
+export const INGESTED: { [kind: string]: string } = { instance_start: "InstanceStarted", instance_end: "InstanceEnded", lineage_parked: "LineageParked" };
 const B = (req: Fields = {}, opt: Fields = {}) => mk("backend", req, opt);
 const L = (req: Fields = {}, opt: Fields = {}) => mk("lead", req, opt);
 
@@ -100,6 +106,14 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   CmdRefused: B({ cmd_ts: "s", why: "s" }),
   LedgerTampered: B({ kind: "e:shrunk|altered|missing|anchor-damaged", detail: "s", first_bad_line: "n" }),
   TamperAcknowledged: B({ cause: "s+", recovered: "s+" }), // the lead may write it too (see validateEvent)
+  LineageSet: B({ lineage: "lineage" }, { tokens: "int+", wall_minutes: "int+", turns: "int+", defer_minutes: "int0", action: "e:respawn|compact" }),
+  RespawnRequested: B({ lineage: "lineage", why: "s+" }, { traits: "s" }),
+  ClearPaused: B({ lineage: "lineage" }),
+  ClearResumed: B({ lineage: "lineage" }, { unpark: "b" }),
+  LineageKilled: B({ lineage: "lineage", why: "s+" }),
+  InstanceStarted: mk("backend", { event_id: "eid", lineage_id: "lineage", instance_id: "instance" }, {}, true),
+  InstanceEnded: mk("backend", { event_id: "eid", lineage_id: "lineage", instance_id: "instance" }, { reason: "s" }, true),
+  LineageParked: mk("backend", { event_id: "eid", lineage_id: "lineage" }, { instance_id: "instance" }, true),
   Note: mk("backend", { kind: "s" }, {}, true),
   CmdGoal: L({ text: "s" }, { rank: "n", owner_words: "s+" }),
   CmdHold: L({ scope: "s", end: "at", now: "b" }, { owner_words: "s+" }),
@@ -312,6 +326,10 @@ function checkType(field: string, type: string, v: unknown): string | null {
     case "at": return parseTs(v) !== null ? null : bad("an ISO time with offset like 2026-12-18T10:59:37+05:30");
     case "wait": return validateWait(v);
     case "int": return typeof v === "number" && Number.isInteger(v) ? null : bad("an integer");
+    case "int0": return typeof v === "number" && Number.isInteger(v) && v >= 0 ? null : bad("a non-negative integer");
+    case "lineage": return typeof v === "string" && RE_TASK_RUN.test(v) ? null : bad("a lineage id <task>/<run> like G12.D/r3");
+    case "instance": return typeof v === "string" && RE_INSTANCE.test(v) ? null : bad("an instance id <task>/<run>#<n> like G12.D/r3#0");
+    case "eid": return typeof v === "string" && RE_EVENT_ID.test(v) ? null : bad("an event id of at most 200 characters from A-Z a-z 0-9 . _ / # : @ -");
     case "int+": return typeof v === "number" && Number.isInteger(v) && v > 0 ? null : bad("a positive integer");
     case "s+": return typeof v === "string" && v.trim() !== "" ? null : bad("a non-empty string");
     case "rate": return typeof v === "number" && Number.isFinite(v) && v >= 1 && v <= 10 ? null : bad("a rate from 1 to 10");
@@ -366,7 +384,7 @@ export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = f
     return `ev: unknown event ${quote(name)}; see the event table in core/SPEC.md`;
   }
   const spec = EVENTS[name];
-  if (spec.side !== side && name !== "TamperAcknowledged") return `by: ${name} is written by ${spec.side}, not ${quote(by)}`;
+  if (spec.side !== side && !EITHER_SIDE.has(name)) return `by: ${name} is written by ${spec.side}, not ${quote(by)}`;
   if (!isObj(d)) return "d: must be a JSON object";
   if (has(d, "ts")) return "d.ts: not allowed; the tool stamps the time";
   for (const [f, t] of Object.entries(spec.req)) {
@@ -397,6 +415,8 @@ export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = f
   if (!legacy && has(CODE_ONLY, name)) {
     for (const f of name === "TaskStarted" ? ["arm", "p_arm"] : []) if (has(d, f)) return `d.${f}: not allowed on any line`;
   }
+  const le = lineageShape(name, d);
+  if (le) return le;
   const pe = priorityShape(name, d);
   if (pe) return pe;
   if (name === "Note" && d.kind === "decision" && d.basis === "recommended") {
@@ -470,6 +490,15 @@ export function endCheck(name: string, d: Obj, lines: string[]): string | null {
     started = o.d.agent; seen = true;
   }
   if (seen && started !== d.agent) return `d.agent: ${quote(d.agent)} is not the agent ${quote(started)} that TaskStarted named for ${quote(`${d.task}/${d.run}`)}`;
+  return null;
+}
+
+/** Shape rules of the lineage events that need only the event itself. */
+function lineageShape(name: string, d: Obj): string | null {
+  if (name === "LineageSet" && !["tokens", "wall_minutes", "turns", "defer_minutes", "action"].some((k) => has(d, k))) return "d: LineageSet needs at least one of tokens, wall_minutes, turns, defer_minutes, action";
+  if (name === "InstanceStarted" || name === "InstanceEnded" || name === "LineageParked") {
+    if (typeof d.instance_id === "string" && !d.instance_id.startsWith(`${d.lineage_id}#`)) return `d.instance_id: ${quote(d.instance_id)} does not belong to lineage ${quote(d.lineage_id)}`;
+  }
   return null;
 }
 
@@ -576,6 +605,11 @@ const HELP_NOTES: { [ev: string]: string } = {
   RunEnded: 'give session (the Claude Code session id) and ens reads cost, api_ms, tokens and lines from the transcript named in ens.config.json "transcripts"; no cost line there: cost_missing. Those fields are set by the tool only. agent, if given, must equal the TaskStarted agent',
   OwnerItemQueued: 'unless ens.config.json sets "prioritizer":"off", class is required and kind "decision" is refused (a warning under the default "warn", a rejection under "enforce"): only what only the owner can give waits on them. A preference takes the recommended default: Note {"kind":"decision","basis":"recommended","choice":"..","why":".."}. With for, the item serves a sub-program (goal = its program goal here)',
   TaskWaiting: 'on may be {"item":"I3","ledger":"<abs ENS_DIR of the ledger that holds the item>"}: a tap queued in the top ledger',
+  LineageSet: 'lineage is <task>/<run> of a started run. Each LineageSet merges over the earlier ones; give at least one key. Read the effective config with "ens lineage show <lineage> --json". Prefer "ens lineage set"',
+  RespawnRequested: 'written by "ens respawn <lineage> [--traits <id>|none] --why TEXT": only the backend or the lead, never the lineage\'s own agent (a rule for callers; ens cannot tell who calls). v1: traits must equal the sealed trait_set or none',
+  InstanceStarted: 'written only by "ens ingest-lineage" from pcic\'s lineage log; "ens append" refuses it. The row\'s fields are kept as given (a row ts becomes row_ts)',
+  InstanceEnded: 'written only by "ens ingest-lineage"; "ens append" refuses it. reason respawn or killed closes the matching request in "ens lineage requests"',
+  LineageParked: 'written only by "ens ingest-lineage"; "ens append" refuses it. Lifted by ClearResumed with unpark true',
   TamperAcknowledged: 'the lead or the backend writes it: it clears the ledger-tampered error once the cause is known and the lost lines are recovered or written off',
   Note: 'a default taken: {"kind":"decision","basis":"recommended","choice":"..","why":".."} (no item, no rule); {"kind":"default-taken",...} is accepted too',
 };

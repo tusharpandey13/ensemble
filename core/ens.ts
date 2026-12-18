@@ -1,5 +1,5 @@
 // ens CLI: argument parsing, exit codes, nothing else.
-import { TASK_CLASSES, itemIdsSeen, nextItemId, buildLine, crossCheck, endCheck, runDataRules, CODE_ONLY, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, parseTs, quote, validateEvent, ownerItemRules, waitFilePaths, waitLedgers, waitPins } from "./src/events.ts";
+import { INGESTED, TASK_CLASSES, itemIdsSeen, nextItemId, buildLine, crossCheck, endCheck, runDataRules, CODE_ONLY, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, parseTs, quote, validateEvent, ownerItemRules, waitFilePaths, waitLedgers, waitPins } from "./src/events.ts";
 import { reduce } from "./src/reduce.ts";
 import type { State } from "./src/reduce.ts";
 import { check, filesToStat, needsPins } from "./src/check.ts";
@@ -10,7 +10,8 @@ import { alarmSet, nextDeadline } from "./src/alarms.ts";
 import { loadTree, neglectOverrides } from "./src/tree.ts";
 import type { Tree } from "./src/tree.ts";
 import { inGoalTree, ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
-import { AppendRefused, LedgerError, appendLine, confined, hashConfined, initLedger, ignoreAnchor, anchorNote, readActiveText, readCostState, readFloors, nowIso, prioMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
+import { AppendRefused, LedgerError, NothingToWrite, appendLine, readConfinedText, readLineageLog, readResultFile, saveLineageCursor, confined, hashConfined, initLedger, ignoreAnchor, anchorNote, readActiveText, readCostState, readFloors, nowIso, prioMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
+import { CONTROL, SEED_CAP, SEED_LEDGER_LINES, composeSeed, hasStarted, lineageCross, lineageRows, lineageShow, openRequests, skillName, splitLineage, startedLine } from "./src/lineage.ts";
 import { ARMS, AlreadySealed, MARKER, RE_PLANTED_ITEM, decide, fill, findSeal, insertion, parseActive, runOk, scopesActive, seals, sha256, startSealCheck, taskOk } from "./src/seal.ts";
 
 const USAGE = `usage:
@@ -25,10 +26,15 @@ const USAGE = `usage:
   ens rank [--json]
   ens focus --agent <leader|backend|backend:Gn>
   ens next-deadline [--json]
+  ens lineage set <task>/<run> [--tokens N] [--wall-minutes N] [--turns N] [--defer-minutes N] [--action respawn|compact] [--by ...]
+  ens lineage show <task>/<run> [--json]   |   ens lineage requests [--since <ledger line>] [--json]
+  ens respawn <task>/<run> [--traits <id>|none] --why TEXT | ens pause-clear <task>/<run> [--why TEXT] | ens resume-clear <task>/<run> [--unpark] | ens kill <task>/<run> --why TEXT
+  ens seed <task>/<run> --instance <n>   (the start prompt on stdout, at most 96 KiB)
+  ens ingest-lineage   (reads ens.config.json "lineage_log" into the ledger; prints {ingested, skipped, bad})
   ens append --help | ens append <Event> --help   (events, writers, fields)
   common: [--dir <path>]   (else $ENS_DIR; there is no fallback to the current directory)`;
 
-const COMMANDS = ["append", "seal-brief", "init", "verify", "state", "check", "board", "rank", "next-deadline", "focus"];
+const COMMANDS = ["append", "seal-brief", "init", "verify", "state", "check", "board", "rank", "next-deadline", "focus", "lineage", "respawn", "pause-clear", "resume-clear", "kill", "seed", "ingest-lineage"];
 
 class Usage extends Error {}
 
@@ -120,7 +126,7 @@ function main(argv: string[]): number {
     out(h);
     return 0;
   }
-  const { pos, opt } = parse(rest, ["dir", "by", "file", "run-minutes", "unsent-minutes", "agent", "since", "class", "model", "brief", "skill", "planted", "arm", "full-every"], ["json", "write", "full"]);
+  const { pos, opt } = parse(rest, ["dir", "by", "file", "run-minutes", "unsent-minutes", "agent", "since", "class", "model", "brief", "skill", "planted", "arm", "full-every", "tokens", "wall-minutes", "turns", "defer-minutes", "action", "traits", "why", "instance"], ["json", "write", "full", "unpark"]);
   if (!COMMANDS.includes(cmd)) throw new Usage(`unknown command ${quote(cmd)}`);
   const envDir = process.env.ENS_DIR;
   if (typeof opt.dir !== "string" && !envDir) throw new LedgerError(`ENS_DIR is not set (refusing to use the current directory ${process.cwd()}); set ENS_DIR or pass --dir <path>`);
@@ -168,6 +174,7 @@ function main(argv: string[]): number {
       // OwnerItemQueued without d.item: the tool allocates the id under the lock; validate the rest with a stand-in.
       const allocate = pos[0] === "OwnerItemQueued" && isObj(d) && !Object.prototype.hasOwnProperty.call(d, "item");
       if (pos[0] === "BriefSealed") return reject("BriefSealed: written only by 'ens seal-brief'");
+      if (Object.values(INGESTED).includes(pos[0])) return reject(`${pos[0]}: written only by 'ens ingest-lineage'`);
       if (pos[0] === "TaskStarted" && isObj(d)) for (const f of CODE_ONLY.TaskStarted) if (Object.hasOwn(d, f)) return reject(`d.${f}: not allowed; the tool sets it (a caller cannot give it)`);
       const err = validateEvent(by, pos[0], allocate ? { ...(d as object), item: "I0" } : d, false, () => (ids ??= legacyIds(readLines(dir))));
       if (err) return reject(err);
@@ -215,6 +222,7 @@ function main(argv: string[]): number {
       }
       const cross = crossCheck(pos[0], d, readLines(dir));
       if (cross) return reject(cross);
+      if (CONTROL.has(pos[0])) { const lc = lineageCross(pos[0], d, readLines(dir)); if (lc) return reject(lc); }
       const start = startCheck(pos[0], d, readLines(dir));
       if (start) return reject(start);
       const end = endCheck(pos[0], d, readLines(dir));
@@ -278,6 +286,10 @@ function main(argv: string[]): number {
       return 0;
     }
     case "seal-brief": return sealBrief(dir, pos, opt);
+    case "lineage": return lineageCmd(dir, pos, opt);
+    case "respawn": case "pause-clear": case "resume-clear": case "kill": return lineageControl(dir, cmd, pos, opt);
+    case "seed": return seed(dir, pos, opt);
+    case "ingest-lineage": return ingestLineage(dir);
     case "state": {
       const { state } = load(dir);
       out(opt.json ? JSON.stringify(state) : summary(state));
@@ -420,6 +432,235 @@ function sealBrief(dir: string, pos: string[], opt: { [k: string]: string | true
     if (e instanceof AppendRefused) return reject(e.message);
     throw e;
   }
+}
+
+const numOpt = (opt: { [k: string]: string | true }, k: string, zero = false): number | undefined => {
+  const v = opt[k];
+  if (v === undefined) return undefined;
+  const n = typeof v === "string" && /^\d+$/.test(v) ? Number(v) : NaN;
+  if (!Number.isSafeInteger(n) || (!zero && n < 1)) throw new Usage(`--${k} needs a whole number${zero ? "" : " above 0"}`);
+  return n;
+};
+
+/** Append one validated lineage event the way `ens append` does: validation, ledger cross-checks, then one locked write and the board. */
+function appendEv(dir: string, name: string, d: { [k: string]: unknown }, by: string): number {
+  requireLedger(dir);
+  const err = validateEvent(by, name, d);
+  if (err) return reject(err);
+  const cross = lineageCross(name, d, readLines(dir));
+  if (cross) return reject(cross);
+  let line: string;
+  const info = { path: "", n: 0 };
+  try {
+    line = appendLine(dir, (() => {
+      const l = buildLine(nowIso(), by, name, d);
+      if (lineTooLong(l)) throw new AppendRefused("line: longer than 16 KiB; shorten the text fields");
+      return l;
+    })(), () => {
+      const { state, facts, anomalies } = load(dir);
+      writeBoard(dir, board(state, anomalies, facts.now, facts.prioritizer === "enforce", facts.tree, facts.tauHours));
+    }, { create: false, info });
+  } catch (e) {
+    if (e instanceof AppendRefused) return reject(e.message);
+    throw e;
+  }
+  out(line);
+  process.stderr.write(`ens: wrote ${info.path}${info.n > 0 ? ` line ${info.n}` : ""}\n`);
+  return 0;
+}
+
+const lineageArg = (pos: string[], n: number): string => {
+  if (pos.length !== n || !splitLineage(pos[n - 1])) throw new Usage("give one lineage <task>/<run>, like G12.D/r3");
+  return pos[n - 1];
+};
+
+/** ens lineage set|show|requests */
+function lineageCmd(dir: string, pos: string[], opt: { [k: string]: string | true }): number {
+  const sub = pos[0];
+  const by = typeof opt.by === "string" ? opt.by : "backend";
+  if (sub === "set") {
+    const lineage = lineageArg(pos.slice(1), 1);
+    const d: { [k: string]: unknown } = { lineage };
+    const set = (k: string, v: unknown) => { if (v !== undefined) d[k] = v; };
+    set("tokens", numOpt(opt, "tokens"));
+    set("wall_minutes", numOpt(opt, "wall-minutes"));
+    set("turns", numOpt(opt, "turns"));
+    set("defer_minutes", numOpt(opt, "defer-minutes", true));
+    if (opt.action !== undefined) d.action = opt.action;
+    return appendEv(dir, "LineageSet", d, by);
+  }
+  if (sub === "show") {
+    const lineage = lineageArg(pos.slice(1), 1);
+    requireLedger(dir);
+    const lines = readLines(dir);
+    if (!hasStarted(lines, lineage)) return reject(`lineage: ${quote(lineage)} matches no TaskStarted in the ledger`);
+    const v = lineageShow(lineageRows(lines), lineage);
+    if (opt.json) out(JSON.stringify(v));
+    else out([`lineage ${v.lineage}`, `config ${JSON.stringify(v.config)}`, `paused ${v.paused} parked ${v.parked} killed ${v.killed}`, `instances last ${v.instances.last ?? "none"} open ${v.instances.open.join(" ") || "none"}`].join("\n"));
+    return 0;
+  }
+  if (sub === "requests") {
+    if (pos.length !== 1) throw new Usage("lineage requests takes no lineage");
+    let since = 0;
+    if (typeof opt.since === "string") {
+      if (!/^\d+$/.test(opt.since)) throw new Usage("--since needs a ledger line number");
+      since = Number(opt.since);
+    }
+    requireLedger(dir);
+    const reqs = openRequests(lineageRows(readLines(dir)), since);
+    if (opt.json) out(JSON.stringify(reqs));
+    else for (const r of reqs) out(`${r.line} ${r.ts} ${r.kind} ${r.lineage}${r.traits ? ` traits=${r.traits}` : ""} ${r.why}`);
+    return 0;
+  }
+  throw new Usage("lineage needs set, show or requests");
+}
+
+/** ens respawn | pause-clear | resume-clear | kill: each appends its event. */
+function lineageControl(dir: string, cmd: string, pos: string[], opt: { [k: string]: string | true }): number {
+  const lineage = lineageArg(pos, 1);
+  const by = typeof opt.by === "string" ? opt.by : "backend";
+  const why = typeof opt.why === "string" ? opt.why : undefined;
+  const d: { [k: string]: unknown } = { lineage };
+  if (cmd === "respawn") {
+    if (why === undefined) throw new Usage("respawn needs --why TEXT");
+    d.why = why;
+    if (typeof opt.traits === "string") d.traits = opt.traits;
+    return appendEv(dir, "RespawnRequested", d, by);
+  }
+  if (cmd === "kill") {
+    if (why === undefined) throw new Usage("kill needs --why TEXT");
+    d.why = why;
+    return appendEv(dir, "LineageKilled", d, by);
+  }
+  if (cmd === "pause-clear") {
+    if (why !== undefined) d.why = why;
+    return appendEv(dir, "ClearPaused", d, by);
+  }
+  if (opt.unpark === true) d.unpark = true;
+  return appendEv(dir, "ClearResumed", d, by);
+}
+
+/** The newest `n` lines of the ledger whose d.task is `task`, oldest first. */
+function taskLines(lines: string[], task: string, n: number): string[] {
+  const found: string[] = [];
+  for (let i = lines.length - 1; i >= 0 && found.length < n; i--) {
+    if (!lines[i].includes(`"${task}"`)) continue;
+    try { const o = JSON.parse(lines[i]); if (isObj(o) && isObj(o.d) && o.d.task === task) found.push(lines[i]); } catch { /* skip */ }
+  }
+  return found.reverse();
+}
+
+/** ens seed <lineage> --instance <n>: the start prompt, composed from files only. Exit 3 when the brief does not match its seal or the stable part is over the cap. */
+function seed(dir: string, pos: string[], opt: { [k: string]: string | true }): number {
+  const lineage = lineageArg(pos, 1);
+  const n = numOpt(opt, "instance", true);
+  if (n === undefined) throw new Usage("seed needs --instance <n>");
+  requireLedger(dir);
+  const lines = readLines(dir);
+  const started = startedLine(lines, lineage);
+  if (!started) return reject(`lineage: ${quote(lineage)} matches no TaskStarted in the ledger`);
+  const { task, run } = splitLineage(lineage)!;
+  const cfg = readConfig(dir);
+  if (typeof started.brief !== "string") throw new LedgerError(`seed failed: the TaskStarted of ${lineage} names no brief`);
+  const brief = readConfinedText(dir, started.brief, cfg, "brief");
+  const sealed = findSeal(seals(lines), task, run);
+  for (const [what, h] of [["BriefSealed", sealed?.brief_hash], ["TaskStarted", started.brief_hash]] as const) {
+    if (typeof h === "string" && h !== brief.sha256) throw new LedgerError(`seed failed: the brief's sha256 does not match the ${what} brief_hash of ${lineage}; the brief changed after it was recorded`);
+  }
+  let end: { [k: string]: any } | undefined;
+  for (const r of lineageRows(lines)) if (r.ev === "InstanceEnded" && r.d.lineage_id === lineage) end = r.d;
+  const hs = (v: unknown) => (typeof v === "string" && v !== "" ? v : "none");
+  const handoff = end ? `last ended instance ${hs(end.instance_id)}: reason ${hs(end.reason)}, handoff ${hs(end.handoff)}, ref ${hs(end.handoff_ref)}` : "none: no InstanceEnded has been ingested for this lineage";
+  const res = readResultFile(cfg, task, run, SEED_CAP);
+  const seedOut = composeSeed({
+    role: skillName(typeof started.skill === "string" ? started.skill : undefined),
+    rules: cfg?.seed_rules_ref,
+    brief: brief.text,
+    header: `Instance ${lineage}#${n}. Your context was cleared; carry on from the brief above and the records below.`,
+    ledgerLines: taskLines(lines, task, SEED_LEDGER_LINES),
+    result: res ?? undefined,
+    handoff,
+  });
+  if (!seedOut) throw new LedgerError(`seed failed: the stable part (role, rules and brief) is over the ${SEED_CAP}-byte cap`);
+  process.stdout.write(seedOut.text);
+  return 0;
+}
+
+/** Keep the core of a row and drop its biggest other fields until the line fits (marks `truncated`). Null when even the core does not fit. */
+function fitRow(ev: string, d: { [k: string]: unknown }): string | null {
+  const core = new Set(["event_id", "lineage_id", "instance_id", "kind", "reason"]);
+  const build = () => buildLine(nowIso(), "backend", ev, d);
+  let line = build();
+  while (lineTooLong(line)) {
+    const drop = Object.keys(d).filter((k) => !core.has(k) && k !== "truncated").sort((a, b) => JSON.stringify(d[b]).length - JSON.stringify(d[a]).length)[0];
+    if (drop === undefined) return null;
+    delete d[drop];
+    d.truncated = true;
+    line = build();
+  }
+  return line;
+}
+
+/** ens ingest-lineage: each row of the configured pcic log becomes one event, once (by event_id). */
+function ingestLineage(dir: string): number {
+  requireLedger(dir);
+  const cfg = readConfig(dir);
+  if (!cfg?.lineage_log) return reject('ens.config.json has no "lineage_log" (an absolute path of pcic\'s lineage.jsonl)');
+  const log = readLineageLog(dir, cfg.lineage_log);
+  const cands: { id: string; line: string }[] = [];
+  let bad = 0;
+  const note = (m: string) => { if (bad <= 20) process.stderr.write(`ens: ingest-lineage: skipped a malformed row: ${m}\n`); };
+  for (const raw of log.rows) {
+    let row: unknown;
+    try { row = JSON.parse(raw); } catch { bad++; note("not JSON"); continue; }
+    if (!isObj(row) || tooDeep(row)) { bad++; note("not an object, or nested too deeply"); continue; }
+    const ev = typeof row.kind === "string" && Object.hasOwn(INGESTED, row.kind) ? INGESTED[row.kind] : null;
+    if (ev === null) { bad++; note(`unknown kind ${quote(row.kind)}`); continue; }
+    const d: { [k: string]: unknown } = { ...row };
+    if (Object.hasOwn(d, "ts")) { d.row_ts = d.ts; delete d.ts; }
+    if (Object.hasOwn(d, "__proto__")) { bad++; note("__proto__"); continue; }
+    const e = validateEvent("backend", ev, d);
+    if (e) { bad++; note(e); continue; }
+    const line = fitRow(ev, d);
+    if (line === null) { bad++; note("row too large"); continue; }
+    cands.push({ id: String(d.event_id), line });
+  }
+  let ingested = 0, skipped = 0;
+  const BATCH = 500;
+  for (let i = 0; i < cands.length || i === 0; i += BATCH) {
+    const slice = cands.slice(i, i + BATCH);
+    if (slice.length === 0) break;
+    let wrote = 0, dup = 0;
+    try {
+      appendLine(dir, (lines) => {
+        const known = new Set<string>();
+        for (const l of lines) {
+          if (!l.includes('"event_id"')) continue;
+          try { const o = JSON.parse(l); if (isObj(o) && isObj(o.d) && typeof o.d.event_id === "string") known.add(o.d.event_id); } catch { /* skip */ }
+        }
+        const fresh: string[] = [];
+        for (const c of slice) {
+          if (known.has(c.id)) { dup++; continue; }
+          known.add(c.id);
+          fresh.push(c.line);
+        }
+        if (fresh.length === 0) throw new NothingToWrite();
+        wrote = fresh.length;
+        return fresh.join("\n");
+      }, () => {
+        const { state, facts, anomalies } = load(dir);
+        writeBoard(dir, board(state, anomalies, facts.now, facts.prioritizer === "enforce", facts.tree, facts.tauHours));
+      }, { create: false });
+    } catch (e) {
+      if (!(e instanceof NothingToWrite)) throw e;
+    }
+    ingested += wrote;
+    skipped += dup;
+  }
+  saveLineageCursor(dir, log.next);
+  if (bad > 0) process.stderr.write(`ens: ingest-lineage: ${bad} malformed row${bad === 1 ? "" : "s"} skipped\n`);
+  out(JSON.stringify({ ingested, skipped, bad }));
+  return 0;
 }
 
 function reject(msg: string): number {

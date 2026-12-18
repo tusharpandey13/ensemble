@@ -4,7 +4,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { ANCHOR_FILE } from "./guard.ts";
 
-const WANTED = [ANCHOR_FILE, `${ANCHOR_FILE}.*`];
+export const CURSOR_FILE = ".lineage-cursor";
+const WANTED = [ANCHOR_FILE, `${ANCHOR_FILE}.*`, CURSOR_FILE];
 const ACCEPT = new Set([ANCHOR_FILE, `${ANCHOR_FILE}*`, `/${ANCHOR_FILE}`]);
 
 /** The nearest folder from `root` upward that holds a `.git` entry (folder or file), or null. */
@@ -48,5 +49,5 @@ export function anchorWarning(root: string): string | null {
     if (up === d) break;
     d = up;
   }
-  return `anchor-not-ignored: ${path.join(root, ANCHOR_FILE)} is inside a git work tree and no .gitignore ignores it; a checkout or reset could restore an old ledger together with its matching anchor and hide the loss. Fix: add the lines ${WANTED.join(" and ")} to ${path.join(root, ".gitignore")} (or run 'ens init').`;
+  return `anchor-not-ignored: ${path.join(root, ANCHOR_FILE)} is inside a git work tree and no .gitignore ignores it; a checkout or reset could restore an old ledger together with its matching anchor and hide the loss. Fix: add the lines ${[ANCHOR_FILE, `${ANCHOR_FILE}.*`].join(" and ")} to ${path.join(root, ".gitignore")} (or run 'ens init').`;
 }

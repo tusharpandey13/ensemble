@@ -20,6 +20,7 @@ TypeScript, run directly by Node 24 (type stripping), no dependencies, no build 
 | `src/tree.ts` | `loadTree(state, io, ancestors)`, `neglectOverrides`, `subNeglect`: a program goal's sub-ledgers, read through an injected reader. Pure apart from that reader. |
 | `src/prio-rules.ts` | `prioCheck(by, ev, d, state)`: the append-time rules of the prioritizer that need the ledger as it stands. Pure over the reduced state. |
 | `hooks/ens-turn-header.sh` | The turn-header hook: prints `ens focus --agent <id>`. Ready; not installed by the repo. |
+| `src/lineage.ts` | `lineageRows`, `lineageShow`, `openRequests`, `composeSeed`, `lineageCross`: the lineage views and the seed text (see Lineages). Pure. |
 | `src/gitignore.ts` | Finds the git work tree by reading the disk and keeps the anchor in `.gitignore` (see Append-only guard). |
 | `src/guard.ts` | The append-only guard: the hash chain and its anchor file, the streaming verify, the alarm log. Disk access only inside `ENS_DIR`; called from `src/ledger.ts`. |
 | `src/ledger.ts` | The only I/O: read lines, locked append, config, pins file, file stats under `ENS_DIR` and the configured roots. |
@@ -59,6 +60,7 @@ Tests run with `node --test core/test/*/*.test.ts`. The whole suite finishes in 
 | `ens rank [--json]` | The prioritizer's ranking of open, unheld goals (table, or JSON `{ranked, held, tau_hours, expedite}`). | 0; 3 I/O |
 | `ens next-deadline [--json]` | The earliest time after now that any alarm of this ledger can open or wake again (clock-armed: whoever runs `check` arms a wake for it). `none` when nothing is pending or the ledger never used the prioritizer. | 0; 3 I/O |
 | `ens focus --agent <id>` | The turn header: at most 6 lines, for `leader` (the lead; alias `lead`), `backend` (the remainder backend) or `backend:<goal>`. Another id is a usage error (exit 2). | 0; 2 usage; 3 I/O |
+| `ens lineage set\|show\|requests`, `ens respawn`, `ens pause-clear`, `ens resume-clear`, `ens kill`, `ens seed`, `ens ingest-lineage` | The lineage verbs for clear-and-respawn; see Lineages (G12). | see Lineages |
 | `ens board [--write]` | Render the board. `--write` replaces `$ENS_DIR/BOARD.md` atomically (temp file in the same folder, then rename). | 0; 3 I/O |
 
 **Payload sources.** `d` comes from exactly one of: the inline argument, `--file <path>` (UTF-8 JSON, one object, a trailing newline is fine), or stdin (only the explicit argument `-`, or `--file -`). `append <Event>` with no payload and no `-` is a usage error (exit 2) whatever stdin is, so a forgotten payload never waits on a pipe. An inline argument together with `--file` is rejected (exit 2). The input is read before the lock is taken. A file or stdin payload is at most 64 KiB (65536 bytes); more is rejected (exit 2) naming the limit. `--file` must be a plain file (`fstat` after a non-blocking open: a FIFO, device or directory is rejected, never a hang); a missing or unreadable file, invalid UTF-8 and invalid JSON are exit 2 (bad input, nothing written). The path is input, not a write target, so it may be anywhere the caller can read (it is not confined to `ENS_DIR`); a symlink is followed to its target. Validation, lock, stamping, board rebuild and exit codes are the same as for the inline form.
@@ -73,7 +75,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 
 ## Validation (append)
 
-1. `Ev` is in the event table. `by` may write it. `lead` writes only `Cmd*` except `CmdDone` and `CmdRefused`. `backend` and `backend:<goal>` write everything else. An unknown `--by` value is rejected.
+1. `Ev` is in the event table. `by` may write it. `lead` writes only `Cmd*` except `CmdDone` and `CmdRefused`, plus the events both sides may write (`TamperAcknowledged` and the lineage controls below). `backend` and `backend:<goal>` write everything else. An unknown `--by` value is rejected.
 2. `d` is a JSON object. Required fields present with the right type; no field outside required + optional + the common optional fields `why` and `note`. `Note` takes any fields but needs `kind`.
 3. Ids match their patterns: goal `^G\d+$`; task `^G\d+\.[A-Z][A-Za-z0-9]*$`; run `^r\d+$`; item `^I\d+$`. An event that only references an item or task (not `OwnerItemQueued` or `TaskAdded`) also accepts an id that fails its pattern when a legacy line (no `v`) already holds that exact id; otherwise the rejection names the field and says "unknown legacy id".
 4. `d` holds no `ts`, and no free-text field (`why`, `note`, `text`, `what`) starts with a clock time (`^\s*\d{1,2}:\d{2}\b`). Times come from the tool.
@@ -125,6 +127,13 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `CmdRefused` | `cmd_ts` s, `why` | |
 | `LedgerTampered` | `kind` (`shrunk\|altered\|missing\|anchor-damaged`), `detail` s, `first_bad_line` n (`0` when unknown) | |
 | `TamperAcknowledged` | `cause` s, `recovered` s | |
+| `LineageSet` | `lineage` | `tokens` int>0, `wall_minutes` int>0, `turns` int>0, `defer_minutes` int>=0, `action` (`respawn\|compact`); at least one |
+| `RespawnRequested` | `lineage`, `why` s+ | `traits` s |
+| `ClearPaused` | `lineage` | |
+| `ClearResumed` | `lineage` | `unpark` b |
+| `LineageKilled` | `lineage`, `why` s+ | |
+| `InstanceStarted`, `InstanceEnded` | `event_id`, `lineage_id`, `instance_id` | `reason` s (`InstanceEnded`), and any other field of the row |
+| `LineageParked` | `event_id`, `lineage_id` | `instance_id`, and any other field of the row |
 | `Note` | `kind` s | any |
 
 `Note` with `kind` `decision` records a choice the backend made for the owner under a rule: it needs `item`, `choice` and `rule` (the `ts` of a `RuleAdopted` line), and only the backend writes it. It closes the item as `decided`, never as `answered`.
@@ -169,7 +178,7 @@ Waits on free text are rejected by `append`; legacy lines that have them stay re
 
 ### Config
 
-`ENS_DIR/ens.config.json`, missing by default: `{"pins":"/abs/path/PINS.md","roots":["/abs/dir"],"tau_hours":12,"prioritizer":"warn","transcripts":["/abs/dir"],"floors":"/abs/FLOORS.md"}`. All keys are optional; `prioritizer` is `"off"`, `"warn"` or `"enforce"` (missing = `warn`) and is the one explicit opt-in per ledger: `off` applies none of the new `append` rules (owner item `class`, no `decision` item, `for` needs `goal`, unique item ids), runs no alarm and arms no deadline, while `rank`, `focus` and `board` still read; `warn` prints those rules as warnings on stderr and writes the line, runs the alarms, and keeps the older `stalled-goal` rule and a `goal-cycle` warning; `enforce` rejects the `append` breaches (exit 2), applies the stricter `stalled-goal` (no sent item excuses a goal with no work) and makes `goal-cycle` an error. Nothing is inferred from a prioritizer field appearing in the ledger. An unreadable setting never fails a command: it counts as missing. A ledger with no config never gets a rejection or a new non-zero `check` exit from the prioritizer. `tau_hours` (a number above 0, at most 1000) is the prioritizer's neglect time constant, default 12; unknown keys, relative paths or a symlinked config are errors (exit 3). A `pin` wait without a `pins` path is rejected at `append`, naming the config. The pins file is a Markdown table; the first word of a row's first cell is the step name and the first 64-hex word in the row is its sha256. A row marked SUPERSEDED, RETIRED or VOID (any case, anywhere in the row) is not live and is skipped; with several live rows for a step the last one in the file is the pin. The pins path must be a regular file (checked with `fstat` after a non-blocking open); a FIFO, directory or other path is an error, `check-failed` `pin-wait` naming the path, never a hang. Roots in the config are resolved with `realpath` when it is loaded, so a symlinked root works whichever way a file is spelled; confinement still checks the real path of the target (a symlink, even a dangling one, that leaves the roots is refused). Nothing else is read from the environment.
+`ENS_DIR/ens.config.json`, missing by default: `{"pins":"/abs/path/PINS.md","roots":["/abs/dir"],"tau_hours":12,"prioritizer":"warn","transcripts":["/abs/dir"],"floors":"/abs/FLOORS.md","lineage_log":"/abs/lineage.jsonl","results_dir":"/abs/results","seed_rules_ref":"one line"}`. All keys are optional; `prioritizer` is `"off"`, `"warn"` or `"enforce"` (missing = `warn`) and is the one explicit opt-in per ledger: `off` applies none of the new `append` rules (owner item `class`, no `decision` item, `for` needs `goal`, unique item ids), runs no alarm and arms no deadline, while `rank`, `focus` and `board` still read; `warn` prints those rules as warnings on stderr and writes the line, runs the alarms, and keeps the older `stalled-goal` rule and a `goal-cycle` warning; `enforce` rejects the `append` breaches (exit 2), applies the stricter `stalled-goal` (no sent item excuses a goal with no work) and makes `goal-cycle` an error. Nothing is inferred from a prioritizer field appearing in the ledger. An unreadable setting never fails a command: it counts as missing. A ledger with no config never gets a rejection or a new non-zero `check` exit from the prioritizer. `tau_hours` (a number above 0, at most 1000) is the prioritizer's neglect time constant, default 12; unknown keys, relative paths or a symlinked config are errors (exit 3). A `pin` wait without a `pins` path is rejected at `append`, naming the config. The pins file is a Markdown table; the first word of a row's first cell is the step name and the first 64-hex word in the row is its sha256. A row marked SUPERSEDED, RETIRED or VOID (any case, anywhere in the row) is not live and is skipped; with several live rows for a step the last one in the file is the pin. The pins path must be a regular file (checked with `fstat` after a non-blocking open); a FIFO, directory or other path is an error, `check-failed` `pin-wait` naming the path, never a hang. Roots in the config are resolved with `realpath` when it is loaded, so a symlinked root works whichever way a file is spelled; confinement still checks the real path of the target (a symlink, even a dangling one, that leaves the roots is refused). Nothing else is read from the environment.
 
 ## State (reduce)
 
@@ -214,6 +223,7 @@ Budget: `check` on a live-size ledger (100 000 lines) stays under 2 s of CPU tim
 | `ledger-cycle` | error | A program goal's ledger is already above it in the tree |
 | `ledger-depth` | error | A tree of more than 3 ledgers; the fourth is not read |
 | `wake-rate` | alarm | More than 3 wakes an hour for one goal |
+| `duplicate-lineage` | error | An `InstanceStarted` for `#n+1` exists while `#n` of the same lineage has no `InstanceEnded`: two open instances of one lineage. Subject `<lineage>#<n+1>` |
 | `ledger-tampered` | error | A `LedgerTampered` line with no later `TamperAcknowledged`; one finding per line, subject `line:<n>`, detail the kind and what broke |
 | `bad-line` | error (warn for legacy) | A line that doesn't parse or validate. Legacy: it has no `v`; a line that doesn't parse takes the legacy-ness of the nearest earlier parseable line (the first line counts as not legacy) |
 | `untyped-wait` | warn | A waiting task whose wait is a legacy string, or an `owner` wait with no item wait beside it |
@@ -353,7 +363,58 @@ Lines of the ledger have gone missing without anyone deleting them. The guard ma
 
 **Append on a mismatch.** `append` verifies under the lock before it writes, but only when the file's size or mtime differs from what the anchor recorded at its last write; a matching stat skips the pass. (A rewrite that keeps both is caught by `ens verify --full`, or by `ens verify` on a forced minute.) On a mismatch it writes the alarm line (unless already logged), then a `LedgerTampered {kind, detail, first_bad_line}` event by `backend`, rebuilds the anchor from the file as it now is (marked `reanchored`, so the alarm fires once), prints a warning on stderr, and still writes the caller's line: work never blocks on the alarm. `check` reports `ledger-tampered` (error) until a lead or backend appends `TamperAcknowledged {cause, recovered}`, which clears every open one. Deleting `.ledger-anchor` together with the tampering is not caught: the next append trusts the file as it is, exactly as on first use.
 
-**Keep the anchor out of git.** A committed anchor defeats the guard: a checkout or reset that restores an old ledger restores the anchor that matches it, so the lost lines are never noticed. `ens init`, when `ENS_DIR` is inside a git work tree (a `.git` entry in `ENS_DIR` or a parent, found by reading the disk, no child process), makes sure `ENS_DIR/.gitignore` has the lines `.ledger-anchor` and `.ledger-anchor.*`: it creates or appends to the file, never duplicates a line, and says what it did on stderr. It does this whether or not the ledger already existed. `ens verify` and `ens check`, in the same situation, print `ens: warning: anchor-not-ignored: ...` with the fix on stderr when no `.gitignore` from `ENS_DIR` up to the work tree root has a line equal to `.ledger-anchor`, `.ledger-anchor*` or `/.ledger-anchor`. It is a warning only: exit codes and stdout (including `check --json`) do not change. The match is deliberately simple; it is not a gitignore engine.
+**Keep the anchor out of git.** A committed anchor defeats the guard: a checkout or reset that restores an old ledger restores the anchor that matches it, so the lost lines are never noticed. `ens init`, when `ENS_DIR` is inside a git work tree (a `.git` entry in `ENS_DIR` or a parent, found by reading the disk, no child process), makes sure `ENS_DIR/.gitignore` has the lines `.ledger-anchor`, `.ledger-anchor.*` and `.lineage-cursor`: it creates or appends to the file, never duplicates a line, and says what it did on stderr. It does this whether or not the ledger already existed. `ens verify` and `ens check`, in the same situation, print `ens: warning: anchor-not-ignored: ...` with the fix on stderr when no `.gitignore` from `ENS_DIR` up to the work tree root has a line equal to `.ledger-anchor`, `.ledger-anchor*` or `/.ledger-anchor`. It is a warning only: exit codes and stdout (including `check --json`) do not change. The match is deliberately simple; it is not a gitignore engine.
+
+## Lineages (G12)
+
+For clear-and-respawn (interface r3, platform commit d1229b37). `ens` stays a ledger tool: it never runs a command, calls Paseo or the network, and writes only inside `ENS_DIR`. Every control is a ledger event and `ens` serves read-only views of them; pcic acts and `ens` records. Spec decisions:
+
+- **Ids.** `lineage` is `<task>/<run>` (for example `G12.D/r3`) and must match a `TaskStarted` in the ledger (rejected, exit 2, otherwise). `instance` is `<lineage>#<n>`.
+- **Who.** The control events are written by `backend` or `lead` (`--by lead`). The lineage's own agent must never request its own respawn, pause or kill: `ens` cannot tell who calls, so this is a rule for callers, not a check.
+- **Events** (table above). Each `LineageSet` merges over the earlier ones, per key. `InstanceStarted`, `InstanceEnded` and `LineageParked` are written only by `ens ingest-lineage`; `ens append` refuses them.
+- **v1 trait limit.** `ens respawn --traits` must equal the sealed `trait_set` of the run (the `BriefSealed` line, else the `TaskStarted` copy, else `none`) or be `none`. Anything else is exit 2 with `trait change on respawn not supported yet`; nothing is written. The evolution backend is told.
+
+| Verb | Does | Exit |
+|---|---|---|
+| `ens lineage set <lineage> [--tokens N] [--wall-minutes N] [--turns N] [--defer-minutes N] [--action respawn\|compact]` | Appends `LineageSet`. At least one option. | 0; 2 rejected |
+| `ens lineage show <lineage> [--json]` | Read-only: the effective state (shape below). | 0; 2 no such lineage |
+| `ens lineage requests [--since <ledger line>] [--json]` | Read-only: the open requests across lineages (shape below). One pass over the lines that can hold a lineage event, so pcic can poll it once per turn end. | 0 |
+| `ens respawn <lineage> [--traits <id>\|none] --why TEXT` | Appends `RespawnRequested`. | 0; 2 rejected |
+| `ens pause-clear <lineage> [--why TEXT]` | Appends `ClearPaused`. | 0; 2 |
+| `ens resume-clear <lineage> [--unpark]` | Appends `ClearResumed` (`unpark: true` with `--unpark`). | 0; 2 |
+| `ens kill <lineage> --why TEXT` | Appends `LineageKilled`. It only records the kill: pcic archives that Paseo agent and logs the end. | 0; 2 |
+| `ens seed <lineage> --instance <n>` | Prints the start prompt on stdout (below). | 0; 2 no such lineage or no `--instance`; 3 seed failed |
+| `ens ingest-lineage` | Reads the configured `lineage_log` into the ledger and prints `{ingested, skipped, bad}`. | 0; 2 no `lineage_log`; 3 the file is refused or unreadable |
+
+The verbs take `--by lead\|backend\|backend:<goal>` like `append` (default `backend`) and print the written line on stdout, like `append`. The board is rebuilt under the same lock.
+
+**`lineage show --json`**
+
+```json
+{"lineage":"G12.D/r3","config":{"tokens":300000,"wall_minutes":120,"turns":60,"defer_minutes":15,"action":"respawn"},"paused":false,"parked":false,"killed":false,"instances":{"last":"G12.D/r3#4","open":["G12.D/r3#4"]}}
+```
+
+`config` holds the merged `LineageSet` keys; a key never set is absent. `paused` is true after `ClearPaused` until `ClearResumed`. `parked` is true when the last `LineageParked` is later than the last `ClearResumed` with `unpark: true` (a plain `resume-clear` does not lift it). `killed` is true once a `LineageKilled` exists. `instances.last` is the id with the highest number seen in an ingested start or end (or `null`); `instances.open` lists the ids with an ingested start and no end, lowest number first (empty when none; more than one is what `check` calls `duplicate-lineage`).
+
+**`lineage requests --json`**: an array, oldest first, empty when none.
+
+```json
+[{"line":41,"ts":"2026-12-19T09:00:00+05:30","kind":"respawn","lineage":"G12.D/r3","traits":"none","why":"context is full"},
+ {"line":44,"ts":"2026-12-19T09:05:00+05:30","kind":"kill","lineage":"G12.D/r3","why":"task cancelled"}]
+```
+
+`line` is the 1-based ledger line of the request; `traits` is present only when the request gave it. A respawn request is open until an `InstanceEnded` for the lineage with `reason` `respawn` on a later line; a kill is open until one with `reason` `killed`. `--since N` keeps requests on a line after N, so pcic passes the highest `line` it has handled.
+
+**Seed.** Composed from files only, stable bytes first so the prompt cache hits across instances of a lineage:
+
+1. Stable part, identical for every instance: `Use the <skill> skill.` (the skill is the folder of the run's `skill` path when that file is `SKILL.md`, else the file name without its extension; `ens-worker` when the run named none), then `seed_rules_ref` from `ens.config.json` as its own line when set, then a blank line and the brief file named by the run's `TaskStarted` `brief`. After `seal-brief` the brief already holds the trait block and the floors. The brief's sha256 must equal the `BriefSealed` `brief_hash` and the `TaskStarted` `brief_hash` when they exist, else exit 3 (`seed failed`).
+2. Volatile part, after a `---` line: `Instance <lineage>#<n>. Your context was cleared; ...`; the newest 40 ledger lines whose `d.task` is the task (all runs), oldest first; the latest result file; the handoff (the last ingested `InstanceEnded` of the lineage: its instance, `reason`, `handoff` and `handoff_ref`, or `none`).
+3. The result file is `<results_dir>/<task>-<run>.json` (the platform's results layout, for example `G10.T1-r2.json`); `results_dir` is an absolute directory in `ens.config.json`, and with none set there is no result section. A plain file, read with `O_NOFOLLOW`, never more than the cap.
+4. **Cap: 96 KiB (98304 bytes) in all.** Over it, the volatile part is cut first: the oldest ledger lines one by one, then the result file, then the handoff. A stable part over the cap alone is exit 3.
+
+pcic appends the `awt resume` output and the cancelled permissions itself. `ens` does not run `awt`.
+
+**Ingest.** `lineage_log` is an absolute path of pcic's `lineage.jsonl`, opened read-only with `O_NOFOLLOW`; a symlink, a directory or any non-regular file is refused (exit 3), as is a missing file. Each row is a JSON object whose `kind` is `instance_start`, `instance_end` or `lineage_parked`; it becomes `InstanceStarted`, `InstanceEnded` or `LineageParked` with every field of the row kept as given, plus nothing else, except that a row `ts` is stored as `row_ts` (the tool stamps `ts`). A row must carry an `event_id` (at most 200 characters from `A-Z a-z 0-9 . _ / # : @ -`), a `lineage_id` of the form `<task>/<run>` and, except for `lineage_parked`, an `instance_id` that is `<lineage_id>#<n>`. A row too large for one 16 KiB line loses its biggest other fields and gets `truncated: true`. Ingest is idempotent by `event_id`: the known ids are read from the ledger under the lock for every batch of 500 rows, so a row is written once however often the log is read, also by two ingests at once. `ENS_DIR/.lineage-cursor` (`{file, dev, ino, offset, tail}`, ignored by git: `ens init` lists it in `.gitignore`) only saves reading: it is used when the file, its inode and the bytes just before its offset still match, and otherwise (or when deleted or damaged) the log is read from 0, which is safe. A last line with no newline yet is left for the next run. Malformed rows (not JSON, not an object, unknown `kind`, a failed check above) are skipped, counted in `bad` and reported on stderr, never fatal.
 
 ## Append under concurrency
 
@@ -368,6 +429,6 @@ Lines of the ledger have gone missing without anyone deleting them. The guard ma
 
 - The ledger directory is never guessed: no `ENS_DIR` means exit 3, not the current directory.
 - Input comes from agents and is untrusted: JSON parsing only; no shell, no `eval`, no dynamic import, no network.
-- File reads and stats stay inside `ENS_DIR` and the configured roots (realpath check); the pins file is read only from the path in the config. The tool never writes outside `ENS_DIR`.
+- File reads and stats stay inside `ENS_DIR` and the configured roots (realpath check), with two read-only exceptions named in the config: the `lineage_log` file and the `results_dir` files (plain files, `O_NOFOLLOW`); the pins file is read only from the path in the config. The tool never writes outside `ENS_DIR`.
 - `--by` is self-declared. It stops honest mistakes, not a hostile agent; caller identity comes with the kernel. `check` still flags events written by the wrong side.
 - Error messages quote at most 200 characters of input.

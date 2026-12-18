@@ -67,6 +67,7 @@ export type State = {
   backend: { lastTs: string | null; lastTickTs: string | null };
   bad: BadLine[];
   bypass: number[];
+  lineages: Dict<{ started: number[]; ended: number[] }>; // lineage -> instance numbers seen in InstanceStarted and InstanceEnded lines
   backwards: { line: number; ts: string; prev: string }[];
   tamper: { line: number; kind: string; detail: string }[]; // LedgerTampered lines not yet cleared by TamperAcknowledged
   marks: {
@@ -86,7 +87,7 @@ export function emptyState(): State {
   return {
     lines: 0, goals: dict(), tasks: dict(), runs: dict(), items: dict(), holds: dict(),
     commands: [], defaults: [], priority: null, prio: { sets: [], reachedAt: dict(), shelved: [], lowered: [], milestones: dict(), lastReached: dict(), noteReached: dict(), owners: dict(), reviews: [], used: false }, backend: { lastTs: null, lastTickTs: null },
-    bad: [], bypass: [], backwards: [], tamper: [],
+    bad: [], bypass: [], lineages: dict(), backwards: [], tamper: [],
     marks: { taskDone: dict(), itemClosed: dict(), runEnd: dict(), sittingStepDone: dict(), judged: [], notes: [] },
   };
 }
@@ -327,6 +328,11 @@ export function reduce(lines: string[]): State {
           if (hg) s.prio.shelved.push({ goal: hg[1], ts, line: n, how: "hold", owner: ownerOrdered("CmdHold", d, ts, hg[1]) });
         }
         return;
+      case "InstanceStarted": case "InstanceEnded": {
+        const l = str(d.lineage_id), m = /#(\d+)$/.exec(str(d.instance_id) ?? "");
+        if (l && m) (s.lineages[l] ??= { started: [], ended: [] })[ev === "InstanceStarted" ? "started" : "ended"].push(Number(m[1]));
+        return;
+      }
       case "LedgerTampered":
         s.tamper.push({ line: n, kind: str(d.kind) ?? "?", detail: str(d.detail) ?? "" });
         return;
