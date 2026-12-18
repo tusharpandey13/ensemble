@@ -1,4 +1,4 @@
-// The prioritizer through the CLI: append rules, rank, focus, next-deadline.
+// The prioritizer through the CLI: append rules, rank and focus.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -13,7 +13,7 @@ const cmdTs = (d: string, ev: string) => {
 };
 
 describe("prioritizer CLI", { skip }, () => {
-  it("rank, focus and next-deadline read a ledger with neglect in it", () => {
+  it("rank and focus read a ledger with neglect in it", () => {
     const d = tmp();
     writeLedger(d, [
       line(25 * H, "backend", "GoalAdded", { goal: "G3", text: "gate" }),
@@ -46,12 +46,6 @@ describe("prioritizer CLI", { skip }, () => {
     const fb = ens(d, ["focus", "--agent", "backend"]);
     assert.equal(fb.code, 0);
     assert.match(fb.out, /YOU OWN G3 gate/);
-    const nd = ens(d, ["next-deadline"]);
-    assert.equal(nd.code, 0, nd.err);
-    assert.match(nd.out.trim(), /^none$|^\d{4}-\d\d-\d\dT[\d:]+[+-]\d\d:\d\d [a-z-]+ G\d+$/);
-    const ndj = ens(d, ["next-deadline", "--json"]);
-    assert.equal(ndj.code, 0);
-    JSON.parse(ndj.out);
   });
 
   it("tau comes from ens.config.json; a bad value is an error", () => {

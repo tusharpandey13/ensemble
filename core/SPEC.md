@@ -15,7 +15,7 @@ TypeScript, run directly by Node 24 (type stripping), no dependencies, no build 
 | `src/check.ts` | `check(state, facts) → Anomaly[]`. Pure. `facts` carries `now` and file stats. |
 | `src/board.ts` | `board(state, anomalies, now) → string`. Pure. |
 | `src/pins.ts` | `parsePins(text)`. Pure. |
-| `src/priority.ts` | `score(state, now)`, `focus(state, agent, now)`, `nextDeadline(state, now)`, `goalCycles(state)`. Pure: the prioritizer (see Prioritizer below). |
+| `src/priority.ts` | `score(state, now)`, `focus(state, agent, now)`, `goalCycles(state)`. Pure: the prioritizer (see Prioritizer below). |
 | `src/prio-rules.ts` | `prioCheck(by, ev, d, state)`: the append-time rules of the prioritizer that need the ledger as it stands. Pure over the reduced state. |
 | `hooks/ens-turn-header.sh` | The turn-header hook: prints `ens focus --agent <id>`. Ready; not installed by the repo. |
 | `src/ledger.ts` | The only I/O: read lines, locked append, config, pins file, file stats under `ENS_DIR` and the configured roots. |
@@ -49,7 +49,6 @@ Tests run with `node --test core/test/*/*.test.ts`. The whole suite finishes in 
 | `ens check [--json] [--run-minutes N] [--unsent-minutes N]` | Print anomalies, one per line (`<severity> <code> <subject> <detail>`), or JSON. | 0 none at `error`; 1 at least one `error`; 3 I/O |
 | `ens rank [--json]` | The prioritizer's ranking of open, unheld goals (table, or JSON `{ranked, held, tau_hours, expedite}`). | 0; 3 I/O |
 | `ens focus --agent <id>` | The turn header: at most 6 lines, for `leader` (alias `lead`), `backend` (the remainder backend) or `backend:<goal>`. Another id is a usage error (exit 2). | 0; 2 usage; 3 I/O |
-| `ens next-deadline [--json]` | The earliest future time something the prioritizer watches changes: `<ISO time> <code> <subject>`, or `none`. | 0; 3 I/O |
 | `ens board [--write]` | Render the board. `--write` replaces `$ENS_DIR/BOARD.md` atomically (temp file in the same folder, then rename). | 0; 3 I/O |
 
 A ledger or lock that is a symlink is refused (exit 3, message names it); the ledger is opened with `O_NOFOLLOW`, and a lock is `lstat`ed before anything is renamed, listed or removed. A missing ledger: `append` creates it; `state`, `check` and `board` exit 3 with a message that names the path and says to run `ens append`, and create nothing.
@@ -221,10 +220,6 @@ Fixtures in `test/fixtures/score/*.json` have `ledger` (ledger lines), `now`, op
 ### Turn header (`ens focus`)
 
 Leader (at most 6 lines): `PRIORITIES · <dd-Mon HH:MM>`, then one row per goal in rank order: rank, goal, name, `r_eff`, `no outcome <n>h` (no milestone reached, or the last one 12 h or more ago) or `outcome <n>h ago`, `via <goal>` when it inherits, and its owner (`remainder` for the plain backend); the top goal's wait chain (`waits: G3.T2 → G8.T1 → G8`, from its longest-waiting task, following `task` waits) on a second line; `+N more: ens rank` when rows are cut; and `Top goal share of starts, last 12h: <n>%` when any run started in that window. Backend (`backend` or `backend:<goal>`): per owned goal, `YOU OWN <goal> <name> · rank <n> · <r_eff>, rising <x>/h` (`rising` is `r_eff` one hour ahead minus now), `No outcome for <n>h` or `Last outcome <n>h ago`, then `next milestone: "<outcome>"` (or `no milestones set`, `all milestones reached`), and `Blocked: <wait chain>` when a task of the goal waits. Alarms are not part of the header yet.
-
-### `ens next-deadline`
-
-The earliest time after `now` at which something changes: a goal's no-outcome window closes (6 h after its last outcome or opening for the top goal, 12 h for the others), a `fixed_date` window opens, or a hold ends. Windows already open are not listed. It prints the time in `now`'s own offset, then the code (`no-outcome`, `fixed-date-window`, `hold-end`) and the goal or hold scope; `none` when there is nothing. The alarms that use these deadlines come later.
 
 ## Board
 

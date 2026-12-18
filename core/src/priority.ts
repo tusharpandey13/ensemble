@@ -1,4 +1,5 @@
-// The prioritizer: score(state, now), focus(state, agent, now), nextDeadline(state, now). Pure: no clock, no disk.
+// The prioritizer: score(state, now) and focus(state, agent, now). Pure: no clock, no disk.
+// The input is one reduced state and `now`, so a ranking across several ledgers can be built on top later.
 // Spec: core/SPEC.md "Prioritizer". Inputs are the reduced state and `now` (ISO time with offset).
 import { RE_GOAL, parseTs, waitParts, isObj } from "./events.ts";
 import type { State, Task } from "./reduce.ts";
@@ -8,7 +9,6 @@ export const DEFAULT_RATE = 1;
 export const FIXED_WINDOW_H = 48;
 export const FIXED_MULT = 5;
 export const NO_OUTCOME_H = 12;
-export const NO_OUTCOME_TOP_H = 6;
 
 const H = 3_600_000;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -197,9 +197,7 @@ export function score(state: State, now: string, opts: Opts = {}): Ranking {
   return { ranked: rows, held, tau_hours: tau, expedite: exp && base[exp] ? exp : null };
 }
 
-// ---- deadlines -------------------------------------------------------------------------------------------------
-
-export type Deadline = { at: string; code: string; subject: string };
+// ---- time helpers ----------------------------------------------------------------------------------------------
 
 function offsetMin(now: string): number {
   const m = /([+-])(\d\d):(\d\d)$/.exec(now);
@@ -211,29 +209,6 @@ export function fmtIso(ms: number, offMin: number): string {
   const p = (n: number, w = 2) => String(n).padStart(w, "0");
   const a = Math.abs(offMin);
   return `${p(d.getUTCFullYear(), 4)}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}T${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}${offMin < 0 ? "-" : "+"}${p(Math.floor(a / 60))}:${p(a % 60)}`;
-}
-
-/** The earliest future time at which something the prioritizer watches changes: a goal's no-outcome window closes, a fixed_date window opens, a hold ends. */
-export function nextDeadline(state: State, now: string, opts: Opts = {}): Deadline | null {
-  const nowMs = parseTs(now);
-  if (nowMs === null) return null;
-  const rk = score(state, now, opts);
-  const off = offsetMin(now);
-  let best: { ms: number; code: string; subject: string } | null = null;
-  const offer = (ms: number | null, code: string, subject: string) => {
-    if (ms === null || ms <= nowMs) return;
-    if (best === null || ms < best.ms) best = { ms, code, subject };
-  };
-  const { by: prios } = priorities(state);
-  rk.ranked.forEach((s, i) => {
-    const since = parseTs(s.last_outcome) ?? parseTs(state.goals[s.goal].opened ?? state.goals[s.goal].ts);
-    if (since !== null) offer(since + (i === 0 ? NO_OUTCOME_TOP_H : NO_OUTCOME_H) * H, "no-outcome", s.goal);
-    const p = prios[s.goal];
-    if (p?.profile === "fixed_date" && s.kind === "owner") { const d = parseTs(p.date); if (d !== null) offer(d - FIXED_WINDOW_H * H, "fixed-date-window", s.goal); }
-  });
-  for (const h of Object.values(state.holds)) offer(parseTs(h.end), "hold-end", h.scope);
-  const b = best as { ms: number; code: string; subject: string } | null;
-  return b ? { at: fmtIso(b.ms, off), code: b.code, subject: b.subject } : null;
 }
 
 // ---- focus: the turn header ------------------------------------------------------------------------------------

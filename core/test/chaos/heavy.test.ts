@@ -129,7 +129,7 @@ describe("heavy chaos", { skip }, () => {
     console.log(`C7 check: cpu ${r.cpuMs} ms, wall ${r.ms} ms (cpu limit ${limit})`);
     assert.ok(r.cpuMs < limit, `check used ${r.cpuMs} ms CPU (limit ${limit})`);
     // the prioritizer's readers share the budget: one reduce, then a score
-    for (const args of [["rank"], ["rank", "--json"], ["focus", "--agent", "leader"], ["next-deadline"]]) {
+    for (const args of [["rank"], ["rank", "--json"], ["focus", "--agent", "leader"]]) {
       let x = cpuOf(d, args);
       for (let k = 1; k < 3 && x.cpuMs >= limit; k++) { const again = cpuOf(d, args); if (again.cpuMs < x.cpuMs) x = again; }
       assert.equal(x.code, 0, `${args[0]}: ${x.out.slice(0, 300)}`);

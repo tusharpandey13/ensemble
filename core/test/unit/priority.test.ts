@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { reduce } from "../../src/reduce.ts";
 import { validateEvent } from "../../src/events.ts";
-import { focus, goalCycles, nextDeadline, score, waitChain } from "../../src/priority.ts";
+import { focus, goalCycles, score, waitChain } from "../../src/priority.ts";
 import { needsState, prioCheck } from "../../src/prio-rules.ts";
 import { check } from "../../src/check.ts";
 
@@ -69,15 +69,6 @@ describe("score details", () => {
     const r = score(ledger(rows), NOW);
     assert.equal(r.ranked.find((s) => s.goal === "G3")!.r_eff, 0);
     assert.deepEqual(r.held, ["G1"]);
-  });
-
-  it("nextDeadline: the earliest no-outcome window (6 h for the top goal), and nothing for a ledger with no goals", () => {
-    const s = ledger(base);
-    const d = nextDeadline(s, "2026-12-18T02:00:00+05:30")!;
-    assert.deepEqual([d.code, d.subject], ["no-outcome", "G1"]);
-    assert.equal(d.at, "2026-12-18T07:40:00+05:30");
-    assert.equal(nextDeadline(s, "2026-12-30T00:00:00+05:30"), null, "windows already open are not deadlines");
-    assert.equal(nextDeadline(ledger([]), NOW), null);
   });
 
   it("focus: leader form is at most 6 lines and names the wait chain of the top goal", () => {

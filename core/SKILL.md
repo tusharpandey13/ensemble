@@ -15,7 +15,6 @@ description: Write the ensemble ledger and read derived views with the `ens` com
 - `ens board [--write]` prints the 40-column board; `--write` replaces `$ENS_DIR/BOARD.md`.
 - `ens rank [--json]` prints the goals in priority order with their scores.
 - `ens focus --agent leader|backend|backend:<goal>` prints your turn header (at most 6 lines): the goals that matter most now, or the goal you own, its score, its next milestone and what blocks it. Read it first each turn.
-- `ens next-deadline [--json]` prints the next time a priority clock changes (`<time> <code> <subject>`), or `none`.
 
 Never put `ts` or a leading clock time ("10:30 ...") in `d`, `why`, `note`, `text` or `what`: the tool stamps times.
 

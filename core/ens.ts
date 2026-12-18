@@ -5,7 +5,7 @@ import type { State } from "./src/reduce.ts";
 import { check, filesToStat, needsPins } from "./src/check.ts";
 import type { Facts } from "./src/check.ts";
 import { board } from "./src/board.ts";
-import { focus, nextDeadline, rankText, score } from "./src/priority.ts";
+import { focus, rankText, score } from "./src/priority.ts";
 import { needsState, prioCheck } from "./src/prio-rules.ts";
 import { LedgerError, appendLine, confined, nowIso, readConfig, readLines, readPinsFile, requireLedger, statFile, writeBoard } from "./src/ledger.ts";
 
@@ -16,7 +16,6 @@ const USAGE = `usage:
   ens board [--write]
   ens rank [--json]
   ens focus --agent <leader|backend|backend:Gn>
-  ens next-deadline [--json]
   common: [--dir <path>]   (else $ENS_DIR, else the current directory)`;
 
 class Usage extends Error {}
@@ -148,12 +147,6 @@ function main(argv: string[]): number {
       const lines = focus(reduce(readLines(dir)), opt.agent, nowIso(), { tauHours: readConfig(dir)?.tau_hours });
       if (!lines) throw new Usage(`--agent must be leader, backend or backend:<goal> like backend:G3, got ${quote(opt.agent)}`);
       out(lines.join("\n"));
-      return 0;
-    }
-    case "next-deadline": {
-      requireLedger(dir);
-      const nd = nextDeadline(reduce(readLines(dir)), nowIso(), { tauHours: readConfig(dir)?.tau_hours });
-      out(opt.json ? JSON.stringify(nd) : nd ? `${nd.at} ${nd.code} ${nd.subject}` : "none");
       return 0;
     }
     default:
