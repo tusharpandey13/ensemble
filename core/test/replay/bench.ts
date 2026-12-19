@@ -3,7 +3,6 @@
 // The timings come from a monotonic timer around the child process; they are the one non-deterministic output of this folder.
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 import { isoIst, mkTemp, runWakes } from "./lib.ts";
 import type { EnsRunner } from "./lib.ts";
 
@@ -39,7 +38,7 @@ async function main() {
   const core = process.argv[i + 1];
   const runsI = process.argv.indexOf("--runs");
   const runs = runsI >= 0 ? Number(process.argv[runsI + 1]) : 7;
-  const r: EnsRunner = { ensTs: path.join(core, "ens.ts"), node: process.execPath, shim: fileURLToPath(new URL("./clock-shim.mjs", import.meta.url)) };
+  const r: EnsRunner = { ensTs: path.join(core, "ens.ts"), node: process.execPath };
   for (const n of [3300, 30000]) {
     const dir = mkTemp("ens-bench-");
     const lines = synth(n);

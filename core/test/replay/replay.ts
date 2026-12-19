@@ -3,7 +3,6 @@
 // Prints JSON lines on stdout: {"t":"key",...} per reason, then one {"t":"result",...}. Read-only on the ledger. No clock reads.
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 import { isoIst, planSteps, readLedger, trackKeys, walk, ymd } from "./lib.ts";
 import type { KeyRec, Line, StepRes } from "./lib.ts";
 import { simulate } from "./sim.ts";
@@ -85,7 +84,7 @@ async function main() {
   if (lines.length > limit) lines = lines.slice(0, limit);
   const plan = planSteps(lines, grid);
   process.stderr.write(`${name}: ${lines.length} lines, ${plan.length} steps (grid ${grid} min), ${jobs} jobs\n`);
-  const steps: StepRes[] = await walk({ ensTs, node: process.execPath, shim: fileURLToPath(new URL("./clock-shim.mjs", import.meta.url)) }, lines, plan, { jobs, config: { wake: "deliver" }, progress: (d, t) => process.stderr.write(`  ${d}/${t}\n`) });
+  const steps: StepRes[] = await walk({ ensTs, node: process.execPath }, lines, plan, { jobs, config: { wake: "deliver" }, progress: (d, t) => process.stderr.write(`  ${d}/${t}\n`) });
   const keys = trackKeys(steps);
   const sim = simulate(steps, lines);
 

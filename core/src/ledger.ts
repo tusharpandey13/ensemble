@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import { createHash } from "node:crypto";
 import * as path from "node:path";
 import { parsePins } from "./pins.ts";
-import { buildLine } from "./events.ts";
+import { buildLine, parseTs } from "./events.ts";
 import * as guard from "./guard.ts";
 import { anchorWarning, ensureAnchorIgnored } from "./gitignore.ts";
 import type { Io } from "./tree.ts";
@@ -22,6 +22,12 @@ export class AppendRefused extends Error {}
 const LOCK_WAIT_MS = 5000;
 const LOCK_RETRY_MS = 20;
 const LOCK_STALE_MS = 10_000;
+
+/** A clock override (`--now`, `ENS_NOW`): epoch seconds, or an ISO time with offset. Returns epoch ms, or null when it is neither. */
+export function parseNow(v: string): number | null {
+  if (/^\d{1,13}(\.\d+)?$/.test(v)) return Number(v) * 1000;
+  return parseTs(v);
+}
 
 /** Local time with offset, seconds precision: 2026-12-18T10:59:37+05:30. */
 export function nowIso(date: Date = new Date()): string {
