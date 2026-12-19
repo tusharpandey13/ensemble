@@ -1,0 +1,45 @@
+{
+ "id": 15,
+ "name": "rewait-at",
+ "title": "The backend re-waits a cleared task on {at: +2h}: the key closes, no reminder; a new key opens at +2 h",
+ "level": "core+module",
+ "module_only": [],
+ "steps": [
+  {
+   "label": "open",
+   "now": "2026-12-19T10:10:00+05:30",
+   "lines": 5,
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "closed",
+   "now": "2026-12-19T10:25:00+05:30",
+   "expect": {
+    "wakes": []
+   }
+  },
+  {
+   "label": "later",
+   "now": "2026-12-19T12:15:00+05:30",
+   "expect": {
+    "wakes": [
+     {
+      "kind": "cleared-wait",
+      "subject": "G1.A",
+      "since": "2026-12-19T12:10:00+05:30"
+     }
+    ]
+   }
+  }
+ ],
+ "module": {
+  "expect": {
+   "total": 2,
+   "kinds": {
+    "new": 2
+   }
+  }
+ }
+}

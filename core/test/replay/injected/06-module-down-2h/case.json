@@ -1,0 +1,35 @@
+{
+ "id": 6,
+ "name": "module-down-2h",
+ "title": "The module is down 2 h; 5 reasons open meanwhile and 2 close: exactly 3 sends at restart",
+ "level": "core+module",
+ "module_only": [],
+ "steps": [
+  {
+   "label": "up",
+   "now": "2026-12-19T10:05:00+05:30",
+   "lines": 16,
+   "expect": {
+    "wakes": []
+   }
+  },
+  {
+   "label": "restart",
+   "now": "2026-12-19T12:10:00+05:30",
+   "expect": {
+    "n_wakes": 3
+   }
+  }
+ ],
+ "module": {
+  "expect": {
+   "total": 1,
+   "messages": [
+    {
+     "kind": "new",
+     "keys": 3
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,29 @@
+{
+ "id": 4,
+ "name": "hold-deadline",
+ "title": "A hold with end T and no other line gives a deadline at T, driven by the clock only",
+ "level": "core",
+ "module_only": [],
+ "steps": [
+  {
+   "label": "before",
+   "now": "2026-12-19T11:00:00+05:30",
+   "expect": {
+    "wakes": [],
+    "next_deadline": "2026-12-19T12:00:00+05:30"
+   }
+  },
+  {
+   "label": "after",
+   "now": "2026-12-19T12:01:00+05:30",
+   "expect": {
+    "wakes": [
+     {
+      "kind": "deadline",
+      "to": "backend:G1"
+     }
+    ]
+   }
+  }
+ ]
+}

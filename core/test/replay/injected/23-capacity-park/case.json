@@ -1,0 +1,81 @@
+{
+ "id": 23,
+ "name": "capacity-park",
+ "title": "A cleared wait while the owner has an open run at its limit is sent once with parked run-limit, no reminder; when the run ends, run-finished carries the wait again",
+ "level": "core+module",
+ "module_only": [],
+ "steps": [
+  {
+   "label": "parked",
+   "now": "2026-12-19T10:20:00+05:30",
+   "agents": {
+    "11111111-1111-4111-8111-111111111111": "running"
+   },
+   "expect": {
+    "wakes": [
+     {
+      "kind": "cleared-wait",
+      "to": "backend:G1",
+      "subject": "G1.B",
+      "parked": "run-limit"
+     }
+    ]
+   }
+  },
+  {
+   "label": "p2",
+   "now": "2026-12-19T10:55:00+05:30",
+   "agents": {
+    "11111111-1111-4111-8111-111111111111": "running"
+   },
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "p3",
+   "now": "2026-12-19T11:10:00+05:30",
+   "agents": {
+    "11111111-1111-4111-8111-111111111111": "running"
+   },
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "run-ends",
+   "now": "2026-12-19T11:40:00+05:30",
+   "agents": {
+    "11111111-1111-4111-8111-111111111111": "idle"
+   },
+   "expect": {
+    "wakes": [
+     {
+      "kind": "cleared-wait",
+      "subject": "G1.B",
+      "parked": "run-limit"
+     },
+     {
+      "kind": "run-finished"
+     }
+    ]
+   }
+  }
+ ],
+ "module": {
+  "expect": {
+   "total": 2,
+   "messages": [
+    {
+     "kind": "new",
+     "keys": 1
+    },
+    {
+     "kind": "new",
+     "keys": 1,
+     "carried": 1
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,5 @@
+{"ts":"2026-12-19T10:00:00+05:30","by":"backend","ev":"GoalAdded","d":{"goal":"G9","text":"goal G9"},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G9.A","goal":"G9","title":"task G9.A"},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G9.D","goal":"G9","title":"task G9.D"},"v":1}
+{"ts":"2026-12-19T10:02:00+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G9.A","on":{"task":"G9.D"}},"v":1}
+{"ts":"2026-12-19T10:10:00+05:30","by":"backend","ev":"TaskDone","d":{"task":"G9.D","check":"ok"},"v":1}

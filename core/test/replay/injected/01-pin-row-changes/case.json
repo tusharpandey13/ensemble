@@ -1,0 +1,41 @@
+{
+ "id": 1,
+ "name": "pin-row-changes",
+ "title": "A pin row changes in PINS.md while the waiting backend is idle: cleared-wait in one tick, since null (the module fills first_seen)",
+ "level": "core",
+ "config": {
+  "pins": "{{DIR}}/PINS.md"
+ },
+ "module_only": [
+  "since is the first tick that saw the wait hold: the module fills first_seen from its state"
+ ],
+ "steps": [
+  {
+   "label": "s0",
+   "now": "2026-12-19T10:05:00+05:30",
+   "files": {
+    "PINS.md": "| STEP1 | x | aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa |\n"
+   },
+   "expect": {
+    "wakes": []
+   }
+  },
+  {
+   "label": "s1",
+   "now": "2026-12-19T10:06:00+05:30",
+   "files": {
+    "PINS.md": "| STEP1 | x | bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb |\n"
+   },
+   "expect": {
+    "wakes": [
+     {
+      "kind": "cleared-wait",
+      "to": "backend:G1",
+      "subject": "G1.A",
+      "since": null
+     }
+    ]
+   }
+  }
+ ]
+}

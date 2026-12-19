@@ -1,0 +1,27 @@
+{
+ "id": 19,
+ "name": "target-error",
+ "title": "The target agent is in error: the in-flight marker clears at once, one leader line 'no live agent for <role>', no retry loop",
+ "level": "core",
+ "module_only": [
+  "the in-flight marker, the leader line and the no-retry rule need the module's agent status input from Paseo"
+ ],
+ "steps": [
+  {
+   "label": "s",
+   "now": "2026-12-19T10:20:00+05:30",
+   "agents": {
+    "11111111-1111-4111-8111-111111111111": "error"
+   },
+   "expect": {
+    "wakes": [
+     {
+      "kind": "cleared-wait",
+      "to": "backend:G1",
+      "subject": "G1.A"
+     }
+    ]
+   }
+  }
+ ]
+}

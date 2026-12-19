@@ -1,0 +1,48 @@
+{
+ "id": 20,
+ "name": "daemon-restart",
+ "title": "Daemon restart with a queued wake: at module start the in-flight key is sent again at once, not at the 30 min reminder",
+ "level": "core+module",
+ "module_only": [],
+ "steps": [
+  {
+   "label": "sent",
+   "now": "2026-12-19T10:11:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "restart",
+   "now": "2026-12-19T10:12:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "later",
+   "now": "2026-12-19T10:14:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  }
+ ],
+ "module": {
+  "ops": {
+   "restart": "restart"
+  },
+  "expect": {
+   "total": 2,
+   "messages": [
+    {
+     "kind": "new",
+     "keys": 1
+    },
+    {
+     "kind": "new",
+     "keys": 1
+    }
+   ]
+  }
+ }
+}

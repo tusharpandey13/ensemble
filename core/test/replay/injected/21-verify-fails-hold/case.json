@@ -1,0 +1,53 @@
+{
+ "id": 21,
+ "name": "verify-fails-hold",
+ "title": "ens verify fails: mode hold, one leader line, no other sends; normal sending resumes when verify passes",
+ "level": "core+module",
+ "module_only": [],
+ "steps": [
+  {
+   "label": "ok",
+   "now": "2026-12-19T10:20:00+05:30",
+   "anchor": true,
+   "expect": {
+    "mode": "deliver",
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "altered",
+   "now": "2026-12-19T10:21:00+05:30",
+   "tamper": "alter:5",
+   "expect": {
+    "mode": "hold",
+    "n_wakes": 0
+   }
+  },
+  {
+   "label": "altered2",
+   "now": "2026-12-19T10:22:00+05:30",
+   "expect": {
+    "mode": "hold",
+    "n_wakes": 0
+   }
+  },
+  {
+   "label": "restored",
+   "now": "2026-12-19T10:23:00+05:30",
+   "tamper": "restore",
+   "expect": {
+    "mode": "deliver",
+    "n_wakes": 1
+   }
+  }
+ ],
+ "module": {
+  "expect": {
+   "total": 2,
+   "kinds": {
+    "new": 1,
+    "hold": 1
+   }
+  }
+ }
+}

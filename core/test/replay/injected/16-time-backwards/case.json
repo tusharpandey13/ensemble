@@ -1,0 +1,30 @@
+{
+ "id": 16,
+ "name": "time-backwards",
+ "title": "A line whose ts is 10 min earlier than the line before it: reasons open and close by ledger position, never out of order",
+ "level": "core",
+ "module_only": [],
+ "steps": [
+  {
+   "label": "waiting",
+   "now": "2026-12-19T10:31:00+05:30",
+   "lines": 4,
+   "expect": {
+    "wakes": []
+   }
+  },
+  {
+   "label": "back",
+   "now": "2026-12-19T10:32:00+05:30",
+   "expect": {
+    "wakes": [
+     {
+      "kind": "cleared-wait",
+      "to": "backend:G1",
+      "subject": "G1.A"
+     }
+    ]
+   }
+  }
+ ]
+}

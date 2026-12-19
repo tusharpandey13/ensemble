@@ -1,0 +1,229 @@
+{
+ "id": 14,
+ "name": "reminder-then-leader",
+ "title": "A reason still open after its one reminder: one leader line at about 60 min, then silence until it closes",
+ "level": "core+module",
+ "module_only": [],
+ "steps": [
+  {
+   "label": "t12",
+   "now": "2026-12-19T10:12:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t18",
+   "now": "2026-12-19T10:18:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t24",
+   "now": "2026-12-19T10:24:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t30",
+   "now": "2026-12-19T10:30:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t36",
+   "now": "2026-12-19T10:36:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t42",
+   "now": "2026-12-19T10:42:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t48",
+   "now": "2026-12-19T10:48:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t54",
+   "now": "2026-12-19T10:54:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t60",
+   "now": "2026-12-19T11:00:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t66",
+   "now": "2026-12-19T11:06:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t72",
+   "now": "2026-12-19T11:12:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t78",
+   "now": "2026-12-19T11:18:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t84",
+   "now": "2026-12-19T11:24:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t90",
+   "now": "2026-12-19T11:30:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t96",
+   "now": "2026-12-19T11:36:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t102",
+   "now": "2026-12-19T11:42:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t108",
+   "now": "2026-12-19T11:48:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t114",
+   "now": "2026-12-19T11:54:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t120",
+   "now": "2026-12-19T12:00:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t126",
+   "now": "2026-12-19T12:06:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t132",
+   "now": "2026-12-19T12:12:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t138",
+   "now": "2026-12-19T12:18:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t144",
+   "now": "2026-12-19T12:24:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t150",
+   "now": "2026-12-19T12:30:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t156",
+   "now": "2026-12-19T12:36:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t162",
+   "now": "2026-12-19T12:42:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t168",
+   "now": "2026-12-19T12:48:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t174",
+   "now": "2026-12-19T12:54:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t180",
+   "now": "2026-12-19T13:00:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "t186",
+   "now": "2026-12-19T13:06:00+05:30",
+   "expect": {
+    "n_wakes": 1
+   }
+  }
+ ],
+ "module": {
+  "expect": {
+   "total": 3,
+   "kinds": {
+    "new": 1,
+    "reminder": 1,
+    "escalation": 1
+   }
+  }
+ }
+}

@@ -1,0 +1,45 @@
+{
+ "id": 9,
+ "name": "lines-lost-restored",
+ "title": "The ledger shrinks by 40 lines, then the lines come back (F46): hold during the loss, then 0 new keys and 0 re-sends",
+ "level": "core+module",
+ "module_only": [],
+ "steps": [
+  {
+   "label": "ok",
+   "now": "2026-12-19T10:30:00+05:30",
+   "anchor": true,
+   "expect": {
+    "mode": "deliver",
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "lost",
+   "now": "2026-12-19T10:31:00+05:30",
+   "tamper": "truncate:40",
+   "expect": {
+    "mode": "hold",
+    "n_wakes": 0
+   }
+  },
+  {
+   "label": "restored",
+   "now": "2026-12-19T10:32:00+05:30",
+   "tamper": "restore",
+   "expect": {
+    "mode": "deliver",
+    "same_keys_as": "ok"
+   }
+  }
+ ],
+ "module": {
+  "expect": {
+   "total": 2,
+   "kinds": {
+    "new": 1,
+    "hold": 1
+   }
+  }
+ }
+}

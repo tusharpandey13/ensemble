@@ -1,0 +1,49 @@
+{
+ "id": 12,
+ "name": "mid-turn-batch",
+ "title": "The target is mid-turn: a second reason during that turn waits until the turn ends, then goes as one batch",
+ "level": "core+module",
+ "module_only": [
+  "the send uses activeTurnBehavior 'queue' (never steer or interrupt): a Paseo API property of the module"
+ ],
+ "steps": [
+  {
+   "label": "a",
+   "now": "2026-12-19T10:01:00+05:30",
+   "lines": 9,
+   "expect": {
+    "n_wakes": 1
+   }
+  },
+  {
+   "label": "b",
+   "now": "2026-12-19T10:03:00+05:30",
+   "lines": 10,
+   "expect": {
+    "n_wakes": 2
+   }
+  },
+  {
+   "label": "turn-end",
+   "now": "2026-12-19T10:05:00+05:30",
+   "expect": {
+    "n_wakes": 2
+   }
+  }
+ ],
+ "module": {
+  "expect": {
+   "total": 2,
+   "messages": [
+    {
+     "kind": "new",
+     "keys": 1
+    },
+    {
+     "kind": "new",
+     "keys": 1
+    }
+   ]
+  }
+ }
+}

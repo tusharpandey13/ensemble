@@ -1,0 +1,4 @@
+{"ts":"2026-12-19T10:00:00+05:30","by":"backend","ev":"GoalAdded","d":{"goal":"G3","text":"goal G3"},"v":1}
+{"ts":"2026-12-19T10:01:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G3.IA5","goal":"G3","title":"task G3.IA5"},"v":1}
+{"ts":"2026-12-19T10:05:00+05:30","by":"lead","ev":"CmdHold","d":{"scope":"task:G3.IA5","end":"2026-12-19T20:00:00+05:30","now":true},"v":1}
+{"ts":"2026-12-19T10:06:00+05:30","by":"lead","ev":"CmdFeedback","d":{"text":"the owner said something with no goal"},"v":1}

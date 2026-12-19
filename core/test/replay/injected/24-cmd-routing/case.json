@@ -1,0 +1,37 @@
+{
+ "id": 24,
+ "name": "cmd-routing",
+ "title": "CmdHold scope task:G3.IA5 goes to backend:G3; a CmdFeedback with no goal, scope or task is unrouted and the module sends nothing",
+ "level": "core+module",
+ "module_only": [],
+ "steps": [
+  {
+   "label": "s",
+   "now": "2026-12-19T10:20:00+05:30",
+   "expect": {
+    "wakes": [
+     {
+      "kind": "cmd",
+      "to": "backend:G3"
+     },
+     {
+      "kind": "cmd",
+      "to": "unrouted"
+     }
+    ]
+   }
+  }
+ ],
+ "module": {
+  "expect": {
+   "total": 1,
+   "messages": [
+    {
+     "kind": "new",
+     "to": "backend:G3",
+     "keys": 1
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,24 @@
+{
+ "id": 11,
+ "name": "no-owner",
+ "title": "No owner for backend:G9 and no label: the core names the role; the module sends one leader line 'no live agent' and does not retry",
+ "level": "core",
+ "module_only": [
+  "one leader line 'no live agent for backend:G9', no retry loop: needs Paseo agent resolution (module)"
+ ],
+ "steps": [
+  {
+   "label": "s",
+   "now": "2026-12-19T10:20:00+05:30",
+   "expect": {
+    "wakes": [
+     {
+      "kind": "cleared-wait",
+      "to": "backend:G9",
+      "subject": "G9.A"
+     }
+    ]
+   }
+  }
+ ]
+}
