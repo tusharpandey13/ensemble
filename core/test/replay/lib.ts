@@ -38,7 +38,7 @@ const pre = (r: EnsRunner): string[] => (r.shim ? ["--import", r.shim] : []);
 /** Run `ens wakes --json` once in `dir` with the injected clock. `agents` goes through --agents-file when given. */
 export function runWakes(r: EnsRunner, dir: string, nowMs: number, agents: { [id: string]: string } | null, extra: string[] = []): Promise<RunRes> {
   return new Promise((resolve) => {
-    const args = [...pre(r), r.ensTs, "wakes", "--json", "--dir", dir, ...extra];
+    const args = [r.ensTs, "wakes", "--json", "--now", String(Math.floor(nowMs / 1000)), "--dir", dir, ...extra];
     if (agents && Object.keys(agents).length > 0) {
       const f = path.join(dir, "..", path.basename(dir) + ".agents.json");
       fs.writeFileSync(f, JSON.stringify(agents));

@@ -13,7 +13,7 @@ import type { Agents } from "./src/wakes.ts";
 import { loadTree, neglectOverrides } from "./src/tree.ts";
 import type { Tree } from "./src/tree.ts";
 import { inGoalTree, ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
-import { AppendRefused, LedgerError, logRefusal, NothingToWrite, appendLine, readConfinedText, readLineageLog, readResultFile, saveLineageCursor, confined, hashConfined, initLedger, ignoreAnchor, anchorNote, readActiveText, readCostState, readFloors, nowIso, prioMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
+import { AppendRefused, LedgerError, logRefusal, NothingToWrite, appendLine, readConfinedText, readLineageLog, readResultFile, saveLineageCursor, confined, hashConfined, initLedger, ignoreAnchor, anchorNote, readActiveText, readCostState, readFloors, nowIso, parseNow, prioMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
 import { CONTROL, SEED_CAP, SEED_LEDGER_LINES, composeSeed, hasStarted, lineageCross, lineageRows, lineageShow, openRequests, skillName, splitLineage, startedLine } from "./src/lineage.ts";
 import { ARMS, AlreadySealed, MARKER, RE_PLANTED_ITEM, decide, fill, findSeal, insertion, parseActive, runOk, scopesActive, seals, sha256, startSealCheck, taskOk } from "./src/seal.ts";
 
@@ -29,7 +29,7 @@ const USAGE = `usage:
   ens rank [--json]
   ens focus --agent <leader|backend|backend:Gn>
   ens next-deadline [--json]
-  ens wakes [--json] [--agents - | --agents-file <path>]   (the open reasons to wake an agent; read-only; "hold" while verify fails)
+  ens wakes [--json] [--now <epoch s | ISO time with offset>] [--agents - | --agents-file <path>]   (the open reasons to wake an agent; read-only; "hold" while verify fails)
   ens lineage set <task>/<run> [--tokens N] [--wall-minutes N] [--turns N] [--defer-minutes N] [--action respawn|compact] [--by ...]
   ens lineage show <task>/<run> [--json]   |   ens lineage requests [--since <ledger line>] [--json]
   ens respawn <task>/<run> [--traits <id>|none] --why TEXT | ens pause-clear <task>/<run> [--why TEXT] | ens resume-clear <task>/<run> [--unpark] | ens kill <task>/<run> --why TEXT
@@ -109,7 +109,7 @@ function modeOf(dir: string, cfg: ReturnType<typeof readConfig>) {
   try { return prioMode(readConfig(dir)); } catch { return prioMode(null); }
 }
 
-function load(dir: string, runMinutes?: number, unsentMinutes?: number, since?: number, retry = false) {
+function load(dir: string, runMinutes?: number, unsentMinutes?: number, since?: number, retry = false, nowMs?: number) {
   requireLedger(dir);
   const lines = readLines(dir);
   const state = reduce(lines);
@@ -117,7 +117,7 @@ function load(dir: string, runMinutes?: number, unsentMinutes?: number, since?: 
   const paths = filesToStat(state);
   const cfg = paths.length > 0 || needsPins(state) || state.prio.used || needsOthers(state) ? readConfig(dir) : null;
   for (const p of paths) files[p] = statFile(dir, p, cfg);
-  const facts: Facts = { now: nowIso(), runMinutes, unsentMinutes, files, pins: needsPins(state) ? readPinsFile(cfg) : null, pinsPath: cfg?.pins, tauHours: cfg?.tau_hours, prioritizer: modeOf(dir, cfg), since, ...otherLedgers(dir, state, cfg, retry) };
+  const facts: Facts = { now: nowMs === undefined ? nowIso() : nowIso(new Date(nowMs)), runMinutes, unsentMinutes, files, pins: needsPins(state) ? readPinsFile(cfg) : null, pinsPath: cfg?.pins, tauHours: cfg?.tau_hours, prioritizer: modeOf(dir, cfg), since, ...otherLedgers(dir, state, cfg, retry) };
   return { lines, state, facts, anomalies: check(state, facts) };
 }
 
@@ -156,7 +156,7 @@ function main(argv: string[]): number {
     out(h);
     return 0;
   }
-  const { pos, opt } = parse(rest, ["dir", "by", "file", "run-minutes", "unsent-minutes", "agent", "since", "class", "model", "brief", "skill", "planted", "arm", "agents", "agents-file", "full-every", "tokens", "wall-minutes", "turns", "defer-minutes", "action", "traits", "why", "instance"], ["json", "write", "full", "unpark"]);
+  const { pos, opt } = parse(rest, ["dir", "by", "file", "run-minutes", "unsent-minutes", "agent", "since", "class", "model", "brief", "skill", "planted", "arm", "agents", "agents-file", "full-every", "tokens", "wall-minutes", "turns", "defer-minutes", "action", "traits", "why", "instance", "now"], ["json", "write", "full", "unpark"]);
   if (!COMMANDS.includes(cmd)) throw new Usage(`unknown command ${quote(cmd)}`);
   const envDir = process.env.ENS_DIR;
   if (typeof opt.dir !== "string" && !envDir) throw new LedgerError(`ENS_DIR is not set (refusing to use the current directory ${process.cwd()}); set ENS_DIR or pass --dir <path>`, "unset");
@@ -173,8 +173,9 @@ function main(argv: string[]): number {
     case "verify": {
       const fe = typeof opt["full-every"] === "string" ? Number(opt["full-every"]) : undefined;
       if (fe !== undefined && !(Number.isInteger(fe) && fe >= 1)) throw new Usage("--full-every takes a whole number of minutes, at least 1");
-      const clock = process.env.ENS_NOW; // epoch seconds; tests only
-      const v = verifyLedger(dir, { full: opt.full === true, fullEvery: fe, nowSec: clock !== undefined && clock !== "" && Number.isFinite(Number(clock)) ? Number(clock) : undefined });
+      const clock = process.env.ENS_NOW; // tests only; a bad value falls back to the real clock here
+      const clockMs = clock ? parseNow(clock) : null;
+      const v = verifyLedger(dir, { full: opt.full === true, fullEvery: fe, nowSec: clockMs === null ? undefined : clockMs / 1000 });
       const an = anchorNote(dir);
       if (an) process.stderr.write(`ens: warning: ${an}\n`);
       if (opt.json) out(JSON.stringify(v));
@@ -377,6 +378,9 @@ function main(argv: string[]): number {
     }
     case "wakes": {
       const agents = readAgents(opt);
+      const nowRaw = typeof opt.now === "string" ? opt.now : process.env.ENS_NOW;
+      const nowMs = nowRaw === undefined || nowRaw === "" ? undefined : parseNow(nowRaw);
+      if (nowMs === null) throw new Usage(`${typeof opt.now === "string" ? "--now" : "ENS_NOW"} takes epoch seconds or an ISO time with offset, got ${quote(nowRaw)}`);
       requireLedger(dir);
       const real = fs.realpathSync(dir);
       let hold: string | null = null;
@@ -389,7 +393,7 @@ function main(argv: string[]): number {
         return 0;
       }
       const cfg = readConfig(dir);
-      const { lines, state, facts } = load(dir);
+      const { lines, state, facts } = load(dir, undefined, undefined, undefined, false, nowMs);
       const set = wakes(lines, state, facts, agents);
       const mode = cfg?.wake ?? "off";
       if (opt.json) out(JSON.stringify({ mode, ledger: real, lines: state.lines, now: facts.now, next_deadline: set.next_deadline, wakes: set.wakes }));

@@ -13,13 +13,13 @@ Evidence for `ens wakes` against `.private/ens-core/WAKE-GATE-SPEC.md` r2, secti
 | `injected/` | The 24 cases as data: `case.json` (steps, agent statuses, expected reasons, delivery expectation), `ledger.jsonl`, and `ledger2.jsonl` for the cross-ledger case. Language neutral: the Rust `step` can replay them. |
 | `injected.ts` | Runs the cases against `ens wakes` (core part) and `sim.ts` (delivery part). |
 | `bench.ts` | `ens wakes` wall time at 3.3k and 30k synthetic lines. |
-| `clock-shim.mjs` | `node --import` preload that freezes the clock at `ENS_NOW`. The core's CLI reads `ENS_NOW` only in `ens verify`, so this makes every command deterministic without touching the core. |
+| `clock-shim.mjs` | `node --import` preload that freezes the clock at `ENS_NOW`. Only `injected.ts` still uses it, for one `append` (the anchor-seed line), because `ens append` has no `--now`. `ens wakes` takes `--now`, so the walk and the bench no longer need it. |
 | `lib.ts` | Ledger reader, runner, step planner, agent-status synthesis, key tracker. |
 
 ## Determinism and read-only
 
 - Inputs are only read. Prefixes go to fresh temp directories, which are removed at the end.
-- The clock is injected: `ENS_NOW` (epoch seconds) plus the shim, and `TZ=Asia/Kolkata`. The only timer read is `bench.ts`'s, which measures wall time.
+- The clock is injected: `ens wakes --now <epoch seconds>` (the shim only for the one append), and `TZ=Asia/Kolkata`. The only timer read is `bench.ts`'s, which measures wall time.
 - Worker statuses are synthesized from each run's end line: the agent shows `idle` 30 s before it. Agents with a run still open in the prefix are `running` otherwise.
 
 ## Running (the Mac, corral route)
