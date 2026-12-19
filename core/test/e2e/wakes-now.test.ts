@@ -28,12 +28,12 @@ describe("ens wakes --now", { skip }, () => {
 
   it("accepts epoch seconds and an ISO time with offset, and reports the time it used", () => {
     const { d } = ledger();
-    const ms = Date.parse(ago(45));
-    const a = JSON.parse(run(d, ["--now", String(Math.floor(ms / 1000))]).out);
-    const b = JSON.parse(run(d, ["--now", ago(45)]).out);
+    const sec = Math.floor(Date.now() / 1000) - 45 * 60;
+    const a = JSON.parse(run(d, ["--now", String(sec)]).out);
+    const b = JSON.parse(run(d, ["--now", new Date(sec * 1000).toISOString()]).out);
     assert.equal(a.wakes.length, 0);
-    assert.equal(Date.parse(a.now), Date.parse(b.now));
-    assert.equal(Math.abs(Date.parse(a.now) - ms) < 1000, true);
+    assert.equal(Date.parse(a.now), sec * 1000);
+    assert.equal(Date.parse(b.now), sec * 1000);
   });
 
   it("ENS_NOW works the same, and the flag wins over it", () => {
