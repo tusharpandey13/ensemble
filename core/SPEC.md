@@ -98,7 +98,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `GoalCancelled` | `goal` | `cmd_ts` s |
 | `TaskAdded` | `task`, `goal` | `deps` [task], `owned_paths` [s], `rank` n, `state` s, `title` s, `items` [s], `plan` s, `produces` o, `origin` task, `cap_runs` int>0 |
 | `TaskReady` | `task` | |
-| `TaskStarted` | `task`, `run`, `agent` s+ | `runner` (`agent\|owner\|job\|sitting\|backend`, default `agent`), `model` s (required when `runner` is `agent`), `budget_min` n, `produces` o, `task_class` (required when `runner` is `agent`; `build\|fix\|research\|review\|mechanical\|other`), `effort` (`low\|medium\|high\|xhigh\|max`), `skill` path, `brief` path, `skill_hash` sha256, `brief_hash` sha256 |
+| `TaskStarted` | `task`, `run`, `agent` s+ | `runner` (`agent\|owner\|job\|sitting\|backend`, default `agent`), `model` s (required when `runner` is `agent`), `budget_min` n, `produces` o, `task_class` (required when `runner` is `agent`; `build\|fix\|research\|review\|mechanical\|other`), `effort` (`low\|medium\|high\|xhigh\|max`), `model_reason` s (non-empty, at most 200 characters; see Model policy), `skill` path, `brief` path, `skill_hash` sha256, `brief_hash` sha256 |
 | `TaskWaiting` | `task`, `on` wait | |
 | `TaskDone` | `task`, `check` s | |
 | `TaskFailed` | `task`, `why` | |
