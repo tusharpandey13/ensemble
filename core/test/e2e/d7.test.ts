@@ -149,17 +149,14 @@ describe("ens digest", { skip }, () => {
     assert.match(dig(d, ["--since", path.join(d, "cur.json")]).out, /cursor reset/);
   });
 
-  it("a missing ledger file is an empty ledger: cursor file resets, a number gives {\"new\":0}", () => {
+  it("a missing ledger file exits 3 with the missing-ledger message, for a cursor file and for numbers", () => {
     const d = tmp("d7");
-    const r = dig(d, ["--since", cursor(d, 5, "x"), "--json"]);
-    assert.equal(r.code, 0, r.err);
-    const o = JSON.parse(r.out);
-    assert.equal(o.cursor_reset, true);
-    assert.deepEqual(o.next, { line: 0, sha: "" });
-    const n = dig(d, ["--since", "3", "--json"]);
-    assert.equal(n.code, 0, n.err);
-    assert.equal(n.out.trim(), '{"new":0}');
-    assert.equal(dig(d, ["--since", "0", "--json"]).out.trim(), '{"new":0}');
+    for (const since of [cursor(d, 5, "x"), "3", "0"]) {
+      const r = dig(d, ["--since", since, "--json"]);
+      assert.equal(r.code, 3, r.err);
+      assert.ok(r.err.includes(path.join(fs.realpathSync(d), "ledger.jsonl")), r.err);
+      assert.match(r.err, /run 'ens init' in that ENS_DIR if this is a new program/);
+    }
   });
 
   it("a numeric --since past the end of an empty ledger is {\"new\":0}", () => {
