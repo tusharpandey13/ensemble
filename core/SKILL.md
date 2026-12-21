@@ -29,6 +29,7 @@ Never put `ts` or a leading clock time ("10:30 ...") in `d`, `why`, `note`, `tex
 ## Model policy: Sonnet first
 
 - Workers start on Sonnet (or Haiku). A run on an Opus model with `task_class` `build`, `fix`, `research` or `mechanical` needs one of: a `model_reason` on `TaskStarted` (`"model_reason":"<why, at most 200 characters>"`) or `--model-reason "<why>"` on `ens seal-brief`, or an earlier run of the same task that failed on Sonnet or Haiku (`RunEnded` `failed` or `needs_*`, `RunLost`, `RunError`). An Opus run after a Sonnet success is still limited. Design, critic, judge and review work (`review`, `other`) keeps Opus with no reason; so do runs with a `runner` other than `agent`.
+- Every agent run states its `task_class` and `model` on `TaskStarted` (a warning under `warn`, a rejection under `enforce`); runs with another `runner` are exempt.
 - `ens.config.json` `"model_policy"` is `"off"`, `"warn"` or `"enforce"` (missing = `warn`). Under `warn` the line is written and stderr says `model policy:` with how to pass it; under `enforce` the call is rejected (exit 2) and nothing is written. Fix a warning by giving the reason or moving the run to Sonnet, not by turning the policy off.
 - `ens report models [--since <ISO time with offset>] [--json]` prints, per task class and model family: runs, done, failed or `needs_*`, lost or error, runs per task, escalations, and the share of Opus first runs that carry a reason. Read-only.
 

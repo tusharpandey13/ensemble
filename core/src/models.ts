@@ -34,6 +34,19 @@ export function modelPolicyBreach(i: PolicyIn): string | null {
   return `model policy: ${i.task}/${i.run} is an opus ${i.cls} run with no model_reason and no earlier sonnet or haiku run of the task that failed${bad}; use a sonnet model, or give a reason of at most ${REASON_MAX} characters ("model_reason" on TaskStarted, "--model-reason" on ens seal-brief)`;
 }
 
+/**
+ * The "state your class and model" rule: an agent run (runner missing or "agent") must carry task_class and model on its TaskStarted line
+ * (model may come from the run's seal, copied before this check). Returns a message naming the missing fields, or null.
+ */
+export function missingRunFields(d: { [k: string]: unknown }): string | null {
+  if (d.runner !== undefined && d.runner !== "agent") return null;
+  const missing: string[] = [];
+  if (typeof d.task_class !== "string" || d.task_class === "") missing.push("task_class");
+  if (typeof d.model !== "string" || d.model === "") missing.push("model");
+  if (missing.length === 0) return null;
+  return `model policy: ${String(d.task)}/${String(d.run)} is an agent run with no ${missing.join(" and no ")}; every agent run states its class and model ("task_class" and "model" on TaskStarted)`;
+}
+
 /** The model_policy mode text for a message: how a warning can become a rejection, or the reverse. */
 export const policyHint = (mode: ModelPolicy) => (mode === "enforce" ? "" : ' (the line is written; set "model_policy":"enforce" in ens.config.json to reject it)');
 

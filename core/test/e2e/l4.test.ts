@@ -118,12 +118,17 @@ describe("l4 TaskStarted rule", { skip }, () => {
     }
   });
 
-  it("sonnet and haiku are always allowed; a run with no class or no model is not limited", () => {
+  it("sonnet and haiku are always allowed; a run with no class or no model is not limited by the opus rule (the L4b rule judges it)", () => {
     const dir = setup("enforce");
     assert.equal(start(dir, "G1.T1", { task_class: "build", model: SONNET }).code, 0);
     assert.equal(start(dir, "G1.T2", { task_class: "build", model: HAIKU }).code, 0);
-    assert.equal(start(dir, "G1.T3", { model: OPUS }).code, 0);
-    assert.equal(start(dir, "G1.T4", { task_class: "build" }).code, 0);
+    const a = start(dir, "G1.T3", { model: OPUS });
+    assert.equal(a.code, 2);
+    assert.match(a.err, /no task_class/);
+    assert.doesNotMatch(a.err, /model_reason/);
+    const b = start(dir, "G1.T4", { task_class: "build" });
+    assert.equal(b.code, 2);
+    assert.match(b.err, /no model;/);
   });
 
   it("the family match is a case-insensitive substring", () => {

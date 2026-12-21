@@ -120,7 +120,7 @@ describe("g1f seal needs an agent run of a scoped class", { skip }, () => {
     const dir = setup("enforce", false);
     const r = start(dir, { agent: AGENT });
     assert.equal(r.code, 0, r.err);
-    assert.ok(!/task_class/.test(r.err), r.err);
+    assert.ok(!/required while a scope is active/.test(r.err), r.err); // the L4b model-policy warning names task_class; the scope message must not appear
   });
 });
 
