@@ -19,11 +19,18 @@ description: Write the ensemble ledger and read derived views with the `ens` com
 - `ens append --help` lists every event with its writer and fields; `ens append <Event> --help` shows one. Use it instead of guessing field names.
 - Lineage verbs (clear-and-respawn): see Lineages (G12) below.
 - `ens rank [--json]` prints the goals in priority order with their scores.
+- `ens report models [--since <ISO time>] [--json]` prints runs per task class and model family from the ledger (see Model policy).
 - `ens focus --agent leader|backend|backend:<goal>` prints your turn header (at most 6 lines): the goals that matter most now, or the goal you own, its score, its next milestone and what blocks it. Read it first each turn.
 
 `TaskStarted` is rejected until the task has a `TaskAdded`, and while the same task and run is still open: add the task first, and give a new run a new id.
 
 Never put `ts` or a leading clock time ("10:30 ...") in `d`, `why`, `note`, `text` or `what`: the tool stamps times.
+
+## Model policy: Sonnet first
+
+- Workers start on Sonnet (or Haiku). A run on an Opus model with `task_class` `build`, `fix`, `research` or `mechanical` needs one of: a `model_reason` on `TaskStarted` (`"model_reason":"<why, at most 200 characters>"`) or `--model-reason "<why>"` on `ens seal-brief`, or an earlier run of the same task that failed on Sonnet or Haiku (`RunEnded` `failed` or `needs_*`, `RunLost`, `RunError`). An Opus run after a Sonnet success is still limited. Design, critic, judge and review work (`review`, `other`) keeps Opus with no reason; so do runs with a `runner` other than `agent`.
+- `ens.config.json` `"model_policy"` is `"off"`, `"warn"` or `"enforce"` (missing = `warn`). Under `warn` the line is written and stderr says `model policy:` with how to pass it; under `enforce` the call is rejected (exit 2) and nothing is written. Fix a warning by giving the reason or moving the run to Sonnet, not by turning the policy off.
+- `ens report models [--since <ISO time with offset>] [--json]` prints, per task class and model family: runs, done, failed or `needs_*`, lost or error, runs per task, escalations, and the share of Opus first runs that carry a reason. Read-only.
 
 ## Run data
 

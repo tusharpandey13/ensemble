@@ -15,7 +15,7 @@ export type Scope = { model: string; ch_id: string; champion: Block; challenger:
 /** none: no file. bad: unreadable, unparseable or an unknown version. ok: scopes keyed by `<task class>/<model family>`. */
 export type Active = { kind: "none" } | { kind: "bad" } | { kind: "ok"; rule_version: number; scopes: { [cls: string]: Scope } };
 
-export type Seal = { task: string; run: string; trait_set: string; ch_id?: string; rule_version?: number; model: string; brief_hash?: string; planted?: string; store_unreadable?: boolean };
+export type Seal = { task: string; run: string; trait_set: string; ch_id?: string; rule_version?: number; model: string; brief_hash?: string; planted?: string; store_unreadable?: boolean; model_reason?: string };
 
 const isBlock = (b: unknown): b is Block => isObj(b) && typeof b.trait_set === "string" && b.trait_set !== "" && typeof b.block === "string" && b.block.length <= 16 * 1024;
 
