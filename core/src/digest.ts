@@ -64,6 +64,8 @@ export function digest(ledger: string, lines: string[], cursor: Cursor, max: num
   const ok = cursorHolds(lines, cursor);
   const start = ok ? cursor.line : 0;
   if (ok && start >= lines.length) return { new: 0 };
+  // A plain number past the end of an empty ledger: nothing to read, and no cursor sha to mismatch.
+  if (lines.length === 0 && cursor.sha === undefined) return { new: 0 };
   const events: { [ev: string]: number } = Object.create(null);
   const seen = { goals: new Set<string>(), tasks: new Set<string>(), items: new Set<string>(), ch: new Set<string>() };
   const keep: DigestLine[] = [];
@@ -94,17 +96,17 @@ export function digest(ledger: string, lines: string[], cursor: Cursor, max: num
     ledger, from: start + 1, to: lines.length, new: total, cursor_reset: !ok, events,
     ids: { goals: [...seen.goals], tasks: [...seen.tasks], items: [...seen.items], ch: [...seen.ch] },
     bad, lines: shown, truncated: shown.length < total,
-    next: { line: lines.length, sha: sha256(lines[lines.length - 1]) },
+    next: { line: lines.length, sha: lines.length === 0 ? "" : sha256(lines[lines.length - 1]) },
   };
 }
 
 export function digestText(g: Digest): string {
-  if (g.new === 0) return "no new lines";
-  const o = g as Exclude<Digest, { new: 0 }>;
+  if (!("ledger" in g)) return "no new lines";
+  const o = g;
   const ev = Object.entries(o.events).map(([k, n]) => `${k}=${n}`).join(" ") || "none";
   const ids = (["goals", "tasks", "items", "ch"] as const).map((k) => `${k}: ${o.ids[k].join(" ") || "none"}`).join("; ");
   return [
-    `${o.new} new line(s), ${o.from}-${o.to}${o.cursor_reset ? " (cursor reset: read from the start)" : ""}`,
+    `${o.new} new line(s)${o.new === 0 ? "" : `, ${o.from}-${o.to}`}${o.cursor_reset ? " (cursor reset: read from the start)" : ""}`,
     `events: ${ev}`,
     ids,
     `bad lines: ${o.bad}`,

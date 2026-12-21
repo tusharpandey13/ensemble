@@ -431,7 +431,6 @@ function main(argv: string[]): number {
           cursor = o.line === 0 ? { line: 0 } : { line: o.line, sha: o.sha as string };
         }
       }
-      requireLedger(dir);
       const g = digest(path.join(fs.realpathSync(dir), "ledger.jsonl"), readLines(dir), cursor, max);
       out(opt.json ? JSON.stringify(g) : digestText(g));
       return 0;
