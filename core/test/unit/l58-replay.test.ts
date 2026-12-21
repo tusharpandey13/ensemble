@@ -63,7 +63,7 @@ before(() => {
     rec({ at: T(10, 10, 1), key: "B1/i3.json", agent: "B1", from: "S5", item_kind: "fyi", decision: "hold", would_deliver_at: T(11, 0), since: T(10, 10) }),
     rec({ at: T(10, 10, 30), key: "B1/i3.json", agent: "B1", from: "S5", item_kind: "fyi", decision: "steer", turnId: "T1", would_steer: true, would_deliver_at: T(10, 10, 30), since: T(10, 10) }),
     JSON.stringify({ at: T(10, 11), ev: "steer-returned", to: "B1", turnId: "T1", why: "failed" }),
-    rec({ at: T(11, 0), key: "B1/i3.json", agent: "B1", from: "S5", item_kind: "fyi", decision: "flush", would_deliver_at: T(11, 0), since: T(10, 10) }),
+    rec({ at: T(10, 59, 50), key: "B1/i3.json", agent: "B1", from: "S5", item_kind: "fyi", decision: "flush", would_deliver_at: T(11, 0), since: T(10, 10) }),
     // i4: steered once; costs no wake, so its caused wake is saved
     rec({ at: T(10, 20, 1), key: "B1/i4.json", agent: "B1", from: "S6", item_kind: "fyi", decision: "hold", would_deliver_at: T(11, 10), since: T(10, 20) }),
     rec({ at: T(10, 20, 20), key: "B1/i4.json", agent: "B1", from: "S6", item_kind: "fyi", decision: "steer", turnId: "T2", would_steer: true, would_deliver_at: T(10, 20, 20), since: T(10, 20) }),
