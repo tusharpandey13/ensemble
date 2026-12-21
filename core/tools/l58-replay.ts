@@ -2,7 +2,10 @@
 //   node core/tools/l58-replay.ts --log <coord-batch.log> --inbox <drop-box root> --transcripts <dir> [--agents <id,...>] --since <ISO> --until <ISO> [--json]
 //        [--tick-sec 15] [--match-sec 90] [--cache-read-price <$ per Mtok>]
 // Log decisions: hold, deliver, flush, steer (a steered FYI adds no wake; a key counts once, by the decision that really delivered it), passthrough, reject.
-// Spec: LEVER58-SPEC.md §2, §3, §5. Read-only: the log, the inbox items and the transcripts are only read.
+// --inbox is the coord-batch root; an item key <agentId>/<file> is looked up in inbox/, shadow-seen/*/, rejected/*/, then rejected/.
+// Leak (dual write): direct non-urgent sends with no drop-box copy (same sender and coordinator, mtime within 120 s, same trimmed text).
+// Log event cleanup is reported under `cleanup`; `left` > 0 after a non-live disable fails the run.
+// Spec: LEVER58-SPEC.md §2, §3, §5. Read-only: the log, the drop-box items and the transcripts are only read.
 // Transcripts: every *.jsonl under --transcripts (recursive); the agent id of a file is its basename without .jsonl, unless
 // <transcripts>/agents.json maps that basename to an agent id ({"<basename>": "<agentId>"}).
 // Exit: 0 all checks pass, 1 a check failed (see `failures`), 2 bad input.
@@ -42,7 +45,7 @@ export function parseArgs(argv: string[]): Opts {
 }
 
 // ------------------------------------------------------------------------------------------------------------ transcripts
-export type Tag = { sender: string; urgent: boolean; fyi: boolean };
+export type Tag = { sender: string; urgent: boolean; fyi: boolean; text: string; at: number };
 export type Wake = { agent: string; start: number; tags: Tag[]; firstModel: string; firstCacheRead: number };
 
 const TAG_RE = /<paseo-message\b([^>]*?)\/?>/g;
@@ -60,7 +63,7 @@ function userText(content: unknown): string | null {
 }
 
 /** Agent messages in one user message: each tag owns the text up to the next tag. */
-export function agentMessages(text: string): Tag[] {
+export function agentMessages(text: string): Omit<Tag, "at">[] {
   const tags: { sender: string; start: number; end: number }[] = [];
   TAG_RE.lastIndex = 0;
   for (let r; (r = TAG_RE.exec(text)); ) {
@@ -69,7 +72,7 @@ export function agentMessages(text: string): Tag[] {
   }
   return tags.map((t, i) => {
     const body = text.slice(t.end, i + 1 < tags.length ? tags[i + 1].start : undefined).replace(TAG_RE, "").trim();
-    return { sender: t.sender, urgent: /^\[agent\]\s*URGENT/i.test(body), fyi: /^\[agent\]\s*FYI/i.test(body) };
+    return { sender: t.sender, urgent: /^\[agent\]\s*URGENT/i.test(body), fyi: /^\[agent\]\s*FYI/i.test(body), text: body };
   });
 }
 
@@ -87,9 +90,10 @@ export function wakesOf(agent: string, text: string): Wake[] {
     if (o.type === "user" && !o.isMeta && t !== null) {
       const txt = userText(o.message?.content);
       if (txt === null) continue;
-      if (cur && !cur.sawAssistant) { cur.tags.push(...agentMessages(txt)); continue; }
+      const tags = agentMessages(txt).map((x) => ({ ...x, at: t }));
+      if (cur && !cur.sawAssistant) { cur.tags.push(...tags); continue; }
       fin();
-      cur = { agent, start: t, tags: agentMessages(txt), firstModel: "", firstCacheRead: 0, sawAssistant: false, firstId: null, usage: new Map(), model: new Map() };
+      cur = { agent, start: t, tags, firstModel: "", firstCacheRead: 0, sawAssistant: false, firstId: null, usage: new Map(), model: new Map() };
     } else if (o.type === "assistant" && cur) {
       cur.sawAssistant = true;
       const id = o.message?.id;
@@ -136,7 +140,7 @@ function loadTranscripts(dir: string): Map<string, Wake[]> {
 }
 
 // ------------------------------------------------------------------------------------------------------------ log and items
-type Rec = { at: number; ev: string; key: string; agent: string; from: string; kind: string; decision: string; would: number | null; since: number | null; why: string; turnId: string; keys: string[] };
+type Rec = { raw: any; at: number; ev: string; key: string; agent: string; from: string; kind: string; decision: string; would: number | null; since: number | null; why: string; turnId: string; keys: string[] };
 function parseLog(file: string): Rec[] {
   if (!fs.existsSync(file)) throw new BadInput(`--log ${file} not found`);
   const out: Rec[] = [];
@@ -149,17 +153,41 @@ function parseLog(file: string): Rec[] {
     if (o === null || typeof o !== "object") continue;
     const at = ms(o.at);
     if (at === null) continue;
-    out.push({ at, ev: String(o.ev ?? ""), key: String(o.key ?? ""), agent: String(o.agent ?? o.to ?? ""), from: String(o.from ?? ""), kind: String(o.item_kind ?? ""), decision: String(o.decision ?? ""), would: ms(o.would_deliver_at), since: ms(o.since), why: String(o.why ?? ""), turnId: String(o.turnId ?? ""), keys: Array.isArray(o.keys) ? o.keys.map(String) : [] });
+    out.push({ raw: o, at, ev: String(o.ev ?? ""), key: String(o.key ?? ""), agent: String(o.agent ?? o.to ?? ""), from: String(o.from ?? ""), kind: String(o.item_kind ?? ""), decision: String(o.decision ?? ""), would: ms(o.would_deliver_at), since: ms(o.since), why: String(o.why ?? ""), turnId: String(o.turnId ?? ""), keys: Array.isArray(o.keys) ? o.keys.map(String) : [] });
   }
   return out;
 }
 
 type Item = { from?: unknown; text?: unknown; class?: unknown; [k: string]: unknown };
-function readItem(inbox: string, key: string): Item | null {
-  const p = path.resolve(inbox, key);
-  if (!p.startsWith(path.resolve(inbox) + path.sep)) return null; // a key never leaves the drop-box
+const subdirs = (dir: string): string[] => { try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort(); } catch { return []; } };
+const filesIn = (dir: string): string[] => { try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name).sort(); } catch { return []; } };
+function readJson(p: string): Item | null {
   try { const o = JSON.parse(fs.readFileSync(p, "utf8")); return o && typeof o === "object" ? o : null; } catch { return null; }
 }
+/** Finds an item by log key in the drop-box root: inbox, then shadow-seen/<day>, then rejected/<day>, then rejected. */
+function readItem(root: string, key: string): Item | null {
+  const bases = [path.join(root, "inbox"), ...subdirs(path.join(root, "shadow-seen")).map((d) => path.join(root, "shadow-seen", d)), ...subdirs(path.join(root, "rejected")).map((d) => path.join(root, "rejected", d)), path.join(root, "rejected")];
+  for (const b of bases) {
+    const p = path.resolve(b, key);
+    if (!p.startsWith(path.resolve(b) + path.sep)) continue; // a key never leaves the drop-box
+    const o = readJson(p);
+    if (o) return o;
+  }
+  return null;
+}
+
+/** Every drop-box copy under the root (inbox, shadow-seen days, rejected days and rejected): the coordinator is the agent dir. */
+type Copy = { agent: string; from: string; text: string; mtime: number; used: boolean };
+function loadCopies(root: string): Copy[] {
+  const out: Copy[] = [];
+  const agentDirs = (base: string) => { for (const a of subdirs(base)) for (const f of filesIn(path.join(base, a))) { const p = path.join(base, a, f); const o = readJson(p); if (!o) continue; try { out.push({ agent: a, from: typeof o.from === "string" ? o.from : "", text: typeof o.text === "string" ? o.text : "", mtime: fs.statSync(p).mtimeMs, used: false }); } catch { /* gone */ } } };
+  agentDirs(path.join(root, "inbox"));
+  for (const d of subdirs(path.join(root, "shadow-seen"))) agentDirs(path.join(root, "shadow-seen", d));
+  for (const d of subdirs(path.join(root, "rejected"))) agentDirs(path.join(root, "rejected", d));
+  agentDirs(path.join(root, "rejected")); // live-mode rejects: rejected/<agentId>/<file> (a day dir also lands here as an agent dir with no items of its own kind; harmless)
+  return out;
+}
+const COPY_MATCH_MS = 120_000;
 
 const BYPASS_CLASS = /^(urgent|owner|cmd|permission|reaper|alarm|page|interrupt|steer)$/i;
 const BYPASS_SENDER = /^(owner|user|human|ledger|ens|cmd|ens-wake|reaper|prompt-reaper|alarm|alarms|box-admit(-lite)?|permission|sentinel-alarm|paseo-permission)(\b|[:/_-])/i;
@@ -188,7 +216,7 @@ export function analyse(o: Opts) {
   const failures: string[] = [];
   const per: { [a: string]: any } = {};
   const delays: { batch: number[]; fyi: number[] } = { batch: [], fyi: [] };
-  const mk = (a: string) => (per[a] ??= { agent: a, wakes: 0, wakes_per_hour: 0, would_save: { batches: 0, items: 0, caused_wakes: 0, saved_wakes: 0, saved_cache_read_tokens: 0, saved_usd: 0 }, delay: { batch: { n: 0, p50_s: null, p95_s: null, max_s: null, over_limit: 0 }, fyi: { n: 0, p50_s: null, p95_s: null, max_s: null, over_limit: 0 } }, safety: { bypass_held: [] as any[], fyi_asks: [] as any[], missing_items: [] as string[] }, leak: { messages: 0, wakes: 0, usd: 0, by_sender: {} as { [s: string]: number } }, rejects: 0, errors: 0, passthrough_to_coordinator: 0, _d: { batch: [] as number[], fyi: [] as number[] } });
+  const mk = (a: string) => (per[a] ??= { agent: a, wakes: 0, wakes_per_hour: 0, would_save: { batches: 0, items: 0, caused_wakes: 0, saved_wakes: 0, saved_cache_read_tokens: 0, saved_usd: 0 }, delay: { batch: { n: 0, p50_s: null, p95_s: null, max_s: null, over_limit: 0 }, fyi: { n: 0, p50_s: null, p95_s: null, max_s: null, over_limit: 0 } }, safety: { bypass_held: [] as any[], fyi_asks: [] as any[], missing_items: [] as string[] }, leak: { direct_nonurgent_sends: 0, count: 0, share: null as number | null, leaked: [] as { from: string; to: string; at: string; text: string }[], wakes: 0, usd: 0, by_sender: {} as { [s: string]: number } }, rejects: 0, errors: 0, passthrough_to_coordinator: 0, _d: { batch: [] as number[], fyi: [] as number[] } });
   for (const a of coords) mk(a);
 
   // 1. wakes
@@ -205,7 +233,7 @@ export function analyse(o: Opts) {
   for (const r of log) if (r.ev === "steer" && r.turnId && r.keys.length) turnKeys.set(r.turnId, [...(turnKeys.get(r.turnId) ?? []), ...r.keys]);
   const lastByKey = new Map<string, Rec>();
   const steered = new Set<string>();
-  const KNOWN = new Set(["shadow", "enabled", "disabled", "no-client", "passthrough", "error", "send", "send-failed", "rejected", "steer", "steer-done", "steer-returned"]);
+  const KNOWN = new Set(["shadow", "enabled", "disabled", "no-client", "passthrough", "error", "send", "send-failed", "rejected", "steer", "steer-done", "steer-returned", "cleanup"]);
   const unknown_events: { [ev: string]: number } = {};
   for (const r of log) {
     if (!KNOWN.has(r.ev)) unknown_events[r.ev] = (unknown_events[r.ev] ?? 0) + 1;
@@ -267,11 +295,20 @@ export function analyse(o: Opts) {
     for (const w of arr) if (w !== keep) { s.saved_cache_read_tokens += w.firstCacheRead; s.saved_usd += cost(w); }
   }
 
-  // 5. leak: agent-to-coordinator messages in the window that went straight through, not urgent
-  for (const a of coords) for (const w of wakesIn(a)) for (const t of w.tags) {
-    if (t.urgent) continue;
+  // 5. leak: direct non-urgent agent-to-coordinator sends in the window that have no drop-box copy (dual write).
+  // A copy matches a send on the same sender and coordinator, mtime within 120 s of the send, and equal trimmed text; each copy matches once.
+  const copies = loadCopies(o.inbox);
+  for (const a of coords) {
+    const sends = wakesIn(a).flatMap((w) => w.tags).filter((t) => !t.urgent).sort((x, y) => x.at - y.at);
     const l = per[a].leak;
-    l.messages++; l.by_sender[t.sender] = (l.by_sender[t.sender] ?? 0) + 1;
+    for (const t of sends) {
+      l.direct_nonurgent_sends++; l.by_sender[t.sender] = (l.by_sender[t.sender] ?? 0) + 1;
+      const txt = t.text.trim();
+      const c = copies.find((x) => !x.used && x.agent === a && x.from === t.sender && Math.abs(x.mtime - t.at) <= COPY_MATCH_MS && x.text.trim() === txt);
+      if (c) { c.used = true; continue; }
+      l.count++; l.leaked.push({ from: t.sender, to: a, at: iso(t.at), text: txt.slice(0, 80) });
+    }
+    l.share = l.direct_nonurgent_sends ? +(l.count / l.direct_nonurgent_sends).toFixed(4) : null;
   }
   for (const a of coords) {
     const l = per[a].leak;
@@ -294,17 +331,28 @@ export function analyse(o: Opts) {
     would_save: { batches: sum((p) => p.would_save.batches), items: sum((p) => p.would_save.items), caused_wakes: sum((p) => p.would_save.caused_wakes), saved_wakes: sum((p) => p.would_save.saved_wakes), saved_cache_read_tokens: sum((p) => p.would_save.saved_cache_read_tokens), saved_usd: +sum((p) => p.would_save.saved_usd).toFixed(4) },
     delay: { batch: dstat(delays.batch, BATCH_WAIT_MS), fyi: dstat(delays.fyi, FYI_MAX_MS) },
     safety: { bypass_held: sum((p) => p.safety.bypass_held.length), fyi_asks: sum((p) => p.safety.fyi_asks.length), missing_items: sum((p) => p.safety.missing_items.length) },
-    leak: { messages: sum((p) => p.leak.messages), wakes: sum((p) => p.leak.wakes), usd: +sum((p) => p.leak.usd).toFixed(4) },
+    leak: { direct_nonurgent_sends: sum((p) => p.leak.direct_nonurgent_sends), count: sum((p) => p.leak.count), share: sum((p) => p.leak.direct_nonurgent_sends) ? +(sum((p) => p.leak.count) / sum((p) => p.leak.direct_nonurgent_sends)).toFixed(4) : null, leaked: rows.flatMap((p) => p.leak.leaked), wakes: sum((p) => p.leak.wakes), usd: +sum((p) => p.leak.usd).toFixed(4) },
     unknown_events, rejects: sum((p) => p.rejects), errors: sum((p) => p.errors), passthrough_to_coordinator: sum((p) => p.passthrough_to_coordinator),
   };
   for (const p of rows) { delete p._d; p.would_save.saved_usd = +p.would_save.saved_usd.toFixed(4); p.leak.usd = +p.leak.usd.toFixed(4); }
+  // cleanup events (the revert): in shadow every dual-write copy must be out of inbox/, so `left` above 0 is a safety failure
+  const strs = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
+  const num0 = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const cleanupEvents = log.filter((r) => r.ev === "cleanup").map((r) => ({
+    at: iso(r.at), why: String(r.raw.why ?? ""), mode: String(r.raw.mode ?? ""), unmarked: num0(r.raw.unmarked), moved: num0(r.raw.moved), rejected: num0(r.raw.rejected), left: num0(r.raw.left),
+    keys: strs(r.raw.keys), moved_keys: strs(r.raw.moved_keys), rejected_keys: strs(r.raw.rejected_keys),
+  }));
+  // in live mode the files are real undelivered messages and `left` is expected (README); only other modes must leave nothing
+  const cleanupFailed = cleanupEvents.filter((c) => c.left > 0 && c.mode !== "live");
+  const cleanup = { events: cleanupEvents, left: cleanupEvents.reduce((s, c) => s + c.left, 0), safety_failures: cleanupFailed.length };
+  if (cleanupFailed.length) failures.push(`${cleanupFailed.length} cleanup event(s) left ${cleanupFailed.reduce((s, c) => s + c.left, 0)} drop-box file(s) after a disable`);
   if (total.safety.bypass_held) failures.push(`${total.safety.bypass_held} bypass item(s) held or digested`);
   if (total.delay.batch.over_limit) failures.push(`${total.delay.batch.over_limit} batch item(s) over 120 s + tick`);
   if (total.delay.fyi.over_limit) failures.push(`${total.delay.fyi.over_limit} FYI item(s) over 50 min + tick`);
   if (total.rejects) failures.push(`${total.rejects} reject(s)`);
   if (total.errors) failures.push(`${total.errors} error event(s)`);
   if (total.passthrough_to_coordinator) failures.push(`${total.passthrough_to_coordinator} passthrough(s) to coordinators`);
-  return { since: iso(o.since), until: iso(o.until), hours: +hours.toFixed(3), per_agent: rows.sort((a, b) => a.agent.localeCompare(b.agent)), total, pass: failures.length === 0, failures };
+  return { since: iso(o.since), until: iso(o.until), hours: +hours.toFixed(3), per_agent: rows.sort((a, b) => a.agent.localeCompare(b.agent)), total, cleanup, pass: failures.length === 0, failures };
 }
 
 function text(r: Report): string {
@@ -319,11 +367,13 @@ function text(r: Report): string {
     const sf = p.safety;
     const n = (v: any) => (Array.isArray(v) ? v.length : v);
     L.push(`  safety: bypass held ${n(sf.bypass_held)}, fyi asks (for a human) ${n(sf.fyi_asks)}, items not found ${n(sf.missing_items)}`);
-    L.push(`  leak: ${p.leak.messages} direct non-urgent messages, ${p.leak.wakes} wakes, $${p.leak.usd}`);
+    L.push(`  leak: ${p.leak.count} of ${p.leak.direct_nonurgent_sends} direct non-urgent sends have no drop-box copy (share ${p.leak.share === null ? "-" : p.leak.share}); ${p.leak.wakes} direct wakes, $${p.leak.usd}`);
+    if (p.agent === "TOTAL") for (const m of p.leak.leaked) L.push(`  LEAKED ${m.from} -> ${m.to} @ ${m.at}: ${m.text}`);
     L.push(`  reject ${p.rejects}, error ${p.errors}, passthrough to coordinators ${p.passthrough_to_coordinator}`);
     if (Array.isArray(sf.bypass_held)) for (const b of sf.bypass_held) L.push(`  BYPASS HELD ${b.key} (${b.why})`);
     if (Array.isArray(sf.fyi_asks)) for (const b of sf.fyi_asks) L.push(`  FYI ASKS? ${b.key} [${b.matched}] ${b.text}`);
   }
+  for (const c of r.cleanup.events) L.push(`\ncleanup @ ${c.at} (${c.why}, ${c.mode}): unmarked ${c.unmarked}, moved ${c.moved}, rejected ${c.rejected}, left ${c.left}${c.left > 0 && c.mode !== "live" ? "  SAFETY FAILURE" : ""}`);
   const ue = Object.entries(r.total.unknown_events);
   if (ue.length) L.push(`\nunknown events ignored: ${ue.map(([k, v]) => `${k} x${v}`).join(", ")}`);
   L.push(r.pass ? "\nPASS" : `\nFAIL: ${r.failures.join("; ")}`);

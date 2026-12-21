@@ -87,8 +87,8 @@ before(() => {
 });
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-const run = (extra: string[], over: { log?: string } = {}) => {
-  const r = spawnSync("node", [TOOL, "--log", path.join(root, over.log ?? "coord-batch.log"), "--inbox", path.join(root, "inbox"), "--transcripts", path.join(root, "tr"), "--since", SINCE, "--until", UNTIL, ...extra], { encoding: "utf8" });
+const run = (extra: string[], over: { log?: string; tr?: string } = {}) => {
+  const r = spawnSync("node", [TOOL, "--log", path.join(root, over.log ?? "coord-batch.log"), "--inbox", root, "--transcripts", path.join(root, over.tr ?? "tr"), "--since", SINCE, "--until", UNTIL, ...extra], { encoding: "utf8" });
   return { code: r.status, out: r.stdout, err: r.stderr, json: () => JSON.parse(r.stdout) };
 };
 
@@ -161,9 +161,11 @@ describe("l58-replay", () => {
     assert.match(j.failures.join(";"), /3 bypass/);
   });
 
-  it("5 leak: direct non-urgent agent messages in the window, by sender; URGENT ones are not leaks", () => {
+  it("5 leak: direct non-urgent agent messages in the window, by sender; URGENT ones are not sends (no copies here, so all leak)", () => {
     const l = run(["--json"]).json().per_agent.find((p: any) => p.agent === "B1").leak;
-    assert.equal(l.messages, 5); // S1, S2, S5, S6, S4; S3 is URGENT; S0 is before the window
+    assert.equal(l.direct_nonurgent_sends, 5); // S1, S2, S5, S6, S4; S3 is URGENT; S0 is before the window
+    assert.equal(l.count, 5);
+    assert.equal(l.share, 1);
     assert.equal(l.wakes, 5);
     assert.equal(l.by_sender.S4, 1);
     assert.equal(l.by_sender.S3, undefined);
@@ -217,6 +219,84 @@ describe("l58-replay helpers", () => {
   });
   it("agentMessages splits tags and reads urgent and FYI", () => {
     const t = tag("A", "[agent] URGENT a") + "\n" + tag("B", "[agent] FYI b");
-    assert.deepEqual(agentMessages(t), [{ sender: "A", urgent: true, fyi: false }, { sender: "B", urgent: false, fyi: true }]);
+    assert.deepEqual(agentMessages(t), [{ sender: "A", urgent: true, fyi: false, text: "[agent] URGENT a" }, { sender: "B", urgent: false, fyi: true, text: "[agent] FYI b" }]);
+  });
+});
+
+// ---- r2: item lookup across the drop-box root, the dual-write leak, the cleanup event
+const copy = (rel: string, o: { from: string; text: string }, mtimeIso: string) => {
+  write(rel, JSON.stringify({ class: "batch", ...o }));
+  const d = new Date(mtimeIso);
+  fs.utimesSync(path.join(root, rel), d, d);
+};
+const hold = (key: string, from: string) => rec({ at: T(10, 0, 1), key, agent: "C1", from, item_kind: "batch", decision: "hold", would_deliver_at: T(10, 2), since: T(10, 0) });
+
+describe("l58-replay r2", () => {
+  before(() => {
+    write("tr2/C1.jsonl", [
+      ...wake(T(10, 0), tag("S1", "[agent] one"), "c1", 100000),
+      ...wake(T(10, 10), tag("S1", "[agent] two"), "c2", 100000),
+      ...wake(T(10, 20), tag("S2", "[agent] three"), "c3", 100000),
+      ...wake(T(10, 30), tag("S3", "[agent] four"), "c4", 100000),
+      ...wake(T(10, 40), tag("S4", "[agent] URGENT five"), "c5", 100000),
+      ...wake(T(10, 50), tag("S5", "[agent] six"), "c6", 100000),
+    ].join("\n") + "\n");
+    copy("inbox/C1/c1.json", { from: "S1", text: "[agent] one" }, T(10, 0, 30)); // matches
+    copy("shadow-seen/2026-12-21/C1/c2.json", { from: "S1", text: "  [agent] two \n" }, T(10, 9, 0)); // matches: trimmed text, 60 s early
+    copy("inbox/C1/c3.json", { from: "S2", text: "[agent] three" }, T(10, 25)); // 300 s late: no match
+    copy("inbox/C2/c4.json", { from: "S3", text: "[agent] four" }, T(10, 30)); // another coordinator: no match
+    copy("rejected/2026-12-21/C1/c6.json", { from: "S5", text: "[agent] six" }, T(10, 50, 10)); // matches
+    copy("rejected/C1/live.json", { from: "S1", text: "x" }, T(10, 1));
+    write("r2.log", [hold("C1/c1.json", "S1"), hold("C1/c2.json", "S1"), hold("C1/c6.json", "S5"), hold("C1/live.json", "S1"), hold("C1/none.json", "S1")].join("\n") + "\n");
+    write("cl-ok.log", JSON.stringify({ at: T(10, 55), ev: "cleanup", why: "disabled", mode: "shadow", unmarked: 1, moved: 3, rejected: 1, left: 0, keys: ["C1/a.json"], moved_keys: ["C1/a.json"], rejected_keys: ["C1/b.json"] }) + "\n");
+    write("cl-bad.log", JSON.stringify({ at: T(10, 55), ev: "cleanup", why: "disabled", mode: "shadow", unmarked: 0, moved: 1, rejected: 0, left: 2, keys: [], moved_keys: [], rejected_keys: [] }) + "\n");
+    write("cl-live.log", JSON.stringify({ at: T(10, 55), ev: "cleanup", why: "disabled", mode: "live", unmarked: 2, moved: 0, rejected: 0, left: 3, keys: [], moved_keys: [], rejected_keys: [] }) + "\n");
+  });
+
+  it("9 item lookup: inbox, shadow-seen day, rejected day and rejected; the rest stay missing", () => {
+    const sf = run(["--json"], { log: "r2.log", tr: "tr2" }).json().per_agent.find((p: any) => p.agent === "C1").safety;
+    assert.deepEqual(sf.missing_items, ["C1/none.json"]);
+  });
+
+  it("10 leak: sends without a drop-box copy (sender, coordinator, 120 s, trimmed text); each copy matches once", () => {
+    const j = run(["--json"], { log: "r2.log", tr: "tr2" }).json();
+    const l = j.per_agent.find((p: any) => p.agent === "C1").leak;
+    assert.equal(l.direct_nonurgent_sends, 5); // the URGENT one is not counted
+    assert.equal(l.count, 2); // three (late copy) and four (copy for another coordinator)
+    assert.equal(l.share, 0.4);
+    assert.deepEqual(l.leaked.map((m: any) => [m.from, m.to, m.at, m.text]), [["S2", "C1", T(10, 20), "[agent] three"], ["S3", "C1", T(10, 30), "[agent] four"]]);
+    assert.equal(j.total.leak.count, 2);
+    assert.equal(j.total.leak.share, 0.4);
+    assert.match(run([], { log: "r2.log", tr: "tr2" }).out, /LEAKED S2 -> C1/);
+  });
+
+  it("10b leak: the first 80 characters, and a copy is used once", () => {
+    write("tr3/C1.jsonl", [...wake(T(10, 0), tag("S1", "[agent] " + "x".repeat(100)), "d1", 1), ...wake(T(10, 1), tag("S1", "[agent] " + "x".repeat(100)), "d2", 1)].join("\n") + "\n");
+    copy("inbox/C1/d1.json", { from: "S1", text: "[agent] " + "x".repeat(100) }, T(10, 0, 30));
+    const l = run(["--json"], { log: "r2.log", tr: "tr3" }).json().per_agent.find((p: any) => p.agent === "C1").leak;
+    assert.equal(l.direct_nonurgent_sends, 2);
+    assert.equal(l.count, 1); // two sends, one copy
+    assert.equal(l.leaked[0].text.length, 80);
+  });
+
+  it("11 cleanup event is reported; left 0 passes", () => {
+    const r = run(["--json"], { log: "cl-ok.log", tr: "tr2" });
+    const c = r.json().cleanup;
+    assert.equal(c.events.length, 1);
+    assert.deepEqual(c.events[0], { at: T(10, 55), why: "disabled", mode: "shadow", unmarked: 1, moved: 3, rejected: 1, left: 0, keys: ["C1/a.json"], moved_keys: ["C1/a.json"], rejected_keys: ["C1/b.json"] });
+    assert.equal(c.safety_failures, 0);
+    assert.doesNotMatch(r.json().failures.join(";"), /cleanup/);
+  });
+
+  it("11b cleanup with left above 0 after a shadow disable is a safety failure; live mode keeps files by design", () => {
+    const bad = run(["--json"], { log: "cl-bad.log", tr: "tr2" });
+    assert.equal(bad.code, 1);
+    assert.equal(bad.json().cleanup.left, 2);
+    assert.equal(bad.json().cleanup.safety_failures, 1);
+    assert.match(bad.json().failures.join(";"), /cleanup event/);
+    assert.match(run([], { log: "cl-bad.log", tr: "tr2" }).out, /SAFETY FAILURE/);
+    const live = run(["--json"], { log: "cl-live.log", tr: "tr2" }).json();
+    assert.equal(live.cleanup.left, 3);
+    assert.equal(live.cleanup.safety_failures, 0);
   });
 });
