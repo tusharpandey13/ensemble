@@ -23,11 +23,12 @@ export type Digest =
 
 export const SUMMARY_MAX = 140;
 const RE_CH = /CH-\d{8}-\d+/g;
+const RE_BLANKS = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
 const DEPTH = 32;
 
-/** One line of at most SUMMARY_MAX chars: control characters and runs of blanks become one space; a cut ends in "…". */
+/** One line of at most SUMMARY_MAX chars: control characters and runs of blanks become one space; a cut ends in an ellipsis. */
 export function clip(s: string): string {
-  const t = s.replace(/[\u0000-\u001f\u007f  ]+/g, " ").replace(/ {2,}/g, " ").trim();
+  const t = s.replace(RE_BLANKS, " ").replace(/ {2,}/g, " ").trim();
   return t.length <= SUMMARY_MAX ? t : t.slice(0, SUMMARY_MAX - 1) + "…";
 }
 
