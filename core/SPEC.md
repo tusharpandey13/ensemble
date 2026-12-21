@@ -109,7 +109,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `RunInterrupted` | `task`, `call` s | `run` |
 | `SittingStepDone` | `sitting_step` s | `commit` s |
 | `RunArchived` | `agents` [s] | |
-| `HoldSet` | `scope` s, `end` s | `cmd_ts` s |
+| `HoldSet` | `scope` s | `end` s, `cmd_ts` s (required when `end` is absent) |
 | `HoldEnded` | `scope` s | |
 | `PrioritySet` | `goal` | `cmd_ts` s, `rate` n 1-10, `profile` (`standard\|expedite\|fixed_date`), `date` ISO time, `sub_order` [goal] |
 | `MilestoneSet` | `goal`, `milestone` (`M<n>`), `outcome` s, `check` s | `cmd_ts` s |
@@ -147,7 +147,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 
 `produces` is `{"pin":"<STEP>"}` or `{"sitting_step":"<id>"}`: the task says it will produce that pin or sitting step. `origin` names the task a follow-up descends from; `cap_runs` is the run cap of a task family (the root task's value counts).
 | `CmdGoal` (lead) | `text` s | `rank` n, `owner_words` s, non-empty |
-| `CmdHold` (lead) | `scope` s, `end` s, `now` b | |
+| `CmdHold` (lead) | `scope` s, `now` b | `end` s, `owner_words` s+ (required when `end` is absent) |
 | `CmdRelease`, `CmdCancel` (lead) | `scope` s | |
 | `CmdPriority` (lead) | `goal` | `rate` n 1-10, `profile` (as `PrioritySet`), `date` ISO time, `sub_order` [goal], `why`, `owner_words` s, non-empty |
 | `CmdGoalOwner` (lead) | `goal`, `agent` (as `GoalOwnerSet`), `why` | |
@@ -191,7 +191,7 @@ Replay every parseable line in order. Lines that don't parse, or legacy lines th
 - **Tasks:** `added`, `ready`, `running`, `waiting`, `done`, `failed`, `cancelled`, from the last task event; `waiting` keeps its wait and the wait's `ts`. `TaskAdded.state` sets the initial state when given.
 - **Runs:** `task/run`, open from `TaskStarted` until an end line; keeps start `ts`, `agent`, `budget_min`, and the run data: `task_class`, `model`, `effort`, `skill`, `brief`, `skill_hash`, `brief_hash` (from `TaskStarted`), `session`, `cost`, `api_ms`, `tokens`, `lines`, `cost_missing`, `session_shared` (from `RunEnded`). A field the line does not carry is absent, never 0.
 - **Items:** `queued` → `sent` → `answered`, `withdrawn` or `decided` (a decision note, see above).
-- **Holds:** `HoldSet` until `HoldEnded` for the same scope. `end` is an ISO time with offset, like an `at` wait (both `HoldSet.end` and `CmdHold.end`). A hold counts only while now is before its `end`; after that it stops suppressing `idle-with-work` and `stalled-goal`, and `check` reports `expired-hold` (warn) until `HoldEnded` is written.
+- **Holds:** `HoldSet` until `HoldEnded` for the same scope. `end` is an ISO time with offset, like an `at` wait (both `HoldSet.end` and `CmdHold.end`). A hold with an `end` counts only while now is before it; after that it stops suppressing `idle-with-work` and `stalled-goal`, and `check` reports `expired-hold` (warn) until `HoldEnded` is written. **Open-ended hold:** an owner hold may have no `end` and then lasts until `HoldEnded` for its scope. `CmdHold` without `end` needs a non-empty `owner_words`; `HoldSet` without `end` needs `cmd_ts` naming a `CmdHold` of the same scope that also has no `end` (else `append` rejects, exit 2, and the reason says to give `end` or `owner_words`). Such a hold never expires: no `expired-hold`, no `deadline` wake, no next-deadline, the goal stays held (unranked), and the board shows "held until released". A hold with an `end` is unchanged by this rule.
 - **Commands:** each `Cmd*` line is pending until a `CmdDone` or `CmdRefused` whose `cmd_ts` equals its `ts`. A `CmdDone` or `CmdRefused` with `v` settles exactly one command, the oldest still pending with that `ts`; two commands stamped in the same second need two settlements. A legacy one (no `v`) settles every pending command with that `ts`, as it always did.
 - **Backend:** `ts` of its last line (from `backend` or any `backend:<goal>`) and of its last `BackendTick`.
 - **Prioritizer (`state.prio`):** `sets` (each `PrioritySet` that carries a rate or profile, in order), `milestones` (per goal, in first-set order; a repeated `MilestoneSet` id replaces the earlier one and keeps its `reached`), `lastReached` (per goal, the `ts` of its latest `MilestoneReached`), `owners` (per goal, its latest `GoalOwnerSet`), `reviews`, and `used` (true once any prioritizer field or event is in the ledger). Goals also keep `opened` (the `GoalAdded` `ts`), `kind`, `serves` and `ownerRank`.
@@ -206,7 +206,7 @@ Budget: `check` on a live-size ledger (100 000 lines) stays under 2 s of CPU tim
 | `dead-wait` | error | A waiting task has a `task`, `item` or `run` wait whose target is unknown, or was already closed before the wait line, so the wait can never hold. Found by `check` only; `append` does not read the ledger |
 | `wait-cycle` | error | Waiting tasks (via `task` waits, or `pin` and `sitting_step` waits followed to the open task whose `produces` names them) or open tasks (via `deps`) form a cycle; subject lists the cycle. With no `produces` link there is no edge |
 | `open-run` | error | A run open longer than its `budget_min`, else `--run-minutes` (default 120) |
-| `expired-hold` | warn | A hold whose `end` has passed with no `HoldEnded` |
+| `expired-hold` | warn | A hold whose `end` has passed with no `HoldEnded`. A hold with no `end` never fires it |
 | `pending-cmd` | error | A command pending for more than 10 minutes |
 | `stalled-goal` | error | An open goal with no running, ready or waiting task: nobody can say why it isn't moving. Until the ledger uses the prioritizer a sent owner item (not a queued one) also excuses it; afterwards nothing waits on the owner, so it does not. Skipped while a hold with scope `all` or that goal id is set |
 | `unsent-item` | error | An item queued and not sent for more than N minutes (`--unsent-minutes`, default 30) |
@@ -285,7 +285,7 @@ Pure over one reduced ledger, `now`, and the tree. Reported by `check` only once
 
 **Openings do not move.** An opening is a time in the ledger's past, found from events: the ranking changes only at an event (a goal added, a rate or profile set, a milestone reached, a `fixed_date` window opening) and drifts linearly between them, so the look-back samples once per segment between events (at most 32 for `owner-order`, 40 for the top-since walk), never once per line, and solves the crossing of the two scores inside the segment where `owner-order` flipped. The graph of what blocks what does not depend on time and is built once. The opening is never before the `GoalAdded` of the goal it is about, and the 6 h top-goal window counts from the moment the goal became the top goal (a goal that becomes top after 10 h of silence opens at that moment, not 6 h after its last outcome); `top-share` is measured from the moment the goal became top (never over time it was not), so a goal that has just become top is not blamed for the share it had before. So the opening and the wake times do not slide with `now`.
 
-**Clock-armed.** `nextDeadline(state, now)` is the earliest instant after `now` at which an alarm can open or wake again: a goal's window running out, a pending wake, a tap going stale, a start leaving the 12 h share window, a hold ending, a `fixed_date` window opening. `ens next-deadline` prints it; whoever runs `check` arms a wake for it, so a silent ledger still raises its alarms.
+**Clock-armed.** `nextDeadline(state, now)` is the earliest instant after `now` at which an alarm can open or wake again: a goal's window running out, a pending wake, a tap going stale, a start leaving the 12 h share window, a hold ending (an open-ended hold has no end and gives none), a `fixed_date` window opening. `ens next-deadline` prints it; whoever runs `check` arms a wake for it, so a silent ledger still raises its alarms.
 
 **Looking back.** `score(state, now, {asOf: true})` reads the ledger as it stood at `now` (later priority sets, milestones and goals are ignored): the alarm clock uses it, once per segment as above. `top-share` is measured against the current top goal, which must also have been the top goal when the share was bad.
 
@@ -324,7 +324,7 @@ An owner tap for a sub-program is queued in the top ledger (`OwnerItemQueued` wi
 | `cleared-wait` | a task is `waiting` and its typed wait holds (the `cleared-wait` of `check`) | the owner of the task's goal |
 | `cmd` | a `Cmd*` line has no `CmdDone` or `CmdRefused` yet | the owner of the goal it names: its `goal`, else a `scope` that names a goal or a task, else a `task`. A command that names none has `to` `unrouted` |
 | `run-finished` | a run has no end line and the status input reports its runner `idle`, `error`, `closed` or `archived` | the owner of the task's goal |
-| `deadline` | a hold's `end` has passed and there is no `HoldEnded` | the owner of the held goal; a hold on `all` gives one reason for `backend` and one for `leader` |
+| `deadline` | a hold's `end` has passed and there is no `HoldEnded` (a hold with no `end` gives none) | the owner of the held goal; a hold on `all` gives one reason for `backend` and one for `leader` |
 | `alarm` | a prioritizer alarm is open and has a wake due for the leader | `leader` |
 
 Warnings, bad lines and legacy lines are never reasons, and a wait on free text never holds.

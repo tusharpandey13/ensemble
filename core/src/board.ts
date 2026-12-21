@@ -93,7 +93,7 @@ export function board(state: State, anomalies: Anomaly[], now: string, enforced 
 
   section("WAITING", Object.values(state.tasks).filter((t) => t.state === "waiting").map((t) => `${md(t.id)} · waiting on ${md(describeWait(t.wait))}`));
 
-  section("HELD", Object.values(state.holds).map((h) => `${md(h.scope)}${h.end ? ` · held until ${md(h.end)}` : " · held"}`));
+  section("HELD", Object.values(state.holds).map((h) => `${md(h.scope)}${h.end ? ` · held until ${md(h.end)}` : " · held until released"}`));
 
   // LATE: runs over budget, commands stuck, items unanswered for a day, backend silent.
   const late = new Set(["open-run", "pending-cmd", "old-item", "stale-backend", "unsent-item", "idle-with-work", "budget-cap", "no-outcome", "top-share", "owner-order", "lowered-under-alarm", "owner-tap", "program-unreadable", "wake-rate"]);
