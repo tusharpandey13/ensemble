@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
-import { ens, ledgerPath, skip, tmp } from "../helpers.ts";
+import { L, ago, ens, ledgerPath, skip, tmp } from "../helpers.ts";
 
 const add = (d: string, ev: string, data: object, by = "backend") => ens(d, ["append", ev, JSON.stringify(data), "--by", by]);
 /** The ts of the last CmdHold line in the ledger. */
@@ -54,26 +54,27 @@ describe("H1 open-ended holds", { skip }, () => {
   it("an open-ended hold still counts a year later and HoldEnded ends it", () => {
     const { d, cmdTs } = held();
     assert.equal(add(d, "HoldSet", { scope: "G1", cmd_ts: cmdTs }).code, 0);
-    const env = { ENS_NOW: yearLater() };
-    const chk = ens(d, ["check"], { env });
+    // ENS_NOW moves the clock of `wakes` only; the other readers use the real clock, where the hold simply must count.
+    const chk = ens(d, ["check"]);
     assert.ok(!chk.out.includes("expired-hold"), chk.out);
     assert.ok(!chk.out.includes("stalled-goal"), chk.out);
-    const w = JSON.parse(ens(d, ["wakes", "--json"], { env }).out);
-    assert.ok(!w.wakes.some((x: { kind: string }) => x.kind === "deadline"));
+    const w = JSON.parse(ens(d, ["wakes", "--json"], { env: { ENS_NOW: yearLater() } }).out);
+    assert.ok(!w.wakes.some((x: { kind: string }) => x.kind === "deadline"), "no deadline wake a year later");
     assert.equal(w.next_deadline, null);
-    assert.deepEqual(JSON.parse(ens(d, ["rank", "--json"], { env }).out).held, ["G1"]);
-    assert.equal(ens(d, ["next-deadline"], { env }).out.trim(), "none");
-    assert.match(ens(d, ["board"], { env }).out, /G1 · held until released/);
+    assert.deepEqual(JSON.parse(ens(d, ["rank", "--json"]).out).held, ["G1"]);
+    assert.equal(ens(d, ["next-deadline"]).out.trim(), "none");
+    assert.match(ens(d, ["board"]).out, /G1 · held until released/);
     assert.equal(add(d, "HoldEnded", { scope: "G1" }).code, 0);
-    assert.ok(!ens(d, ["board"], { env }).out.includes("held until released"));
+    assert.ok(!ens(d, ["board"]).out.includes("held until released"));
   });
 
   it("a hold with an end still expires", () => {
     const d = tmp("h1c");
     assert.equal(add(d, "GoalAdded", { goal: "G1" }).code, 0);
     assert.equal(add(d, "HoldSet", { scope: "G1", end: new Date(Date.now() + 3600000).toISOString() }).code, 0);
-    const env = { ENS_NOW: yearLater() };
-    assert.match(ens(d, ["check"], { env }).out, /expired-hold/);
-    assert.ok(JSON.parse(ens(d, ["wakes", "--json"], { env }).out).wakes.some((x: { kind: string }) => x.kind === "deadline"));
+    assert.ok(JSON.parse(ens(d, ["wakes", "--json"], { env: { ENS_NOW: yearLater() } }).out).wakes.some((x: { kind: string }) => x.kind === "deadline"));
+    const e = tmp("h1d");
+    fs.writeFileSync(ledgerPath(e), [L(120, "GoalAdded", { goal: "G1" }), L(90, "HoldSet", { scope: "G1", end: ago(30) })].join("\n") + "\n");
+    assert.match(ens(e, ["check"]).out, /expired-hold/);
   });
 });
