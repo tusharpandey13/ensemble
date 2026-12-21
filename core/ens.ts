@@ -18,7 +18,7 @@ import type { Tree } from "./src/tree.ts";
 import { inGoalTree, ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
 import { AppendRefused, LedgerError, logRefusal, NothingToWrite, appendLine, readConfinedText, readLineageLog, readResultFile, saveLineageCursor, confined, hashConfined, initLedger, ignoreAnchor, anchorNote, readActiveText, readCostState, readFloors, nowIso, parseNow, prioMode, modelMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
 import { CONTROL, SEED_CAP, SEED_LEDGER_LINES, composeSeed, hasStarted, lineageCross, lineageRows, lineageShow, openRequests, skillName, splitLineage, startedLine } from "./src/lineage.ts";
-import { REASON_MAX, modelPolicyBreach, modelReport, reasonOk, modelReportText, policyHint } from "./src/models.ts";
+import { REASON_MAX, missingRunFields, modelPolicyBreach, modelReport, reasonOk, modelReportText, policyHint } from "./src/models.ts";
 import { ARMS, AlreadySealed, MARKER, RE_PLANTED_ITEM, decide, fill, findSeal, insertion, parseActive, runOk, scopesActive, seals, sha256, startSealCheck, taskOk } from "./src/seal.ts";
 
 const USAGE = `usage:
@@ -259,6 +259,9 @@ function main(argv: string[]): number {
         if (r.warn) process.stderr.write(`ens: warning: ${r.warn}\n`);
         const mm = modelMode(cfg);
         if (mm !== "off") {
+          const miss = missingRunFields(d);
+          if (miss && mm === "enforce") return reject(miss);
+          if (miss) process.stderr.write(`ens: warning: ${miss}${policyHint(mm)}\n`);
           const seal = typeof d.task === "string" && typeof d.run === "string" ? findSeal(all, d.task, d.run) : undefined;
           const breach = modelPolicyBreach({ task: String(d.task), run: String(d.run), cls: d.task_class, model: d.model, runner: d.runner, reason: d.model_reason, sealReason: seal?.model_reason, runs: Object.values(reduce(readLines(dir)).runs), seals: all });
           if (breach && mm === "enforce") return reject(breach);
