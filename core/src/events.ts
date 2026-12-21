@@ -81,7 +81,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   RunInterrupted: B({ task: "task", call: "s" }, { run: "run" }),
   SittingStepDone: B({ sitting_step: "sitting" }, { commit: "s" }),
   RunArchived: B({ agents: "[s]" }),
-  HoldSet: B({ scope: "s", end: "at" }, { cmd_ts: "s" }),
+  HoldSet: B({ scope: "s" }, { end: "at", cmd_ts: "s" }),
   HoldEnded: B({ scope: "s" }),
   PrioritySet: B({ goal: "goal" }, { cmd_ts: "s", rate: "rate", profile: "e:standard|expedite|fixed_date", date: "at", sub_order: "[goal]" }),
   MilestoneSet: B({ goal: "goal", milestone: "milestone", outcome: "s+", check: "s+" }, { cmd_ts: "s" }),
@@ -116,7 +116,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   LineageParked: mk("backend", { event_id: "eid", lineage_id: "lineage" }, { instance_id: "instance" }, true),
   Note: mk("backend", { kind: "s" }, {}, true),
   CmdGoal: L({ text: "s" }, { rank: "n", owner_words: "s+" }),
-  CmdHold: L({ scope: "s", end: "at", now: "b" }, { owner_words: "s+" }),
+  CmdHold: L({ scope: "s", now: "b" }, { end: "at", owner_words: "s+" }),
   CmdRelease: L({ scope: "s" }, { owner_words: "s+" }),
   CmdCancel: L({ scope: "s" }, { owner_words: "s+" }),
   CmdPriority: L({ goal: "goal" }, { rate: "rate", profile: "e:standard|expedite|fixed_date", date: "at", sub_order: "[goal]", owner_words: "s+" }),
@@ -515,6 +515,8 @@ function priorityShape(name: string, d: Obj): string | null {
     if (has(d, "ledger") && k !== "program") return 'd.ledger: only a program goal has a ledger; set "kind":"program"';
     if (has(d, "ledger") && !(typeof d.ledger === "string" && d.ledger.startsWith("/") && !d.ledger.includes("\0") && !d.ledger.split("/").includes(".."))) return `d.ledger: must be an absolute path without .., got ${quote(d.ledger)}`;
   }
+  if (name === "CmdHold" && !has(d, "end") && !nonEmpty("owner_words")) return "d.end: give end (ISO time with offset), or owner_words (the owner's own words) for a hold that lasts until released";
+  if (name === "HoldSet" && !has(d, "end") && typeof d.cmd_ts !== "string") return "d.end: give end (ISO time with offset), or cmd_ts naming the CmdHold with no end that the owner gave";
   if (name === "PrioritySet" || name === "CmdPriority") {
     if (d.profile === "fixed_date" && !has(d, "date")) return 'd.date: required with "profile":"fixed_date" (ISO time with offset)';
     if (has(d, "date") && d.profile !== "fixed_date") return 'd.date: only with "profile":"fixed_date"';
@@ -547,6 +549,14 @@ export function lineTooLong(line: string): boolean {
 
 /** Checks that need the ledger as it stands (append reads it): a rule must rest on an owner's CmdRule, an answer on a CmdAnswer or CmdFeedback, a decision on a rule. */
 export function crossCheck(name: string, d: Obj, lines: string[]): string | null {
+  if (name === "HoldSet" && !has(d, "end")) {
+    for (const raw of lines) {
+      let o: unknown;
+      try { o = JSON.parse(raw); } catch { continue; }
+      if (isObj(o) && o.ev === "CmdHold" && o.ts === d.cmd_ts && isObj(o.d) && o.d.scope === d.scope && !has(o.d, "end")) return null;
+    }
+    return `d.cmd_ts: names no CmdHold for scope ${quote(d.scope)} with no end in the ledger, got ${quote(d.cmd_ts)}; an open-ended hold rests on the owner's CmdHold without end (or give end)`;
+  }
   if (name !== "RuleAdopted" && name !== "OwnerItemAnswered" && !(name === "Note" && d.kind === "decision" && d.basis !== "recommended")) return null;
   const seen: { ts: string; ev: string; d: Obj }[] = [];
   for (const raw of lines) {

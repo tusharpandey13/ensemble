@@ -92,7 +92,7 @@ When `check` reports `cleared-wait`, the wait holds: write `TaskReady` (or `Task
 
 To let `wait-cycle` see a pin or sitting-step wait, say who produces it: `TaskAdded` or `TaskStarted` may carry `"produces":{"pin":"STEP"}` or `{"sitting_step":"id"}`. Without it the wait has no edge. A sitting or owner step that other tasks wait on is modelled as a task with `"produces":{"sitting_step":"id"}`, so a cycle through it is visible; without that task the cycle cannot be seen.
 
-An owner's answer is `OwnerItemAnswered` with the `cmd_ts` of the `CmdAnswer` (or `CmdFeedback`) it came from, nothing else. A choice you took for the owner under a rule is a `Note` `kind` `decision`, never an answer. A hold you leave past its `end` stops protecting the goal: write `HoldEnded` (`check` warns `expired-hold`).
+An owner's answer is `OwnerItemAnswered` with the `cmd_ts` of the `CmdAnswer` (or `CmdFeedback`) it came from, nothing else. A choice you took for the owner under a rule is a `Note` `kind` `decision`, never an answer. A hold you leave past its `end` stops protecting the goal: write `HoldEnded` (`check` warns `expired-hold`). An owner hold with no end time uses `owner_words` and no `end` (its `HoldSet` gives `cmd_ts` and no `end`); it lasts until `HoldEnded`.
 
 New errors from `check`: `unsent-item` (an item queued and not sent within 30 min: send it), `idle-with-work` (no run open while a goal has work: start it), `budget-cap` (a task family past its `cap_runs`: ask a judge, record `JudgeChose`). Optional fields for them: `origin` and `cap_runs` on `TaskAdded`.
 
