@@ -60,6 +60,7 @@ Tests run with `node --test core/test/*/*.test.ts`. The whole suite finishes in 
 | `ens check [--json] [--run-minutes N] [--unsent-minutes N] [--since <ISO time>]` | Print anomalies, one per line (`<severity> <code> <subject> <detail>`; severity `alarm`, `error` or `warn`, alarms first), or JSON. `--since` is the time of the previous check: a wake is due only if it fell after it. | 0 none at `error` (alarms and warnings do not count); 1 at least one `error`; 3 I/O |
 | `ens rank [--json]` | The prioritizer's ranking of open, unheld goals (table, or JSON `{ranked, held, tau_hours, expedite}`). | 0; 3 I/O |
 | `ens next-deadline [--json]` | The earliest time after now that any alarm of this ledger can open or wake again (clock-armed: whoever runs `check` arms a wake for it). `none` when nothing is pending or the ledger never used the prioritizer. | 0; 3 I/O |
+| `ens digest --since <n \| cursor file> [--json] [--max <k>]` | The lines after a cursor, with counts per event and the ids they name (see Digest). Read-only: no lock, no write; the cursor is never written. A cursor that no longer matches restarts from line 0 with `cursor_reset`. Nothing new: `{"new":0}`. | 0; 2 usage (including a corrupt cursor file); 3 I/O |
 | `ens wakes [--json] [--now <time>] [--agents - \| --agents-file <path>]` | The open reasons to wake a role (see Wakes). Read-only: no lock, no write, no command run. While `ens verify` would fail it prints `mode` `hold` and no reasons. `--now`, or `ENS_NOW` when the flag is absent, sets the clock to epoch seconds or an ISO time with offset; a bad value is a usage error. | 0; 2 usage; 3 I/O |
 | `ens focus --agent <id>` | The turn header: at most 6 lines, for `leader` (the lead; alias `lead`), `backend` (the remainder backend) or `backend:<goal>`. Another id is a usage error (exit 2). | 0; 2 usage; 3 I/O |
 | `ens lineage set\|show\|requests`, `ens respawn`, `ens pause-clear`, `ens resume-clear`, `ens kill`, `ens seed`, `ens ingest-lineage` | The lineage verbs for clear-and-respawn; see Lineages (G12). | see Lineages |
@@ -337,6 +338,31 @@ Warnings, bad lines and legacy lines are never reasons, and a wait on free text 
 **Parked.** `parked` is null, `"hold"` or `"run-limit"`, set on a `cleared-wait`. `hold`: a hold covers the task or its goal. `run-limit`: the owning role already has a run open on another task. A parked wait is correct, not lost: the delivery program sends it once and does not remind. It comes back with the `run-finished` or `deadline` reason that ends the park.
 
 **Order and deadline.** Reasons are sorted by severity (`alarm`, `error`, `warn`), then by `since` (unknown last), then by key. `next_deadline` is the earliest future `at` wait, hold end or alarm deadline, or null; a delivery program sleeps until then and still polls.
+
+## Digest
+
+`ens digest --since <n | cursor file> [--json] [--max <k>]` lists what is new in one ledger (`ENS_DIR`) after a cursor, so a reader can take lines in batches. It is read-only: no lock, no write, and it never writes the cursor. It reads the ledger file once and holds no state.
+
+**Cursor.** `--since 7` means lines after line 7 (1-based; `0` is from the start). `--since <path>` reads `{"line":n,"sha":"<sha256 hex of line n as stored, without the newline>"}`; a missing file means line 0, and a file that is not valid JSON or has the wrong shape is a usage error (exit 2). If line `n` does not exist, or its sha differs (the ledger was rewritten or restored), the digest starts at line 0 and `cursor_reset` is `true`. It never fails on this. A plain number has no sha, so only a line past the end resets it.
+
+**Output (`--json`).** Nothing new is exactly `{"new":0}`, exit 0. Otherwise:
+
+```json
+{"ledger":"/abs/ENS_DIR/ledger.jsonl","from":481,"to":486,"new":6,"cursor_reset":false,
+ "events":{"TaskStarted":2,"OwnerItemQueued":1},
+ "ids":{"goals":["G1"],"tasks":["G1.A"],"items":["I7"],"ch":["CH-20261221-3"]},
+ "bad":1,"lines":[{"n":481,"ts":"...","by":"backend","ev":"TaskStarted","summary":"TaskStarted G1.A/r2"}],
+ "truncated":false,"next":{"line":486,"sha":"<sha256 hex of line 486>"}}
+```
+
+- `events` counts the well-formed new lines by event; `new` counts every new line, bad ones too.
+- `ids` come from every new line, in first-seen order: `goals`, `tasks` (the `G1.A` part of `d.task`) and `items` from `d.goal`, `d.task` and `d.item` when they match the core's id patterns; `ch` is every `CH-\d{8}-\d+` in any string field of the line.
+- `summary` is one line of at most 140 characters: the event, then task/run (or goal), `status=`, `item=`, `title=` and `note=` when present. Longer text is cut with `…`; control characters become one space.
+- `lines` holds the newest `--max` lines (default 200); `truncated` is `true` if older ones were left out. `events`, `ids`, `bad` and `new` always cover every new line.
+- A line that is not a JSON object with a string `ev` counts in `bad` and appears in `lines` with `ev` `"bad"` and no text from the line; the digest goes on.
+- `next` is the last line read. The caller saves it as the cursor after it has read the digest.
+
+Text mode (no `--json`) prints the same facts in a few lines, ends with `next: {...}`, and prints `no new lines` when nothing is new.
 
 ## Board
 
