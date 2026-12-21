@@ -1,6 +1,9 @@
 // ens CLI: argument parsing, exit codes, nothing else.
 import { INGESTED, TASK_CLASSES, itemIdsSeen, nextItemId, buildLine, crossCheck, endCheck, runDataRules, CODE_ONLY, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, parseTs, quote, validateEvent, ownerItemRules, waitFilePaths, waitLedgers, waitPins } from "./src/events.ts";
 import * as fs from "node:fs";
+import * as path from "node:path";
+import { digest, digestText } from "./src/digest.ts";
+import type { Cursor } from "./src/digest.ts";
 import { reduce } from "./src/reduce.ts";
 import type { State } from "./src/reduce.ts";
 import { check, filesToStat, needsPins } from "./src/check.ts";
@@ -32,6 +35,7 @@ const USAGE = `usage:
   ens focus --agent <leader|backend|backend:Gn>
   ens next-deadline [--json]
   ens wakes [--json] [--now <epoch s | ISO time with offset>] [--agents - | --agents-file <path>]   (the open reasons to wake an agent; read-only; "hold" while verify fails)
+  ens digest --since <line n | cursor file> [--json] [--max <k>]   (the lines after line n, with counts and ids; read-only; {"new":0} when nothing is new)
   ens lineage set <task>/<run> [--tokens N] [--wall-minutes N] [--turns N] [--defer-minutes N] [--action respawn|compact] [--by ...]
   ens lineage show <task>/<run> [--json]   |   ens lineage requests [--since <ledger line>] [--json]
   ens respawn <task>/<run> [--traits <id>|none] --why TEXT | ens pause-clear <task>/<run> [--why TEXT] | ens resume-clear <task>/<run> [--unpark] | ens kill <task>/<run> --why TEXT
@@ -40,7 +44,7 @@ const USAGE = `usage:
   ens append --help | ens append <Event> --help   (events, writers, fields)
   common: [--dir <path>]   (else $ENS_DIR; there is no fallback to the current directory)`;
 
-const COMMANDS = ["append", "seal-brief", "init", "verify", "state", "check", "board", "report", "rank", "next-deadline", "wakes", "focus", "lineage", "respawn", "pause-clear", "resume-clear", "kill", "seed", "ingest-lineage"];
+const COMMANDS = ["append", "seal-brief", "init", "verify", "state", "check", "board", "report", "rank", "next-deadline", "wakes", "digest", "focus", "lineage", "respawn", "pause-clear", "resume-clear", "kill", "seed", "ingest-lineage"];
 
 class Usage extends Error {}
 
@@ -158,7 +162,7 @@ function main(argv: string[]): number {
     out(h);
     return 0;
   }
-  const { pos, opt } = parse(rest, ["dir", "by", "file", "run-minutes", "unsent-minutes", "agent", "since", "class", "model", "brief", "skill", "planted", "arm", "agents", "agents-file", "full-every", "tokens", "wall-minutes", "turns", "defer-minutes", "action", "traits", "why", "instance", "now", "model-reason"], ["json", "write", "full", "unpark"]);
+  const { pos, opt } = parse(rest, ["dir", "by", "file", "run-minutes", "unsent-minutes", "agent", "since", "class", "model", "brief", "skill", "planted", "arm", "agents", "agents-file", "full-every", "tokens", "wall-minutes", "turns", "defer-minutes", "action", "traits", "why", "instance", "now", "model-reason", "max"], ["json", "write", "full", "unpark"]);
   if (!COMMANDS.includes(cmd)) throw new Usage(`unknown command ${quote(cmd)}`);
   const envDir = process.env.ENS_DIR;
   if (typeof opt.dir !== "string" && !envDir) throw new LedgerError(`ENS_DIR is not set (refusing to use the current directory ${process.cwd()}); set ENS_DIR or pass --dir <path>`, "unset");
@@ -398,6 +402,35 @@ function main(argv: string[]): number {
       const lines = readLines(dir);
       const rep = modelReport(Object.values(reduce(lines).runs), seals(lines), sinceMs, typeof opt.since === "string" ? opt.since : null);
       out(opt.json ? JSON.stringify(rep) : modelReportText(rep));
+      return 0;
+    }
+    case "digest": {
+      if (typeof opt.since !== "string") throw new Usage("digest needs --since <line number | cursor file>");
+      let max = 200;
+      if (opt.max !== undefined) {
+        if (typeof opt.max !== "string" || !/^[1-9]\d{0,8}$/.test(opt.max)) throw new Usage("--max takes a whole number, at least 1");
+        max = Number(opt.max);
+      }
+      let cursor: Cursor;
+      if (/^\d{1,15}$/.test(opt.since)) cursor = { line: Number(opt.since) };
+      else {
+        let text: string | null = null;
+        try {
+          const st = fs.statSync(opt.since);
+          if (!st.isFile() || st.size > 1 << 16) throw new Usage("the cursor file must be a regular file of at most 64 KiB");
+          text = fs.readFileSync(opt.since, "utf8");
+        } catch (e) { if (e instanceof Usage) throw e; if ((e as NodeJS.ErrnoException)?.code !== "ENOENT") throw new Usage(`cannot read the cursor file: ${(e as NodeJS.ErrnoException)?.code ?? "error"}`); }
+        if (text === null) cursor = { line: 0 };
+        else {
+          let o: unknown;
+          try { o = JSON.parse(text); } catch { throw new Usage('the cursor file is not valid JSON; it holds {"line":n,"sha":"<sha256 hex>"}'); }
+          if (!isObj(o) || typeof o.line !== "number" || !Number.isSafeInteger(o.line) || o.line < 0 || (o.line > 0 && (typeof o.sha !== "string" || o.sha === ""))) throw new Usage('the cursor file must be {"line":n,"sha":"<sha256 hex of line n>"} with a whole number n >= 0');
+          cursor = o.line === 0 ? { line: 0 } : { line: o.line, sha: o.sha as string };
+        }
+      }
+      requireLedger(dir);
+      const g = digest(path.join(fs.realpathSync(dir), "ledger.jsonl"), readLines(dir), cursor, max);
+      out(opt.json ? JSON.stringify(g) : digestText(g));
       return 0;
     }
     case "wakes": {
