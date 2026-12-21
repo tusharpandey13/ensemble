@@ -85,9 +85,11 @@ export function readLines(dir: string): string[] {
 }
 
 export type PrioMode = "off" | "warn" | "enforce";
-export type Config = { wake?: "off" | "shadow" | "deliver"; pins?: string; roots: string[]; transcripts: string[]; tau_hours?: number; prioritizer?: PrioMode; floors?: string; lineage_log?: string; results_dir?: string; seed_rules_ref?: string };
+export type Config = { wake?: "off" | "shadow" | "deliver"; pins?: string; roots: string[]; transcripts: string[]; tau_hours?: number; prioritizer?: PrioMode; model_policy?: PrioMode; floors?: string; lineage_log?: string; results_dir?: string; seed_rules_ref?: string };
 /** The prioritizer setting of a ledger: "warn" when the config or the key is missing. */
 export const prioMode = (cfg: Config | null | undefined): PrioMode => cfg?.prioritizer ?? "warn";
+/** The model_policy setting: "warn" when the config or the key is missing. */
+export const modelMode = (cfg: Config | null | undefined): PrioMode => cfg?.model_policy ?? "warn";
 
 /** ENS_DIR/ens.config.json: {"pins": "<abs path>", "roots": ["<abs dir>", ...]}. Missing: null. Anything else wrong: LedgerError. */
 export function readConfig(dir: string): Config | null {
@@ -99,7 +101,7 @@ export function readConfig(dir: string): Config | null {
   let o: unknown;
   try { o = JSON.parse(fs.readFileSync(p, "utf8")); } catch { throw new LedgerError("ens.config.json is not valid JSON"); }
   if (typeof o !== "object" || o === null || Array.isArray(o)) throw new LedgerError('ens.config.json must be an object like {"pins":"/abs/PINS.md","roots":["/abs/dir"]}');
-  for (const k of Object.keys(o)) if (k !== "wake" && k !== "pins" && k !== "roots" && k !== "tau_hours" && k !== "prioritizer" && k !== "transcripts" && k !== "floors" && k !== "lineage_log" && k !== "results_dir" && k !== "seed_rules_ref") throw new LedgerError(`ens.config.json: unknown key ${JSON.stringify(k.slice(0, 40))}; allowed: wake, pins, roots, transcripts, tau_hours, prioritizer, floors, lineage_log, results_dir, seed_rules_ref`);
+  for (const k of Object.keys(o)) if (k !== "wake" && k !== "pins" && k !== "roots" && k !== "tau_hours" && k !== "prioritizer" && k !== "model_policy" && k !== "transcripts" && k !== "floors" && k !== "lineage_log" && k !== "results_dir" && k !== "seed_rules_ref") throw new LedgerError(`ens.config.json: unknown key ${JSON.stringify(k.slice(0, 40))}; allowed: wake, pins, roots, transcripts, tau_hours, prioritizer, model_policy, floors, lineage_log, results_dir, seed_rules_ref`);
   const cfg: Config = { roots: [], transcripts: [] };
   if (Object.hasOwn(o, "pins")) {
     const v = (o as any).pins;
@@ -136,6 +138,11 @@ export function readConfig(dir: string): Config | null {
     const v = (o as any).prioritizer;
     if (v !== "off" && v !== "warn" && v !== "enforce") throw new LedgerError('ens.config.json: prioritizer must be "off", "warn" or "enforce"');
     cfg.prioritizer = v;
+  }
+  if (Object.hasOwn(o, "model_policy")) {
+    const v = (o as any).model_policy;
+    if (v !== "off" && v !== "warn" && v !== "enforce") throw new LedgerError('ens.config.json: model_policy must be "off", "warn" or "enforce"');
+    cfg.model_policy = v;
   }
   if (Object.hasOwn(o, "roots")) {
     const v = (o as any).roots;

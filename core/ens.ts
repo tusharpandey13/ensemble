@@ -13,19 +13,21 @@ import type { Agents } from "./src/wakes.ts";
 import { loadTree, neglectOverrides } from "./src/tree.ts";
 import type { Tree } from "./src/tree.ts";
 import { inGoalTree, ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
-import { AppendRefused, LedgerError, logRefusal, NothingToWrite, appendLine, readConfinedText, readLineageLog, readResultFile, saveLineageCursor, confined, hashConfined, initLedger, ignoreAnchor, anchorNote, readActiveText, readCostState, readFloors, nowIso, parseNow, prioMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
+import { AppendRefused, LedgerError, logRefusal, NothingToWrite, appendLine, readConfinedText, readLineageLog, readResultFile, saveLineageCursor, confined, hashConfined, initLedger, ignoreAnchor, anchorNote, readActiveText, readCostState, readFloors, nowIso, parseNow, prioMode, modelMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
 import { CONTROL, SEED_CAP, SEED_LEDGER_LINES, composeSeed, hasStarted, lineageCross, lineageRows, lineageShow, openRequests, skillName, splitLineage, startedLine } from "./src/lineage.ts";
+import { REASON_MAX, modelPolicyBreach, modelReport, reasonOk, modelReportText, policyHint } from "./src/models.ts";
 import { ARMS, AlreadySealed, MARKER, RE_PLANTED_ITEM, decide, fill, findSeal, insertion, parseActive, runOk, scopesActive, seals, sha256, startSealCheck, taskOk } from "./src/seal.ts";
 
 const USAGE = `usage:
   ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]
   ens append <Event> --file <path> [--by ...]   (d from a file; or '-' / piped stdin: d from stdin; at most 64 KiB)
-  ens seal-brief <task>/<run> --class <c> --model <m> --brief <path> [--skill <path>] [--planted <item> --arm <champion|challenger|none>]
+  ens seal-brief <task>/<run> --class <c> --model <m> --brief <path> [--model-reason <text>] [--skill <path>] [--planted <item> --arm <champion|challenger|none>]
   ens init  (creates the empty ledger and its anchor; only when the ledger is missing)
   ens verify [--json] [--full] [--full-every <minutes>]   (checks the ledger against .ledger-anchor; exit 4 on a mismatch)
   ens state [--json]
   ens check [--json] [--run-minutes N] [--unsent-minutes N] [--since <ISO time of the previous check>]
   ens board [--write]
+  ens report models [--since <ISO time with offset>] [--json]   (runs per task_class x model family, from the ledger; read-only)
   ens rank [--json]
   ens focus --agent <leader|backend|backend:Gn>
   ens next-deadline [--json]
@@ -38,7 +40,7 @@ const USAGE = `usage:
   ens append --help | ens append <Event> --help   (events, writers, fields)
   common: [--dir <path>]   (else $ENS_DIR; there is no fallback to the current directory)`;
 
-const COMMANDS = ["append", "seal-brief", "init", "verify", "state", "check", "board", "rank", "next-deadline", "wakes", "focus", "lineage", "respawn", "pause-clear", "resume-clear", "kill", "seed", "ingest-lineage"];
+const COMMANDS = ["append", "seal-brief", "init", "verify", "state", "check", "board", "report", "rank", "next-deadline", "wakes", "focus", "lineage", "respawn", "pause-clear", "resume-clear", "kill", "seed", "ingest-lineage"];
 
 class Usage extends Error {}
 
@@ -156,7 +158,7 @@ function main(argv: string[]): number {
     out(h);
     return 0;
   }
-  const { pos, opt } = parse(rest, ["dir", "by", "file", "run-minutes", "unsent-minutes", "agent", "since", "class", "model", "brief", "skill", "planted", "arm", "agents", "agents-file", "full-every", "tokens", "wall-minutes", "turns", "defer-minutes", "action", "traits", "why", "instance", "now"], ["json", "write", "full", "unpark"]);
+  const { pos, opt } = parse(rest, ["dir", "by", "file", "run-minutes", "unsent-minutes", "agent", "since", "class", "model", "brief", "skill", "planted", "arm", "agents", "agents-file", "full-every", "tokens", "wall-minutes", "turns", "defer-minutes", "action", "traits", "why", "instance", "now", "model-reason"], ["json", "write", "full", "unpark"]);
   if (!COMMANDS.includes(cmd)) throw new Usage(`unknown command ${quote(cmd)}`);
   const envDir = process.env.ENS_DIR;
   if (typeof opt.dir !== "string" && !envDir) throw new LedgerError(`ENS_DIR is not set (refusing to use the current directory ${process.cwd()}); set ENS_DIR or pass --dir <path>`, "unset");
@@ -246,10 +248,18 @@ function main(argv: string[]): number {
         }
       }
       if (pos[0] === "TaskStarted") {
-        const r = startSealCheck(d, seals(readLines(dir)), parseActive(readActiveText(dir)), mode === "enforce");
+        const all = seals(readLines(dir));
+        const r = startSealCheck(d, all, parseActive(readActiveText(dir)), mode === "enforce");
         if ("error" in r) return reject(r.error);
         Object.assign(d, r.copy);
         if (r.warn) process.stderr.write(`ens: warning: ${r.warn}\n`);
+        const mm = modelMode(cfg);
+        if (mm !== "off") {
+          const seal = typeof d.task === "string" && typeof d.run === "string" ? findSeal(all, d.task, d.run) : undefined;
+          const breach = modelPolicyBreach({ task: String(d.task), run: String(d.run), cls: d.task_class, model: d.model, runner: d.runner, reason: d.model_reason, sealReason: seal?.model_reason, runs: Object.values(reduce(readLines(dir)).runs), seals: all });
+          if (breach && mm === "enforce") return reject(breach);
+          if (breach) process.stderr.write(`ens: warning: ${breach}${policyHint(mm)}\n`);
+        }
       }
       const cross = crossCheck(pos[0], d, readLines(dir));
       if (cross) return reject(cross);
@@ -376,6 +386,20 @@ function main(argv: string[]): number {
       out(opt.json ? JSON.stringify(nd) : nd.at ? `${nd.at} ${nd.why}` : "none");
       return 0;
     }
+    case "report": {
+      if (pos.length !== 1 || pos[0] !== "models") throw new Usage("report takes one report name: models");
+      let sinceMs: number | null = null;
+      if (typeof opt.since === "string") {
+        const t = parseTs(opt.since);
+        if (t === null) throw new Usage(`--since needs an ISO time with an offset, got ${quote(opt.since)}`);
+        sinceMs = t;
+      }
+      requireLedger(dir);
+      const lines = readLines(dir);
+      const rep = modelReport(Object.values(reduce(lines).runs), seals(lines), sinceMs, typeof opt.since === "string" ? opt.since : null);
+      out(opt.json ? JSON.stringify(rep) : modelReportText(rep));
+      return 0;
+    }
     case "wakes": {
       const agents = readAgents(opt);
       const nowRaw = typeof opt.now === "string" ? opt.now : process.env.ENS_NOW;
@@ -443,6 +467,8 @@ function sealBrief(dir: string, pos: string[], opt: { [k: string]: string | true
   const slash = pos[0].lastIndexOf("/");
   const task = slash < 0 ? "" : pos[0].slice(0, slash), run = slash < 0 ? "" : pos[0].slice(slash + 1);
   if (!taskOk(task, planted !== undefined) || !runOk(run)) return reject(`<task>/<run>: must look like G3.T2/r1 (or EVP.<name>/r1 with --planted), got ${quote(pos[0])}`);
+  const modelReason = typeof opt["model-reason"] === "string" ? opt["model-reason"] : undefined;
+  if (opt["model-reason"] !== undefined && !reasonOk(modelReason)) return reject(`--model-reason: must be non-empty text of at most ${REASON_MAX} characters`);
   const cfg = readConfig(dir);
   const active = parseActive(readActiveText(dir));
   if (active.kind === "bad") process.stderr.write("ens: warning: evolve/active.json is unreadable or has an unknown version; sealing as none\n");
@@ -454,6 +480,12 @@ function sealBrief(dir: string, pos: string[], opt: { [k: string]: string | true
     const done = () => { out("sealed"); return 0; };
     const prior = findSeal(seals(readLines(dir)), task, run);
     if (prior && sha256(sealTarget(dir, briefPath).text) === prior.brief_hash) return done();
+    const mm = modelMode(cfg);
+    if (mm !== "off") {
+      const breach = modelPolicyBreach({ task, run, cls, model, reason: modelReason, runs: Object.values(reduce(readLines(dir)).runs), seals: seals(readLines(dir)) });
+      if (breach && mm === "enforce") return reject(breach);
+      if (breach) process.stderr.write(`ens: warning: ${breach}${policyHint(mm)}\n`);
+    }
     const floors = readFloors(cfg);
     if (cfg?.floors && floors === null) return reject("config floors: the floors and principles file cannot be read; not sealing");
     const build = (lines: string[]) => {
@@ -476,6 +508,7 @@ function sealBrief(dir: string, pos: string[], opt: { [k: string]: string | true
       if (c.ch_id !== undefined) d.ch_id = c.ch_id;
       if (c.rule_version !== undefined) d.rule_version = c.rule_version;
       if (skillHash !== undefined) d.skill_hash = skillHash;
+      if (modelReason !== undefined) d.model_reason = modelReason;
       if (planted !== undefined) d.planted = planted;
       if (c.store_unreadable) d.store_unreadable = true;
       const line = buildLine(nowIso(), by, "BriefSealed", d);
