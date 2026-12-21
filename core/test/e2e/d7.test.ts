@@ -61,7 +61,7 @@ describe("ens digest", { skip }, () => {
     assert.equal(r.truncated, false);
     assert.deepEqual(r.lines.map((l: any) => [l.n, l.ev, l.by]), [[4, "TaskStarted", "backend"], [5, "OwnerItemQueued", "backend"], [6, "TaskStarted", "backend"]]);
     assert.equal(r.lines[0].summary, "TaskStarted G1.B/r1 status=running");
-    assert.match(r.lines[1].summary, /^OwnerItemQueued item=I7 title="Pick one" note="see CH-20261221-3/);
+    assert.match(r.lines[1].summary, /^OwnerItemQueued G2 item=I7 title="Pick one" note="see CH-20261221-3/);
     assert.deepEqual(r.next, { line: 6, sha: sha(all[5]) });
     const t = dig(d, ["--since", "3"]).out;
     assert.match(t, /3 new line\(s\), 4-6/);
