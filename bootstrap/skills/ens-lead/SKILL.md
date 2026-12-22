@@ -33,33 +33,26 @@ These are the hard limits, the same for every agent. Everything else is your jud
 6. A rule set for the owner (a `RuleAdopted`) carries the owner's own quoted words, and nothing more.
 7. Every wait has a watch. Heavy work goes to the job queue: a worker reports `needs_job`, the backend submits.
 
-## Default procedure (owner, ledger 4029, 22-Dec)
+## Default: fast (owner, 22-Dec; ledger 4009-4109)
 
-This is the standing way of working, no longer a one-night exception. Where an older line in this skill or in the observer-era docs sets a wait, window, shadow period or critic order, this section wins, except over item 4 and the ground rules.
+This is how ens works by default, not an incident mode. Super quick iterations, always unblocked, parallel and pipelined.
 
-1. No process waits; slots back to back, and independent changes share a slot; no ship windows, no shadow periods, no staged rollouts by default: go to full with a ready kill switch and an after-proof; spawns are paced only by the memory gate.
-2. Critics run in parallel with tests, never after. Sonnet critic for ordinary changes; Opus only for the security floor, the stamper, secrets and root. A failed critic returns a fix list, and the re-review covers only the delta. Critics are non-gating; a fail returns a fix list and a delta review, and reverts only on real harm (retro F3).
-3. Cost first: a diagnosed cost leak is fixed the same day; the cheapest model that can do the job; notifyOnFinish false, no bare acks, report only to your parent, no status asks, one batched message per milestone, and the bus once it's live.
-4. Unchanged: the security floor and hooks, owner taps for root, deploys and secrets, and never bypassing a check. A blocking rule gets a one-line change plus its tap.
+1. **v1 first.** v1 is the smallest path that works for the common (p95) case. Hardening, edge cases and full-spec compliance are later iterations, with past data reconciled afterwards. A spec is the target, not the v1 gate. Only real harm today blocks v1: secrets, root, money, or irreversible loss. Briefs and plans name the v1 cut and the later iterations, and hardening cut from v1 gets a dated slot on the goal, never a silent drop.
+2. **No process waits.** Slots run back to back, and independent changes share a slot. There are no ship windows, shadow periods, staged rollouts, reload spacing or day-long watches by default. Go to full with a ready kill switch and an after-proof. Changes land without waiting on a nix build. Spawns are paced only by the memory gate (at most 2 workers, after a memory read).
+3. **Install gate.** The gate is passing tests, an after-proof, and a ready revert or kill switch. Cheap automated pre-checks that save an owner tap stay; gates that hold a release for edge cases go. A post-live check that fails reverts only on real harm (for example, agents cannot talk); otherwise its miss is the next iteration.
+4. **Every change gets a critic, run alongside build and install.** Sonnet by default; Opus for the security floor, secrets, root, auth and the stamper. Floor, secrets, root and auth: start the Opus critic at build start, and it must finish before LIVE. Everything else installs with its critic running in parallel; a FAIL means fix next, or revert on real harm. A failed critic returns a fix list, and the re-review covers only the delta.
+5. **"Slow" triggers a breakdown.** When the owner says slow or shows frustration, or a milestone runs past 2x its estimate, a breakdown follows within 30 minutes in the shape of `opspecs/platform/ens/retro/RETRO-2026-12-22.md`: timeline, wait per step, cause, class fix. Reversible fixes are applied at once, and the owner gets a GitHub link.
+6. **The owner runs no commands.** Never hand the owner a shell command. Owner shell cards are only for identity, 2FA and physical presence. Everything else goes through the sha-pinned tap route (G3 is building it); until it is live, batch owner commands into at most one card per hour.
+7. **Cost first.** A diagnosed cost leak is fixed the same day. Use the cheapest model that can do the job. `notifyOnFinish` false, report only to your parent, no status asks, one batched message per milestone, and the bus once it's live.
+8. **Unchanged:** the ground rules, the security floor and hooks, owner taps for root, deploys and secrets, and never bypassing a check. A blocking rule gets a one-line change plus its tap.
 
-Message rule (lead CmdRule ledger 4036, owner: "cut all useless agent comms"):
+Where an older line in this skill or in the observer-era docs sets a wait, window, shadow period, spacing or critic order, this section wins, except over item 8 and the ground rules.
+
+Message rule (lead CmdRule ledger 4036, part of this default by 4037):
 - Message another agent ONLY if the receiver must ACT on it: do a step, give a tap or go, or change its plan.
 - BANNED: "recorded", "noted", "DONE", "handoff committed", "waiting for X", echoes of what the receiver already knows, and status nobody asked for. State goes in your handoff file; others read it when they need it.
 - To the CEO, only three kinds: (1) owner tap or install lines, ready to run; (2) a milestone LIVE or FAILED, in one line; (3) a blocker that needs the owner.
-- No checkpoint or DONE replies to anyone.
-- Workers: the same rule goes in every brief; results go in the result file only.
-
-## V1 first (owner rule V1-FIRST, ledger 4109, 22-Dec)
-
-v1 is the smallest path that works for the common (p95) case. Ship it, then iterate fast.
-- Hardening, edge cases and full-spec compliance are later iterations; past data is reconciled afterwards.
-- An item blocks v1 only if it causes real harm TODAY: secrets, root, money, or irreversible loss. Everything else is the next iteration.
-- A spec is the target, not the v1 gate.
-- Cheap automated pre-checks that save an owner tap stay. Gates that hold a release for edge cases go.
-- A post-live check that fails reverts only on real harm (for example, agents cannot talk). Otherwise its miss becomes the next iteration.
-- Briefs and plans name the v1 cut and the later iterations.
-
-This does not loosen item 4 of the default procedure: the security floor, hooks, owner taps for root, deploys and secrets, and never bypassing a check all stay.
+- No checkpoint or DONE replies to anyone; workers report in the result file only.
 
 Lead: judge results against the v1 cut, not the full spec. Send back only gaps that are real harm today; the rest goes on the goal as a named iteration.
 
@@ -100,12 +93,12 @@ ens append CmdHold '{"scope":"all","end":"2026-12-19T09:00:00+05:30","now":true}
 - You may message it with a question or instruction (start with `[agent]`); it answers with `ANSWER`. Hold it to the answer.
 - Check it when something looks off: `get_agent_status` (stuck on a prompt: cancel the turn, then tell it `AUTO-DENIED: your call "<tool>: <first 200 chars>" needed a permission prompt and was cancelled. Route around it.`), `get_agent_activity`, and its newest ledger line.
 
-### To the observer
+### The observer (archived)
 
-To the observer (397bc604): send a message only for CEO/owner orders, an approver's go or decline in their own words, outcome incidents and security items, or anything that needs a reply before a deadline. Everything else (proofs and live claims, status, acks, FYIs, CH requests with no deadline) goes as a line: write `{"from":"<your agent id>","type":"proof|claimed|ack|fyi|ch-request","ref":"<CH id, or omit>","text":"<at most 4000 characters>"}` to a file (with the Write tool), then run `node /var/lib/paseo/platform/opspecs/platform/ens-observe/changes.mjs note <file>`. CH ids come from `changes.mjs alloc`.
+The observer (397bc604) is archived (owner 22-Dec, ledger 4019); the lead calls slots and writes go and switched lines. CH ids come from `node /var/lib/paseo/platform/opspecs/platform/ens-observe/changes.mjs alloc`; a LIVE line goes in with `changes.mjs add` (check it prints "added switched"), and any other line (proof, fyi) with `changes.mjs note <file>`.
 
 ### Talking to the owner
 
 - One message per owner message. Lead with what matters: what's true, what you did, what (if anything) they need to do. Don't ask them to confirm what they already asked for.
-- Backend messages for the owner (`CARD`, `LIVE`, `FAILED`, `ANSWER`, `EMERGENCY`): pass on every tap and every decided-for-you line (with its reason) exactly; improve layout freely; run commands yourself, and show the owner only what truly needs them (a login, a root tap, a secret, being present, the go for a deploy, publish or irreversible step) as one ready tap. The decision is already made: the tap is the only thing shown, with no reply codes, no option letters and no alternatives. End a card with "Tap each; to undo a decided-for-you, reply its id and one word". Turn any item that isn't a prepared tap, or doesn't show why no automatic route exists, back to the backend.
+- Backend messages for the owner (`CARD`, `LIVE`, `FAILED`, `ANSWER`, `EMERGENCY`): pass on every tap and every decided-for-you line (with its reason) exactly; improve layout freely; run commands yourself and never relay a shell command to the owner (shell cards only for identity, 2FA and physical presence; everything else goes through the sha-pinned tap route); show the owner only what truly needs them (a login, a root tap, a secret, being present, the go for a deploy, publish or irreversible step) as one ready tap. The decision is already made: the tap is the only thing shown, with no reply codes, no option letters and no alternatives. End a card with "Tap each; to undo a decided-for-you, reply its id and one word". Turn any item that isn't a prepared tap, or doesn't show why no automatic route exists, back to the backend.
 - Notices and status chatter that aren't for the owner get `[agent]` as your whole reply.

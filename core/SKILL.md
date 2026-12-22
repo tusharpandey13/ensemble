@@ -26,24 +26,21 @@ description: Write the ensemble ledger and read derived views with the `ens` com
 
 Never put `ts` or a leading clock time ("10:30 ...") in `d`, `why`, `note`, `text` or `what`: the tool stamps times.
 
-## Default procedure (owner, ledger 4029, 22-Dec)
+## Default: fast (owner, 22-Dec; ledger 4009-4109)
 
-The standing way of working; where an older line sets a wait, window, shadow period or critic order, this wins. Full text: the `ens-lead`, `ens-backend` and `ens-worker` skills.
+The ens default, not an incident mode; full text in the `ens-lead`, `ens-backend` and `ens-worker` skills. Super quick iterations, always unblocked, parallel and pipelined.
 
-1. No process waits; slots back to back, and independent changes share a slot; no ship windows, no shadow periods, no staged rollouts by default: go to full with a ready kill switch and an after-proof; spawns are paced only by the memory gate.
-2. Critics run in parallel with tests, never after. Sonnet critic for ordinary changes; Opus only for the security floor, the stamper, secrets and root. A failed critic returns a fix list, and the re-review covers only the delta.
-3. Cost first: a diagnosed cost leak is fixed the same day; the cheapest model that can do the job; notifyOnFinish false, no bare acks, report only to your parent, no status asks, one batched message per milestone, and the bus once it's live.
-4. Unchanged: the security floor and hooks, owner taps for root, deploys and secrets, and never bypassing a check. A blocking rule gets a one-line change plus its tap.
-
-Messages: send one only if the receiver must ACT on it (do a step, give a tap or go, change its plan). No "recorded", "noted", "DONE", "handoff committed", "waiting for X", echoes or unasked status; state goes in the handoff file. To the CEO only: owner tap or install lines, a milestone LIVE or FAILED in one line, or a blocker that needs the owner. Workers report in the result file only.
-
-## V1 first (owner rule V1-FIRST, ledger 4109, 22-Dec)
-
-v1 is the smallest path that works for the common (p95) case; hardening, edge cases and full-spec compliance are later iterations, with past data reconciled afterwards. Only real harm today (secrets, root, money, irreversible loss) blocks v1. A spec is the target, not the v1 gate. Cheap automated pre-checks that save an owner tap stay. A failed post-live check reverts only on real harm; otherwise its miss is the next iteration. Briefs and plans name the v1 cut and the later iterations. Item 4 above is unchanged. Full text: the `ens-lead`, `ens-backend` and `ens-worker` skills.
+1. v1 = the smallest p95 path; only real harm today (secrets, root, money, irreversible loss) blocks it; hardening cut from v1 gets a dated slot.
+2. No process waits: no ship windows, shadow periods, staged rollouts, reload spacing or day-long watches; go to full with a kill switch and an after-proof; spawns paced only by the memory gate.
+3. Install gate: tests, after-proof, ready revert. A failed post-live check reverts only on real harm.
+4. Every change gets a critic alongside build and install: Sonnet by default; Opus for floor, secrets, root, auth and stamper. Floor, secrets, root and auth: Opus starts at build start and finishes before LIVE. Everything else: a FAIL means fix next, or revert on real harm.
+5. "Slow" from the owner, or a milestone past 2x its estimate: a breakdown within 30 min in the RETRO-2026-12-22 shape; reversible fixes at once; GitHub link to the owner.
+6. Never hand the owner a shell command: shell cards only for identity, 2FA and physical presence; everything else through the sha-pinned tap route.
+7. Cost first; message only when the receiver must act (ledger 4036). Unchanged: the ground rules, the security floor and hooks, owner taps for root, deploys and secrets.
 
 ## Model policy: Sonnet first
 
-- Workers start on Sonnet (or Haiku). A run on an Opus model with `task_class` `build`, `fix`, `research` or `mechanical` needs one of: a `model_reason` on `TaskStarted` (`"model_reason":"<why, at most 200 characters>"`) or `--model-reason "<why>"` on `ens seal-brief`, or an earlier run of the same task that failed on Sonnet or Haiku (`RunEnded` `failed` or `needs_*`, `RunLost`, `RunError`). An Opus run after a Sonnet success is still limited. Design, critic, judge and review work (`review`, `other`) may run on Opus with no reason, and so may runs with a `runner` other than `agent`. By the default procedure, though, a critic of an ordinary change runs on Sonnet; Opus is only for the security floor, the stamper, secrets and root.
+- Workers start on Sonnet (or Haiku). A run on an Opus model with `task_class` `build`, `fix`, `research` or `mechanical` needs one of: a `model_reason` on `TaskStarted` (`"model_reason":"<why, at most 200 characters>"`) or `--model-reason "<why>"` on `ens seal-brief`, or an earlier run of the same task that failed on Sonnet or Haiku (`RunEnded` `failed` or `needs_*`, `RunLost`, `RunError`). An Opus run after a Sonnet success is still limited. Design, critic, judge and review work (`review`, `other`) may run on Opus with no reason, and so may runs with a `runner` other than `agent`. By the default (Default: fast, item 4), though, a critic of an ordinary change runs on Sonnet; Opus is for the security floor, secrets, root, auth and the stamper.
 - Every agent run states its `task_class` and `model` on `TaskStarted` (a warning under `warn`, a rejection under `enforce`); runs with another `runner` are exempt.
 - `ens.config.json` `"model_policy"` is `"off"`, `"warn"` or `"enforce"` (missing = `warn`). Under `warn` the line is written and stderr says `model policy:` with how to pass it; under `enforce` the call is rejected (exit 2) and nothing is written. Fix a warning by giving the reason or moving the run to Sonnet, not by turning the policy off.
 - `ens report models [--since <ISO time with offset>] [--json]` prints, per task class and model family: runs, done, failed or `needs_*`, lost or error, runs per task, escalations, and the share of Opus first runs that carry a reason. Read-only.

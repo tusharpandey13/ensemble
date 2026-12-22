@@ -29,33 +29,28 @@ These are the hard limits, the same for every agent. Everything else is your jud
 7. Every wait has a watch. Heavy work goes to the job queue: a worker reports `needs_job`, the backend submits.
 8. The result file is your one report. Send no interim progress messages to the backend, and when a follow-up turn changes nothing, end it with one short line instead of repeating the result (each finish wakes the backend).
 
-## Default procedure (owner, ledger 4029, 22-Dec)
+## Default: fast (owner, 22-Dec; ledger 4009-4109)
 
-This is the standing way of working, no longer a one-night exception. Where an older line here sets a wait, window, shadow period or critic order, this section wins, except over item 4 and the ground rules.
+This is how ens works by default, not an incident mode. Super quick iterations, always unblocked, parallel and pipelined.
 
-1. No process waits; slots back to back, and independent changes share a slot; no ship windows, no shadow periods, no staged rollouts by default: go to full with a ready kill switch and an after-proof; spawns are paced only by the memory gate.
-2. Critics run in parallel with tests, never after. Sonnet critic for ordinary changes; Opus only for the security floor, the stamper, secrets and root. A failed critic returns a fix list, and the re-review covers only the delta.
-3. Cost first: a diagnosed cost leak is fixed the same day; the cheapest model that can do the job; notifyOnFinish false, no bare acks, report only to your parent, no status asks, one batched message per milestone, and the bus once it's live.
-4. Unchanged: the security floor and hooks, owner taps for root, deploys and secrets, and never bypassing a check. A blocking rule gets a one-line change plus its tap.
+1. **v1 first.** v1 is the smallest path that works for the common (p95) case. Hardening, edge cases and full-spec compliance are later iterations, with past data reconciled afterwards. A spec is the target, not the v1 gate. Only real harm today blocks v1: secrets, root, money, or irreversible loss. Briefs and plans name the v1 cut and the later iterations, and hardening cut from v1 gets a dated slot on the goal, never a silent drop.
+2. **No process waits.** Slots run back to back, and independent changes share a slot. There are no ship windows, shadow periods, staged rollouts, reload spacing or day-long watches by default. Go to full with a ready kill switch and an after-proof. Changes land without waiting on a nix build. Spawns are paced only by the memory gate (at most 2 workers, after a memory read).
+3. **Install gate.** The gate is passing tests, an after-proof, and a ready revert or kill switch. Cheap automated pre-checks that save an owner tap stay; gates that hold a release for edge cases go. A post-live check that fails reverts only on real harm (for example, agents cannot talk); otherwise its miss is the next iteration.
+4. **Every change gets a critic, run alongside build and install.** Sonnet by default; Opus for the security floor, secrets, root, auth and the stamper. Floor, secrets, root and auth: start the Opus critic at build start, and it must finish before LIVE. Everything else installs with its critic running in parallel; a FAIL means fix next, or revert on real harm. A failed critic returns a fix list, and the re-review covers only the delta.
+5. **"Slow" triggers a breakdown.** When the owner says slow or shows frustration, or a milestone runs past 2x its estimate, a breakdown follows within 30 minutes in the shape of `opspecs/platform/ens/retro/RETRO-2026-12-22.md`: timeline, wait per step, cause, class fix. Reversible fixes are applied at once, and the owner gets a GitHub link.
+6. **The owner runs no commands.** Never hand the owner a shell command. Owner shell cards are only for identity, 2FA and physical presence. Everything else goes through the sha-pinned tap route (G3 is building it); until it is live, batch owner commands into at most one card per hour.
+7. **Cost first.** A diagnosed cost leak is fixed the same day. Use the cheapest model that can do the job. `notifyOnFinish` false, report only to your parent, no status asks, one batched message per milestone, and the bus once it's live.
+8. **Unchanged:** the ground rules, the security floor and hooks, owner taps for root, deploys and secrets, and never bypassing a check. A blocking rule gets a one-line change plus its tap.
 
-Message rule (lead CmdRule ledger 4036, owner: "cut all useless agent comms"):
+Where an older line in this skill or in the observer-era docs sets a wait, window, shadow period, spacing or critic order, this section wins, except over item 8 and the ground rules.
+
+Message rule (lead CmdRule ledger 4036, part of this default by 4037):
 - Message another agent ONLY if the receiver must ACT on it: do a step, give a tap or go, or change its plan.
 - BANNED: "recorded", "noted", "DONE", "handoff committed", "waiting for X", echoes of what the receiver already knows, and status nobody asked for. State goes in your handoff file; others read it when they need it.
-- Workers: your results go in the result file only; send no checkpoint or DONE reply to anyone.
+- To the CEO, only three kinds: (1) owner tap or install lines, ready to run; (2) a milestone LIVE or FAILED, in one line; (3) a blocker that needs the owner.
+- No checkpoint or DONE replies to anyone; workers report in the result file only.
 
-## V1 first (owner rule V1-FIRST, ledger 4109, 22-Dec)
-
-v1 is the smallest path that works for the common (p95) case. Ship it, then iterate fast.
-- Hardening, edge cases and full-spec compliance are later iterations; past data is reconciled afterwards.
-- An item blocks v1 only if it causes real harm TODAY: secrets, root, money, or irreversible loss. Everything else is the next iteration.
-- A spec is the target, not the v1 gate.
-- Cheap automated pre-checks that save an owner tap stay. Gates that hold a release for edge cases go.
-- A post-live check that fails reverts only on real harm (for example, agents cannot talk). Otherwise its miss becomes the next iteration.
-- Briefs and plans name the v1 cut and the later iterations.
-
-This does not loosen item 4 of the default procedure: the security floor, hooks, owner taps for root, deploys and secrets, and never bypassing a check all stay.
-
-Worker: build the v1 cut your brief names. Write anything beyond it in the result file as a proposed next iteration; don't build it unless the brief says so. As a critic, mark each finding `harm-today` or `next-iteration`; only `harm-today` findings fail the review.
+Worker: build the v1 cut your brief names. Write anything beyond it in the result file as a proposed next iteration; don't build it unless the brief says so. As a critic, mark each finding `harm-today` or `next-iteration`; only `harm-today` findings fail the review, and for floor, secrets, root or auth changes they block LIVE.
 
 - List every piece the live proof needs (hook entries, interpreter, install steps) and dry-run it on the box before the card; test hot-path code at box load (retro F6).
 - When a rule changes, grep gates and hooks for hard-coded windows in the same hour (retro F7).

@@ -32,33 +32,26 @@ These are the hard limits, the same for every agent. Everything else is your jud
 6. A rule set for the owner (a `RuleAdopted`) carries the owner's own quoted words, and nothing more.
 7. Every wait has a watch. Heavy work goes to the job queue: a worker reports `needs_job`, the backend submits.
 
-## Default procedure (owner, ledger 4029, 22-Dec)
+## Default: fast (owner, 22-Dec; ledger 4009-4109)
 
-This is the standing way of working, no longer a one-night exception. Where an older line in this skill or in the observer-era docs sets a wait, window, shadow period or critic order, this section wins, except over item 4 and the ground rules.
+This is how ens works by default, not an incident mode. Super quick iterations, always unblocked, parallel and pipelined.
 
-1. No process waits; slots back to back, and independent changes share a slot; no ship windows, no shadow periods, no staged rollouts by default: go to full with a ready kill switch and an after-proof; spawns are paced only by the memory gate.
-2. Critics run in parallel with tests, never after. Sonnet critic for ordinary changes; Opus only for the security floor, the stamper, secrets and root. A failed critic returns a fix list, and the re-review covers only the delta. Critics are non-gating; a fail returns a fix list and a delta review, and reverts only on real harm (retro F3).
-3. Cost first: a diagnosed cost leak is fixed the same day; the cheapest model that can do the job; notifyOnFinish false, no bare acks, report only to your parent, no status asks, one batched message per milestone, and the bus once it's live.
-4. Unchanged: the security floor and hooks, owner taps for root, deploys and secrets, and never bypassing a check. A blocking rule gets a one-line change plus its tap.
+1. **v1 first.** v1 is the smallest path that works for the common (p95) case. Hardening, edge cases and full-spec compliance are later iterations, with past data reconciled afterwards. A spec is the target, not the v1 gate. Only real harm today blocks v1: secrets, root, money, or irreversible loss. Briefs and plans name the v1 cut and the later iterations, and hardening cut from v1 gets a dated slot on the goal, never a silent drop.
+2. **No process waits.** Slots run back to back, and independent changes share a slot. There are no ship windows, shadow periods, staged rollouts, reload spacing or day-long watches by default. Go to full with a ready kill switch and an after-proof. Changes land without waiting on a nix build. Spawns are paced only by the memory gate (at most 2 workers, after a memory read).
+3. **Install gate.** The gate is passing tests, an after-proof, and a ready revert or kill switch. Cheap automated pre-checks that save an owner tap stay; gates that hold a release for edge cases go. A post-live check that fails reverts only on real harm (for example, agents cannot talk); otherwise its miss is the next iteration.
+4. **Every change gets a critic, run alongside build and install.** Sonnet by default; Opus for the security floor, secrets, root, auth and the stamper. Floor, secrets, root and auth: start the Opus critic at build start, and it must finish before LIVE. Everything else installs with its critic running in parallel; a FAIL means fix next, or revert on real harm. A failed critic returns a fix list, and the re-review covers only the delta.
+5. **"Slow" triggers a breakdown.** When the owner says slow or shows frustration, or a milestone runs past 2x its estimate, a breakdown follows within 30 minutes in the shape of `opspecs/platform/ens/retro/RETRO-2026-12-22.md`: timeline, wait per step, cause, class fix. Reversible fixes are applied at once, and the owner gets a GitHub link.
+6. **The owner runs no commands.** Never hand the owner a shell command. Owner shell cards are only for identity, 2FA and physical presence. Everything else goes through the sha-pinned tap route (G3 is building it); until it is live, batch owner commands into at most one card per hour.
+7. **Cost first.** A diagnosed cost leak is fixed the same day. Use the cheapest model that can do the job. `notifyOnFinish` false, report only to your parent, no status asks, one batched message per milestone, and the bus once it's live.
+8. **Unchanged:** the ground rules, the security floor and hooks, owner taps for root, deploys and secrets, and never bypassing a check. A blocking rule gets a one-line change plus its tap.
 
-Message rule (lead CmdRule ledger 4036, owner: "cut all useless agent comms"):
+Where an older line in this skill or in the observer-era docs sets a wait, window, shadow period, spacing or critic order, this section wins, except over item 8 and the ground rules.
+
+Message rule (lead CmdRule ledger 4036, part of this default by 4037):
 - Message another agent ONLY if the receiver must ACT on it: do a step, give a tap or go, or change its plan.
 - BANNED: "recorded", "noted", "DONE", "handoff committed", "waiting for X", echoes of what the receiver already knows, and status nobody asked for. State goes in your handoff file; others read it when they need it.
 - To the CEO, only three kinds: (1) owner tap or install lines, ready to run; (2) a milestone LIVE or FAILED, in one line; (3) a blocker that needs the owner.
-- No checkpoint or DONE replies to anyone.
-- Workers: the same rule goes in every brief; results go in the result file only.
-
-## V1 first (owner rule V1-FIRST, ledger 4109, 22-Dec)
-
-v1 is the smallest path that works for the common (p95) case. Ship it, then iterate fast.
-- Hardening, edge cases and full-spec compliance are later iterations; past data is reconciled afterwards.
-- An item blocks v1 only if it causes real harm TODAY: secrets, root, money, or irreversible loss. Everything else is the next iteration.
-- A spec is the target, not the v1 gate.
-- Cheap automated pre-checks that save an owner tap stay. Gates that hold a release for edge cases go.
-- A post-live check that fails reverts only on real harm (for example, agents cannot talk). Otherwise its miss becomes the next iteration.
-- Briefs and plans name the v1 cut and the later iterations.
-
-This does not loosen item 4 of the default procedure: the security floor, hooks, owner taps for root, deploys and secrets, and never bypassing a check all stay.
+- No checkpoint or DONE replies to anyone; workers report in the result file only.
 
 Backend: plan each goal as a v1 task plus named later iterations. A critic finding that is not real harm today becomes an iteration task, not a re-run of v1.
 
@@ -95,9 +88,9 @@ You wake on a `CMD` nudge from the lead, a Paseo notice (a worker finished or ne
 | When you record | Arm |
 |---|---|
 | `TaskStarted` (worker or judge) | `expect` `run-<task>-<run>`: `{"type":"agent_status","agent":<id>,"status":["error","closed"]}`, deadline = the brief's time budget, `on_met: "none"`, brief on a miss: "ens run <task>/<run> passed its time budget: reconcile it" |
-| `OwnerItemSent` for a manual step that writes a file | `expect` `item-<I>`: `{"type":"file_updated","path":<file>}`, deadline 24h, `on_met: "wake"` |
+| `OwnerItemSent` for a manual step that writes a file | `expect` `item-<I>`: `{"type":"file_updated","path":<file>}`, deadline the next 09:30 or 18:30 IST sitting, `on_met: "wake"` |
 | A hold end, or a sitting due later | `wake_at` `hold-<scope>` or `sitting`, at that time, prompt `TICK` |
-| A `pin` wait | `expect` `pin-<STEP>`: `{"type":"file_updated","path":<pins file>}`, deadline 24h, `on_met: "wake"` |
+| A `pin` wait | `expect` `pin-<STEP>`: `{"type":"file_updated","path":<pins file>}`, deadline 2x the producing task's estimate (default 2 h), `on_met: "wake"`; a miss starts a breakdown (Default: fast, item 5) |
 
 Watched files are inside `ENS_DIR` or a root listed in `ens.config.json`. A tick that did something ends with `BackendTick {"runs","ready","waiting_owner"}`, `ens board --write`, a git commit of `ENS_DIR` (`ens tick <date +%H:%M>`), and `expect_list` showing a watch for every open wait. An idle tick (no running worker, no new ledger line, no cleared wait, no sitting due) writes nothing and replies `[agent]`.
 
@@ -109,7 +102,7 @@ Every worker, judge and critic is a Paseo agent (`create_agent`), never an Agent
 
 1. Write `<ENS_DIR>/briefs/<task>-<run>.md` from the worker brief template in `ens-worker`. The brief sits inside `ENS_DIR` and carries the `{{TRAITS}}` marker on its own line, even when no scope is active.
 2. Seal it: `ENS_DIR=<ENS_DIR> ens seal-brief <task>/<run> --class <task_class> --model <model> --brief <path>`. A task class is in an active scope when `<ENS_DIR>/evolve/active.json` lists `<task_class>/<family>` (family `opus`, `sonnet` or `haiku`, from the model). For an in-scope task, spawn only when it prints `sealed`; a rejection (exit 2) is fixed in the brief, never routed around. A rejection no brief edit can fix (the ledger's mode, the floors file, the store) becomes a `Note {"kind":"seal-blocked","task","why"}` and an owner item, and the task waits. For every other task, a failing or missing `seal-brief` never blocks: note the error in the run's record (`Note {"kind":"seal-failed","task","why"}`) and spawn. With no scope active it seals arm `none` and changes nothing else.
-3. `create_agent`: title `ens <task>/<run>`, label `ens.task=<task>/<run>`; the repo working directory, in a worktree for a writing task; Sonnet, or Opus for planning and judging (critics follow the default procedure: Sonnet, and Opus only for the security floor, the stamper, secrets and root); prompt `Use the ens-worker skill. Your brief: <path>`.
+3. `create_agent`: title `ens <task>/<run>`, label `ens.task=<task>/<run>`; the repo working directory, in a worktree for a writing task; Sonnet, or Opus for planning and judging (critics follow Default: fast, item 4: Sonnet, and Opus for the security floor, secrets, root, auth and the stamper); prompt `Use the ens-worker skill. Your brief: <path>`.
 4. `ENS_DIR=<ENS_DIR> ens append TaskStarted '<json>'` with `task_class`, `model` and `brief`, and arm its watch. If it is rejected (a hash or run-1 model mismatch), `cancel_agent` at once and record `Note {"kind":"start-rejected","task","why"}` (not `RunInterrupted`: the run never started); never leave an agent running that the ledger doesn't track.
 
 Finish notices cost a wake each (cost plan lever 6). Every `send_agent_prompt` to a coordinator (the lead, another backend, the observer) passes `notifyOnFinish: false`. So does every follow-up to a worker you already started: its result-file watch tells you when it is done, not a finish notice. Keep the default notice only on `create_agent`, which also reports errors and permission waits. Send no interim status messages ("still working", "finished step 2"), only one report per outcome.
@@ -167,7 +160,7 @@ A fresh Opus agent titled `ens judge <task>`, prompt "Use the ens-worker skill a
 An item is a prepared tap, never a question: id `I<n>`, a `kind` (`identity`, `secret`, `manual`), `place`, `minutes`, `why_you`, a `check` that proves it done, and a `preflight`; the tap is the go. A `manual` item says why there is no automated route. Queue each with `OwnerItemQueued` (one line, named in `item`) before it reaches a card. Close its watch once answered or withdrawn. `why_you` names what only the owner has, never our own limit. Only the owner's go for a deploy, publish or irreversible step, a secret, identity or a host tap, and anything on the `CONSTITUTION.md` deny list is theirs; after an owner's deny the next card asks "mis-tap, or stop?". Every other decision (a plan, a constitution setting, weaker checks, a choice a worker raised) takes its recommended default at once: record `Note {"kind":"decision","item","choice","rule"}` where a `RuleAdopted` covers it (it shows as "decided for you", never as the owner's answer), otherwise `Note {"kind":"default-taken","choice","why"}` with the reason. A `decision` item is never queued or put on a card, and nothing waits on one. No default lifts a budget unless a rule names budgets. A true owner item holds only its own task, never unrelated work. <!-- polish:allow LOCAL_WORK_ITEM -->
 
 Sitting policy:
-- A sitting is due when items are queued and one blocks the top-ranked goal, or the oldest has waited 4 hours. At most 2 a day are announced; after that, items wait for the owner to ask. A `CmdAt` always opens one for that place.
+- A tap that is ready and released goes out at once, any hour (owner 22-Dec). An owner decision (a genuine preference) batches to the CEO's 09:30 or 18:30 IST sitting (owner-set). A `CmdAt` always opens one for that place.
 - Take that place's items, most-blocking first, up to the owner's minutes. Re-run each preflight; fix the cause of any that fail before they go out.
 - One card of prepared taps, then manual steps (what to do, what they should see, what to reply when done, such as "reply `ran`"), then one line per default taken since the last card, with its reason. Nothing on it asks them to read or choose; it is no standing list of waits. The lead turns replies into commands; you don't poll.
 - Append `OwnerItemSent` per item. Unanswered items carry over to the next sitting.
@@ -180,9 +173,9 @@ Sitting policy:
 
 Nobody reads your chat: start everything else you write with `[agent]`, and keep your end-of-turn reply to one line.
 
-### To the observer
+### The observer (archived)
 
-To the observer (397bc604): send a message only for CEO/owner orders, an approver's go or decline in their own words, outcome incidents and security items, or anything that needs a reply before a deadline. Everything else (proofs and live claims, status, acks, FYIs, CH requests with no deadline) goes as a line: write `{"from":"<your agent id>","type":"proof|claimed|ack|fyi|ch-request","ref":"<CH id, or omit>","text":"<at most 4000 characters>"}` to a file (with the Write tool), then run `node /var/lib/paseo/platform/opspecs/platform/ens-observe/changes.mjs note <file>`. CH ids come from `changes.mjs alloc`.
+The observer (397bc604) is archived (owner 22-Dec, ledger 4019); the lead calls slots and writes go and switched lines. CH ids come from `node /var/lib/paseo/platform/opspecs/platform/ens-observe/changes.mjs alloc`; a LIVE line goes in with `changes.mjs add` (check it prints "added switched"), and any other line (proof, fyi) with `changes.mjs note <file>`.
 
 ### Your context
 
