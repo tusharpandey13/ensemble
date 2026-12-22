@@ -345,7 +345,7 @@ Warnings, bad lines and legacy lines are never reasons, and a wait on free text 
 
 `ens digest --since <n | cursor file> [--json] [--max <k>]` lists what is new in one ledger (`ENS_DIR`) after a cursor, so a reader can take lines in batches. It is read-only: no lock, no write, and it never writes the cursor. It reads the ledger file once and holds no state.
 
-**Cursor.** `--since 7` means lines after line 7 (1-based; `0` is from the start). `--since <path>` reads `{"line":n,"sha":"<sha256 hex of line n as stored, without the newline>"}`; a missing file means line 0, and a file that is not valid JSON or has the wrong shape is a usage error (exit 2). If line `n` does not exist, or its sha differs (the ledger was rewritten or restored), the digest starts at line 0 and `cursor_reset` is `true`. It never fails on this. A plain number has no sha, so only a line past the end resets it.
+**Cursor.** `--since 7` means lines after line 7 (1-based; `0` is from the start). `--since <path>` reads `{"line":n,"sha":"<sha256 hex of line n as stored, without the newline>"}`; a missing file means line 0, and a file that is not valid JSON or has the wrong shape is a usage error (exit 2). If line `n` does not exist, or its sha differs (the ledger was rewritten or restored), the digest starts at line 0 and `cursor_reset` is `true`. It never fails on this. A plain number has no sha, so only a line past the end resets it. On an empty ledger a plain number gives `{"new":0}`; a cursor file resets, with `new` 0 and `next` `{"line":0,"sha":""}`; a missing ledger file exits 3 (it is not read as empty).
 
 **Output (`--json`).** Nothing new is exactly `{"new":0}`, exit 0. Otherwise:
 

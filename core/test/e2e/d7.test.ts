@@ -137,6 +137,48 @@ describe("ens digest", { skip }, () => {
     assert.equal(json(d, ["--since", "0", "--max", "30"]).truncated, false);
   });
 
+  it("an empty ledger with a cursor file past 0 resets to 0 and still gives next (no crash)", () => {
+    const { d } = mk([]);
+    fs.writeFileSync(path.join(d, "ledger.jsonl"), "");
+    const r = dig(d, ["--since", cursor(d, 5, "x"), "--json"]);
+    assert.equal(r.code, 0, r.err);
+    const o = JSON.parse(r.out);
+    assert.equal(o.cursor_reset, true);
+    assert.equal(o.new, 0);
+    assert.deepEqual(o.next, { line: 0, sha: "" });
+    assert.match(dig(d, ["--since", path.join(d, "cur.json")]).out, /cursor reset/);
+  });
+
+  it("a missing ledger file exits 3 with the missing-ledger message, for a cursor file and for numbers", () => {
+    const d = tmp("d7");
+    for (const since of [cursor(d, 5, "x"), "3", "0"]) {
+      const r = dig(d, ["--since", since, "--json"]);
+      assert.equal(r.code, 3, r.err);
+      assert.ok(r.err.includes(path.join(fs.realpathSync(d), "ledger.jsonl")), r.err);
+      assert.match(r.err, /run 'ens init' in that ENS_DIR if this is a new program/);
+    }
+  });
+
+  it("a numeric --since past the end of an empty ledger is {\"new\":0}", () => {
+    const { d } = mk([]);
+    fs.writeFileSync(path.join(d, "ledger.jsonl"), "");
+    const r = dig(d, ["--since", "7", "--json"]);
+    assert.equal(r.code, 0, r.err);
+    assert.equal(r.out.trim(), '{"new":0}');
+  });
+
+  it("a cursor file past the end of a non-empty ledger resets to line 0 with next", () => {
+    const { d } = mk(BASE);
+    const r = json(d, ["--since", cursor(d, 9, "x")]);
+    assert.equal(r.cursor_reset, true);
+    assert.equal(r.from, 1);
+    assert.equal(r.new, 3);
+    assert.deepEqual(r.next, { line: 3, sha: sha(BASE[2]) });
+    const n = json(d, ["--since", "9"]);
+    assert.equal(n.cursor_reset, true);
+    assert.equal(n.new, 3);
+  });
+
   it("writes nothing: the ledger, the board and the directory are unchanged byte for byte", () => {
     const { d } = mk(BASE);
     fs.writeFileSync(path.join(d, "BOARD.md"), "board\n");
