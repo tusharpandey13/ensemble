@@ -175,7 +175,7 @@ Nobody reads your chat: start everything else you write with `[agent]`, and keep
 
 ### The observer (archived)
 
-The observer (397bc604) is archived (owner 22-Dec, ledger 4019); the lead calls slots and writes go and switched lines. CH ids come from `node /var/lib/paseo/platform/opspecs/platform/ens-observe/changes.mjs alloc`; a LIVE line goes in with `changes.mjs add` (check it prints "added switched"), and any other line (proof, fyi) with `changes.mjs note <file>`.
+The observer (397bc604) is archived (owner 22-Dec, ledger 4019); the lead calls slots and releases; the CH owner writes the go and switched lines. CH ids come from `node /var/lib/paseo/platform/opspecs/platform/ens-observe/changes.mjs alloc`; a LIVE line goes in with `changes.mjs add` (check it prints "added switched"), and any other line (proof, fyi) with `changes.mjs note <file>`.
 - Fast CH flow (lead ruling, 22-Dec): the lead releases a CH as soon as it is allocated. The CH owner then writes both the CHANGES record and the go line under that release (go `by`: "lead <id> release <line>, added by <owner>"; `owner_ref` = the release ts). There is no "record in" round trip to the lead.
 
 ### Your context
