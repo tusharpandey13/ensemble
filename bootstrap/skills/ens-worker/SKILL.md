@@ -43,6 +43,20 @@ Message rule (lead CmdRule ledger 4036, owner: "cut all useless agent comms"):
 - BANNED: "recorded", "noted", "DONE", "handoff committed", "waiting for X", echoes of what the receiver already knows, and status nobody asked for. State goes in your handoff file; others read it when they need it.
 - Workers: your results go in the result file only; send no checkpoint or DONE reply to anyone.
 
+## V1 first (owner rule V1-FIRST, ledger 4109, 22-Dec)
+
+v1 is the smallest path that works for the common (p95) case. Ship it, then iterate fast.
+- Hardening, edge cases and full-spec compliance are later iterations; past data is reconciled afterwards.
+- An item blocks v1 only if it causes real harm TODAY: secrets, root, money, or irreversible loss. Everything else is the next iteration.
+- A spec is the target, not the v1 gate.
+- Cheap automated pre-checks that save an owner tap stay. Gates that hold a release for edge cases go.
+- A post-live check that fails reverts only on real harm (for example, agents cannot talk). Otherwise its miss becomes the next iteration.
+- Briefs and plans name the v1 cut and the later iterations.
+
+This does not loosen item 4 of the default procedure: the security floor, hooks, owner taps for root, deploys and secrets, and never bypassing a check all stay.
+
+Worker: build the v1 cut your brief names. Write anything beyond it in the result file as a proposed next iteration; don't build it unless the brief says so. As a critic, mark each finding `harm-today` or `next-iteration`; only `harm-today` findings fail the review.
+
 ## Reference
 
 ### Working here

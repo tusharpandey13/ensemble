@@ -37,6 +37,10 @@ The standing way of working; where an older line sets a wait, window, shadow per
 
 Messages: send one only if the receiver must ACT on it (do a step, give a tap or go, change its plan). No "recorded", "noted", "DONE", "handoff committed", "waiting for X", echoes or unasked status; state goes in the handoff file. To the CEO only: owner tap or install lines, a milestone LIVE or FAILED in one line, or a blocker that needs the owner. Workers report in the result file only.
 
+## V1 first (owner rule V1-FIRST, ledger 4109, 22-Dec)
+
+v1 is the smallest path that works for the common (p95) case; hardening, edge cases and full-spec compliance are later iterations, with past data reconciled afterwards. Only real harm today (secrets, root, money, irreversible loss) blocks v1. A spec is the target, not the v1 gate. Cheap automated pre-checks that save an owner tap stay. A failed post-live check reverts only on real harm; otherwise its miss is the next iteration. Briefs and plans name the v1 cut and the later iterations. Item 4 above is unchanged. Full text: the `ens-lead`, `ens-backend` and `ens-worker` skills.
+
 ## Model policy: Sonnet first
 
 - Workers start on Sonnet (or Haiku). A run on an Opus model with `task_class` `build`, `fix`, `research` or `mechanical` needs one of: a `model_reason` on `TaskStarted` (`"model_reason":"<why, at most 200 characters>"`) or `--model-reason "<why>"` on `ens seal-brief`, or an earlier run of the same task that failed on Sonnet or Haiku (`RunEnded` `failed` or `needs_*`, `RunLost`, `RunError`). An Opus run after a Sonnet success is still limited. Design, critic, judge and review work (`review`, `other`) may run on Opus with no reason, and so may runs with a `runner` other than `agent`. By the default procedure, though, a critic of an ordinary change runs on Sonnet; Opus is only for the security floor, the stamper, secrets and root.

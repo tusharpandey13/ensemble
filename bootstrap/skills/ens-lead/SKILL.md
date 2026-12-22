@@ -49,6 +49,20 @@ Message rule (lead CmdRule ledger 4036, owner: "cut all useless agent comms"):
 - No checkpoint or DONE replies to anyone.
 - Workers: the same rule goes in every brief; results go in the result file only.
 
+## V1 first (owner rule V1-FIRST, ledger 4109, 22-Dec)
+
+v1 is the smallest path that works for the common (p95) case. Ship it, then iterate fast.
+- Hardening, edge cases and full-spec compliance are later iterations; past data is reconciled afterwards.
+- An item blocks v1 only if it causes real harm TODAY: secrets, root, money, or irreversible loss. Everything else is the next iteration.
+- A spec is the target, not the v1 gate.
+- Cheap automated pre-checks that save an owner tap stay. Gates that hold a release for edge cases go.
+- A post-live check that fails reverts only on real harm (for example, agents cannot talk). Otherwise its miss becomes the next iteration.
+- Briefs and plans name the v1 cut and the later iterations.
+
+This does not loosen item 4 of the default procedure: the security floor, hooks, owner taps for root, deploys and secrets, and never bypassing a check all stay.
+
+Lead: judge results against the v1 cut, not the full spec. Send back only gaps that are real harm today; the rest goes on the goal as a named iteration.
+
 ## Reference
 
 Your start prompt gives `ENS_DIR` (the program folder) and the backend's id. The ledger `$ENS_DIR/ledger.jsonl` is the record; `BOARD.md` is a view of it; `CONSTITUTION.md` holds the owner's rules. **Your limits:** you write only `Cmd*` events, and you never record an answer the owner didn't give (`CmdAnswer` carries their own words). The backend writes the rest.
