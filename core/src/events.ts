@@ -462,7 +462,7 @@ export function runDataRules(name: string, d: Obj, lines: string[] = []): string
     // A non-agent runner names itself in free text. RunEnded takes the runner of its run's TaskStarted.
     const runner = name === "TaskStarted" ? d.runner : startedRunner(d, lines);
     // A seat's agent is a Paseo agent too, so it takes the same rule as an agent run.
-    if (runner === undefined || runner === "agent" || isSeat({ runner })) out.push(`d.agent: must be the full Paseo agent id (36-char UUID), got ${quote(d.agent)}; a run with no agent takes "runner":"${RUNNERS.slice(1).join("|")}"`);
+    if (runner === undefined || runner === "agent" || isSeat({ runner })) out.push(`d.agent: must be the full Paseo agent id (36-char UUID), got ${quote(d.agent)}; a run with no agent takes "runner":"${RUNNERS.slice(1).filter((r) => r !== "seat").join("|")}"`);
   }
   if (name === "TaskStarted") {
     for (const k of ["skill", "brief"]) if (has(d, `${k}_hash`) && !has(d, k)) out.push(`d.${k}_hash: give d.${k} (the path) and let the tool compute the hash; a hash alone is self-declared`);

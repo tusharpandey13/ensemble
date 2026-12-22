@@ -15,7 +15,7 @@ Cut to fit 96 KiB: nothing
 
 ## Wakes for backend:G3 (2)
 ~~~
-error cleared-wait G3.T4 since 2026-12-28T08:55:03+05:30 · G3.T4's wait task:G3.T1 holds; start, re-wait or cancel it · key cleared-wait:G3.T4:{{KEY_WAIT}}
+error cleared-wait G3.T4 [parked: run-limit] since2026-12-28T08:55:03+05:30 · G3.T4's wait task:G3.T1 holds; start, re-wait or cancel it · key cleared-wait:G3.T4:{{KEY_WAIT}}
 error cmd CmdPriority@2026-12-28T09:40:02+05:30 since 2026-12-28T09:40:02+05:30 · CmdPriority from 2026-12-28T09:40:02+05:30 is pending; settle it with CmdDone or CmdRefused · key cmd:CmdPriority@2026-12-28T09:40:02+05:30:{{KEY_CMD}}
 ~~~
 

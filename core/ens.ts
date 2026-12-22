@@ -1,5 +1,5 @@
 // ens CLI: argument parsing, exit codes, nothing else.
-import { INGESTED, TASK_CLASSES, itemIdsSeen, nextItemId, buildLine, crossCheck, endCheck, runDataRules, CODE_ONLY, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, parseTs, quote, validateEvent, ownerItemRules, waitFilePaths, waitLedgers, waitPins } from "./src/events.ts";
+import { INGESTED, RE_UUID, TASK_CLASSES, itemIdsSeen, nextItemId, buildLine, crossCheck, endCheck, runDataRules, CODE_ONLY, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, parseTs, quote, validateEvent, ownerItemRules, waitFilePaths, waitLedgers, waitPins } from "./src/events.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { digest, digestText, summarize } from "./src/digest.ts";
@@ -275,7 +275,7 @@ function main(argv: string[]): number {
       if (CONTROL.has(pos[0])) { const lc = lineageCross(pos[0], d, readLines(dir)); if (lc) return reject(lc); }
       const start = startCheck(pos[0], d, readLines(dir), dir);
       if (start) return reject(start);
-      if (pos[0] === "TaskStarted" && d.runner === "seat" && typeof d.brief === "string") {
+      if (pos[0] === "TaskStarted" && isSeat({ runner: typeof d.runner === "string" ? d.runner : undefined }) && typeof d.brief === "string") {
         // A seat's brief must resolve inside ENS_DIR itself: a symlinked directory that leads into a configured root is not enough.
         let inside = false;
         try {
@@ -868,7 +868,17 @@ function seatSeed(dir: string, a: SeatArgs): number {
     return { id: g, line: cols.join(" · "), rows };
   });
 
-  const wakeRows = hold !== undefined ? [] : wakes(lines, state, facts, null).wakes.filter((w) => w.to === role).map((w) => `${w.severity} ${w.kind} ${w.subject} since ${w.since ?? "unknown"} · ${w.reason} · key ${w.key}`);
+  // Secret scan (agent-state SPEC §11.3): the same patterns as awt's emit. A hit is replaced by [secret removed] and alarmed on stderr
+  // (section and row number or byte offset, never the secret); the ledger is not written, and the exit code stays 0.
+  // Every text is scanned in full, before any length cut.
+  const alarm = (section: string, where: number) => process.stderr.write(`ens: alarm secret-in-seed ${section} ${where}\n`);
+  const scrub = (section: string, s: string, where: number): string => {
+    const r = redactSecrets(s);
+    for (const _ of r.hits) alarm(section, where);
+    return r.text;
+  };
+
+  const wakeRows = hold !== undefined ? [] : wakes(lines, state, facts, null).wakes.filter((w) => w.to === role).map((w) => `${w.severity} ${w.kind} ${w.subject}${w.parked ? ` [parked: ${w.parked}]` : ""} since ${w.since ?? "unknown"} · ${w.reason} · key ${w.key}`);
 
   // Recent: the last 24 h of events of these goals, newest first, in the digest's summary form.
   const recent: string[] = [];
@@ -880,22 +890,20 @@ function seatSeed(dir: string, a: SeatArgs): number {
     if (t === null || t > nowT || t < nowT - 24 * 3_600_000) continue;
     const d = o.d;
     const g = typeof d.goal === "string" ? d.goal : typeof d.task === "string" ? goalOfTask(state, d.task) : typeof d.item === "string" ? state.items[d.item]?.goal ?? null : null;
-    if (g && goalSet.has(g)) recent.push(`${o.ts} ${summarize(o.ev, d)}`);
+    if (g && goalSet.has(g)) {
+      // The summary clips at 140 characters, so scan the full text fields first: a token across the cut must not leak its prefix.
+      const sd: { [k: string]: unknown } = { ...d };
+      for (const k of ["task", "run", "goal", "item", "status", "title", "note"]) if (typeof sd[k] === "string") sd[k] = scrub("recent", sd[k] as string, recent.length + 1);
+      recent.push(`${o.ts} ${summarize(o.ev, sd)}`);
+    }
   }
 
   const thisRun = state.runs[a.lineage];
   const prevRun = thisRun ? prevRunOf(state, thisRun) : undefined;
   const prevAgent = thisRun?.prevAgent ?? prevRun?.agent;
-  const prev = prevAgent ? `${prevAgent}${prevRun ? ` (${prevRun.run} ${prevRun.endEv ? `ended ${prevRun.endEv}` : "is still open"})` : ""}` : undefined;
+  // The previous agent is ledger free text: print it only when it is a UUID.
+  const prev = prevAgent ? `${RE_UUID.test(prevAgent) ? prevAgent : "(invalid agent id)"}${prevRun ? ` (${prevRun.run} ${prevRun.endEv ? `ended ${prevRun.endEv}` : "is still open"})` : ""}` : undefined;
 
-  // Secret scan (agent-state SPEC §11.3): the same patterns as awt's emit. A hit is replaced by [secret removed] and alarmed on stderr
-  // (section and row number or byte offset, never the secret); the ledger is not written, and the exit code stays 0.
-  const alarm = (section: string, where: number) => process.stderr.write(`ens: alarm secret-in-seed ${section} ${where}\n`);
-  const scrub = (section: string, s: string, where: number): string => {
-    const r = redactSecrets(s);
-    for (const _ of r.hits) alarm(section, where);
-    return r.text;
-  };
   const scrubRows = (section: string, rows: string[]) => rows.map((r, i) => scrub(section, r, i + 1));
   const scrubbedHold = hold === undefined ? undefined : scrub("wakes", hold, 1);
   let unit = 0;
@@ -906,14 +914,16 @@ function seatSeed(dir: string, a: SeatArgs): number {
     for (const h of r.hits) alarm("handoff", h.offset);
     scrubbedHandoff = { ...handoff, text: r.text };
   }
+  if ("label" in scrubbedHandoff) scrubbedHandoff = { ...scrubbedHandoff, label: scrub("header", scrubbedHandoff.label, 1) };
 
+  const roleOut = scrub("header", role, 1);
   const seedOut = composeSeatSeed({
     role: skillName(typeof a.started.skill === "string" ? a.started.skill : undefined, true),
     rules: a.cfg?.seed_rules_ref,
     brief: a.brief,
     instance: `${a.lineage}#${a.n}`,
-    seat: a.lineage, seatRole: role, goals, ledger: real, at: now, prev,
-    wakesRole: role, wakeRows: scrubRows("wakes", wakeRows), hold: scrubbedHold, open: scrubbedOpen, handoff: scrubbedHandoff, recent: scrubRows("recent", recent),
+    seat: a.lineage, seatRole: roleOut, goals: goals.map((g) => scrub("header", g, 1)), ledger: scrub("header", real, 1), at: now, prev: prev === undefined ? undefined : scrub("header", prev, 1),
+    wakesRole: roleOut, wakeRows: scrubRows("wakes", wakeRows), hold: scrubbedHold, open: scrubbedOpen, handoff: scrubbedHandoff, recent: scrubRows("recent", recent),
   });
   if (!seedOut) throw new LedgerError(`seed failed: the stable part (role, rules and brief) is over the ${SEAT_CAP}-byte cap`);
   process.stdout.write(seedOut.text);

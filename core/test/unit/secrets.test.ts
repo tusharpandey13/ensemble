@@ -10,7 +10,7 @@ const CASES: { name: string; hit: string; near: string }[] = [
   { name: "github-pat", hit: "github" + "_pat_" + a(20), near: "github" + "_pat_" + a(19) },
   { name: "slack-token", hit: "xo" + "xb-" + "1".repeat(10), near: "xo" + "xb-" + "1".repeat(9) },
   { name: "sk-key", hit: "s" + "k-" + a(20), near: "s" + "k-" + a(19) },
-  { name: "private-key", hit: "-----BEGIN " + "RSA PRIVATE" + " KEY-----", near: "-----BEGIN " + "RSA PUBLIC" + " KEY-----" },
+  { name: "private-key", hit: "-----BEGIN " + "RSA PRIVATE" + " KEY-----\nTUlJRXBBSUJBQUtDQVFFQQ\nbGluZSB0d28=\n-----END " + "RSA PRIVATE" + " KEY-----", near: "-----BEGIN " + "RSA PUBLIC" + " KEY-----" },
   { name: "jwt", hit: "ey" + "J" + a(10) + ".ey" + "J" + a(10) + "." + a(10), near: "ey" + "J" + a(10) + ".ey" + "J" + a(10) },
 ];
 
@@ -41,6 +41,20 @@ describe("redactSecrets", () => {
     assert.equal(r.text, `é ${SECRET_REMOVED} and ${SECRET_REMOVED}`);
     assert.deepEqual(r.hits, [{ name: "github-token", offset: 3 }, { name: "aws-access-key", offset: 3 + t1.length + 5 }]);
     assert.ok(!JSON.stringify(r.hits).includes(t1));
+  });
+
+  it("a private key block is removed whole, through the END line, with one hit", () => {
+    const begin = "-----BEGIN " + "OPENSSH PRIVATE" + " KEY-----", end = "-----END " + "OPENSSH PRIVATE" + " KEY-----";
+    const r = redactSecrets(`note\n${begin}\nQUJDREVGR0hJSktMTU5PUA\nUVJTVFVWV1hZWjAxMjM0NQ\n${end}\nafter`);
+    assert.equal(r.text, `note\n${SECRET_REMOVED}\nafter`);
+    assert.equal(r.hits.length, 1);
+  });
+
+  it("a private key with no END line is removed to the end of the text", () => {
+    const begin = "-----BEGIN " + "PRIVATE" + " KEY-----";
+    const r = redactSecrets(`note\n${begin}\nQUJDREVGR0hJSktMTU5PUA\nmore text`);
+    assert.equal(r.text, `note\n${SECRET_REMOVED}`);
+    assert.equal(r.hits.length, 1);
   });
 
   it("counts overlapping matches once", () => {

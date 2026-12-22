@@ -7,7 +7,8 @@ export const SECRET_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
   ["github-pat", /github_pat_[A-Za-z0-9_]{20,}/g],
   ["slack-token", /xox[abprs]-[A-Za-z0-9-]{10,}/g],
   ["sk-key", /(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}/g],
-  ["private-key", /-----BEGIN [A-Z ]*PRIVATE KEY-----/g],
+  // The whole block: from BEGIN through the END line, or to the end of the text when there is no END (awt refuses the text; the seed removes it).
+  ["private-key", /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----|[\s\S]*)/g],
   ["jwt", /eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g],
 ];
 
