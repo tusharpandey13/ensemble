@@ -56,6 +56,9 @@ v1 is the smallest path that works for the common (p95) case. Ship it, then iter
 This does not loosen item 4 of the default procedure: the security floor, hooks, owner taps for root, deploys and secrets, and never bypassing a check all stay.
 
 Worker: build the v1 cut your brief names. Write anything beyond it in the result file as a proposed next iteration; don't build it unless the brief says so. As a critic, mark each finding `harm-today` or `next-iteration`; only `harm-today` findings fail the review.
+- List every piece the live proof needs (hook entries, interpreter, install steps) and dry-run it on the box before the card; test hot-path code at box load (retro F6).
+- When a rule changes, grep gates and hooks for hard-coded windows in the same hour (retro F7).
+- Write LIVE with `changes.mjs add` and check it prints "added switched"; deliver rate-held wakes at window open (retro F8).
 
 ## Reference
 

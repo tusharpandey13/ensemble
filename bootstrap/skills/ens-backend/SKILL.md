@@ -37,7 +37,7 @@ These are the hard limits, the same for every agent. Everything else is your jud
 This is the standing way of working, no longer a one-night exception. Where an older line in this skill or in the observer-era docs sets a wait, window, shadow period or critic order, this section wins, except over item 4 and the ground rules.
 
 1. No process waits; slots back to back, and independent changes share a slot; no ship windows, no shadow periods, no staged rollouts by default: go to full with a ready kill switch and an after-proof; spawns are paced only by the memory gate.
-2. Critics run in parallel with tests, never after. Sonnet critic for ordinary changes; Opus only for the security floor, the stamper, secrets and root. A failed critic returns a fix list, and the re-review covers only the delta.
+2. Critics run in parallel with tests, never after. Sonnet critic for ordinary changes; Opus only for the security floor, the stamper, secrets and root. A failed critic returns a fix list, and the re-review covers only the delta. Critics do not gate the release; after go-live a fail reverts only on real harm (retro F3).
 3. Cost first: a diagnosed cost leak is fixed the same day; the cheapest model that can do the job; notifyOnFinish false, no bare acks, report only to your parent, no status asks, one batched message per milestone, and the bus once it's live.
 4. Unchanged: the security floor and hooks, owner taps for root, deploys and secrets, and never bypassing a check. A blocking rule gets a one-line change plus its tap.
 
@@ -61,6 +61,10 @@ v1 is the smallest path that works for the common (p95) case. Ship it, then iter
 This does not loosen item 4 of the default procedure: the security floor, hooks, owner taps for root, deploys and secrets, and never bypassing a check all stay.
 
 Backend: plan each goal as a v1 task plus named later iterations. A critic finding that is not real harm today becomes an iteration task, not a re-run of v1.
+- One generation carries only what the goal needs; split unrelated CHs out before the owner card, not after a refusal (retro F4).
+- Before asking an owner tap: run the box eval (IFD off), diff /etc against live, and exec-proof every path and arch; ask only on pass. A refused tap is an incident (retro F5).
+- List every piece the live proof needs (hook entries, interpreter, install steps) and dry-run it on the box before the card; test hot-path code at box load (retro F6).
+- Write LIVE with `changes.mjs add` and check it prints "added switched"; deliver rate-held wakes at window open (retro F8).
 
 ## Reference
 
