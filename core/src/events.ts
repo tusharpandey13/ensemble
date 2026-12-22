@@ -90,7 +90,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   HoldSet: B({ scope: "s" }, { end: "at", cmd_ts: "s" }),
   HoldEnded: B({ scope: "s" }),
   PrioritySet: B({ goal: "goal" }, { cmd_ts: "s", rate: "rate", profile: "e:standard|expedite|fixed_date", date: "at", sub_order: "[goal]" }),
-  MilestoneSet: B({ goal: "goal", milestone: "milestone", outcome: "s+", check: "s+" }, { cmd_ts: "s" }),
+  MilestoneSet: B({ goal: "goal", milestone: "milestone", outcome: "s+", check: "s+" }, { cmd_ts: "s", est_min: "int+", owner: "s+" }),
   MilestoneReached: B({ goal: "goal", milestone: "milestone", evidence: "s+" }, { cmd_ts: "s" }),
   GoalOwnerSet: B({ goal: "goal", agent: "agent", why: "s+", cmd_ts: "s" }),
   PriorityReviewed: B({ goal: "goal", outcome: "e:next_step|rate_changed|shelved|owner_item", why: "s+", cmd_ts: "s" }, { what: "s", agent: "agent", item: "item" }),
