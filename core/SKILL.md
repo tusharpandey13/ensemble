@@ -53,6 +53,10 @@ A lineage is one task run that owns a Paseo agent: `<task>/<run>`, for example `
 - `ens ingest-lineage` reads `ens.config.json` `lineage_log` (an absolute path of pcic's `lineage.jsonl`; a symlink or non-regular file is refused, exit 3) into `InstanceStarted`, `InstanceEnded` and `LineageParked` events, once per `event_id`, and prints `{"ingested","skipped","bad"}`. `.lineage-cursor` in `ENS_DIR` only saves rereading; deleting it is safe. Malformed rows are skipped and counted on stderr. `ens append` never writes these three events.
 - `check` reports `duplicate-lineage` (error) when an instance `#n+1` started while `#n` has no `InstanceEnded`.
 
+## Seats (P9)
+
+A standing coordinator is a seat: task `<goal>.SEAT`, run `<goal>.SEAT/r<n>`, `runner:"seat"`, a `brief` path inside `ENS_DIR`, written as `--by backend:<goal>`. Only one run of a seat task is open at a time: to change the brief or replace a lost agent, end the old run first (`RunEnded status=done note=relabelled`, or `RunLost`), then start `r<n+1>`. Seat runs never trigger `open-run`, `stale-backend` or `idle-with-work`; a `seat-lost` wake goes to `leader` when the agent is archived or in error. Seed one with `ens seed <goal>.SEAT/r<n> --instance <k> [--handoff <path>]`. Full rules: Seat runs (P9) in `core/SPEC.md`.
+
 ## Events
 
 The event table (required and optional fields, who may write each) is in `core/SPEC.md`. A rejection names the field and what is allowed; fix the call and retry.
