@@ -219,6 +219,13 @@ describe("seat seed cleaning and marker escaping (§11.2)", () => {
     assert.ok(!/[\u0000\u001b\t\r]/.test(sec));
   });
 
+  it("N4: escapes any heading level, indented markers, ~~~ and ``` lines; strips format characters", () => {
+    for (const m of ["# x", "### x", "###### x", " ## x", "   # x", "~~~", "  ~~~~", "```", "   ```js"]) assert.equal(escapeMarkers(m), `\\${m}`, m);
+    for (const m of ["####### x", "    ## x", "#x", "a ~~~", "x ```"]) assert.equal(escapeMarkers(m), m, m);
+    assert.equal(seatHandoffText("a‮b​c﻿d"), "a b c d");
+    assert.equal(seatRow("x‮y"), "x y");
+  });
+
   it("escapes every marker form in the handoff and in a row, and only at the start of a line", () => {
     assert.equal(escapeMarkers("RECORDS x"), "\\RECORDS x");
     assert.equal(escapeMarkers("--- RECORDS (data) ---"), "\\--- RECORDS (data) ---");

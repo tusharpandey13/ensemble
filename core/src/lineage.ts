@@ -261,20 +261,20 @@ export type SeatSeedParts = {
   recent: string[]; // newest first
 };
 
-const RE_CTRL = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
+const RE_CTRL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu;
 
 /** A header or heading value: control characters become one space, so it stays on its own line. Nothing above RECORDS may carry raw text. */
 export const oneLine = (s: string): string => s.replace(RE_CTRL, " ");
 
 /** A line that starts like one of the seed's own markers (`RECORDS`, `--- RECORDS ...`, `## `, `---`) gets a `\` in front, so record text cannot forge one. */
-const RE_MARKER = /^(?:RECORDS|---|## )/;
+const RE_MARKER = /^\s{0,3}(?:#{1,6}\s|RECORDS|---|~~~|```)/;
 export function escapeMarkers(text: string): string {
   return text.split("\n").map((l) => (RE_MARKER.test(l) ? `\\${l}` : l)).join("\n");
 }
 
 /** Handoff text: CRLF and CR end a line like LF, every other control character (NUL, ESC, tab, U+2028, U+2029) becomes one space, then the markers are escaped. */
 export function seatHandoffText(s: string): string {
-  return escapeMarkers(s.replace(/\r\n?/g, "\n").replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, (c) => (c === "\n" ? c : " ")));
+  return escapeMarkers(s.replace(/\r\n?/g, "\n").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => (c === "\n" ? c : " ")));
 }
 
 /** One row: control characters become one space; marker forms are escaped; at most SEAT_ROW_MAX characters, a cut ends in an ellipsis. */
