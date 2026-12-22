@@ -164,3 +164,4 @@ The observer (397bc604) is archived (owner 22-Dec, ledger 4019); the lead releas
 ### Your context
 
 When it passes about 60%, write `HANDOFF.md` with open cards and oddities, append `BackendHandoff`, and compact.
+- Restart-window handoff first (CH-20261222-47, lead 22-Dec): when an owner decision could lead to a box or Paseo restart window, every seat writes and commits its handoff as soon as the question goes out, not after the answer, so the go becomes a tap within about 2 min (22-Dec: go-to-tap took 14 min, 11 of them a handoff window after the answer).
