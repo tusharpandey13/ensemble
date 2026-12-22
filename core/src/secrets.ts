@@ -29,7 +29,7 @@ export function redactSecrets(text: string): { text: string; hits: SecretHit[] }
   let out = "";
   let at = 0;
   for (const f of found) {
-    if (f.start < at) continue; // inside or overlapping an earlier hit
+    if (f.start < at) { at = Math.max(at, f.end); continue; } // inside or overlapping an earlier hit: extend the removed span
     out += text.slice(at, f.start) + SECRET_REMOVED;
     hits.push({ name: f.name, offset: Buffer.byteLength(text.slice(0, f.start), "utf8") });
     at = f.end;

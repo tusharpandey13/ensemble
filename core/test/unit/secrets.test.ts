@@ -57,6 +57,15 @@ describe("redactSecrets", () => {
     assert.equal(r.hits.length, 1);
   });
 
+  it("an overlapping later match that extends past the first is removed too (no tail survives)", () => {
+    // The github_pat_ match ends before the "-"; the sk- match starts inside it (after "_") and runs further.
+    const t = "github" + "_pat_" + a(20) + "_s" + "k-" + "B".repeat(25);
+    const r = redactSecrets(`x ${t} y`);
+    assert.equal(r.text, `x ${SECRET_REMOVED} y`);
+    assert.equal(r.hits.length, 1);
+    assert.ok(!r.text.includes("BBBB"));
+  });
+
   it("counts overlapping matches once", () => {
     const t = "github" + "_pat_" + a(40);
     const r = redactSecrets(t);
