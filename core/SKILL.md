@@ -28,15 +28,24 @@ Never put `ts` or a leading clock time ("10:30 ...") in `d`, `why`, `note`, `tex
 
 ## Default: fast (owner, 22-Dec; ledger 4009-4109)
 
-The ens default, not an incident mode; full text in the `ens-lead`, `ens-backend` and `ens-worker` skills. Super quick iterations, always unblocked, parallel and pipelined.
+This is how ens works by default, not an incident mode. Super quick iterations, always unblocked, parallel and pipelined.
 
-1. v1 = the smallest p95 path; only real harm today (secrets, root, money, irreversible loss) blocks it; hardening cut from v1 gets a dated slot.
-2. No process waits: no ship windows, shadow periods, staged rollouts, reload spacing or day-long watches; go to full with a kill switch and an after-proof; spawns paced only by the memory gate.
-3. Install gate: tests, after-proof, ready revert. A failed post-live check reverts only on real harm.
-4. Every change gets a critic alongside build and install: Sonnet by default; Opus for floor, secrets, root, auth and stamper. Floor, secrets, root and auth: Opus starts at build start and finishes before LIVE. Everything else: a FAIL means fix next, or revert on real harm.
-5. "Slow" from the owner, or a milestone past 2x its estimate: a breakdown within 30 min in the RETRO-2026-12-22 shape; reversible fixes at once; GitHub link to the owner.
-6. Never hand the owner a shell command: shell cards only for identity, 2FA and physical presence; everything else through the sha-pinned tap route.
-7. Cost first; message only when the receiver must act (ledger 4036). Unchanged: the ground rules, the security floor and hooks, owner taps for root, deploys and secrets.
+1. **v1 first.** v1 is the smallest path that works for the common (p95) case. Hardening, edge cases and full-spec compliance are later iterations, with past data reconciled afterwards. A spec is the target, not the v1 gate. Only real harm today blocks v1: secrets, root, money, or irreversible loss. Briefs and plans name the v1 cut and the later iterations, and hardening cut from v1 gets a dated slot on the goal, never a silent drop.
+2. **No process waits.** Slots run back to back, and independent changes share a slot. There are no ship windows, shadow periods, staged rollouts, reload spacing or day-long watches by default. Go to full with a ready kill switch and an after-proof. Changes land without waiting on a nix build. Spawns are paced only by the memory gate (at most 2 workers, after a memory read).
+3. **Install gate.** The gate is passing tests, an after-proof, and a ready revert or kill switch. Cheap automated pre-checks that save an owner tap stay; gates that hold a release for edge cases go. A post-live check that fails reverts only on real harm (for example, agents cannot talk); otherwise its miss is the next iteration.
+4. **Every change gets a critic, run alongside build and install.** Sonnet by default; Opus for the security floor, secrets, root, auth and the stamper. Floor, secrets, root and auth: start the Opus critic at build start, and it must finish before LIVE. Everything else installs with its critic running in parallel; a FAIL means fix next, or revert on real harm. A failed critic returns a fix list, and the re-review covers only the delta.
+5. **"Slow" triggers a breakdown.** When the owner says slow or shows frustration, or a milestone runs past 2x its estimate, a breakdown follows within 30 minutes in the shape of `opspecs/platform/ens/retro/RETRO-2026-12-22.md`: timeline, wait per step, cause, class fix. Reversible fixes are applied at once, and the owner gets a GitHub link.
+6. **The owner runs no commands.** Never hand the owner a shell command. Owner shell cards are only for identity, 2FA and physical presence. Everything else goes through the sha-pinned tap route (G3 is building it); until it is live, batch owner commands into at most one card per hour.
+7. **Cost first.** A diagnosed cost leak is fixed the same day. Use the cheapest model that can do the job. `notifyOnFinish` false, report only to your parent, no status asks, one batched message per milestone, and the bus once it's live.
+8. **Unchanged:** the ground rules, the security floor and hooks, owner taps for root, deploys and secrets, and never bypassing a check. A blocking rule gets a one-line change plus its tap.
+
+Where an older line in any ens skill or in the observer-era docs sets a wait, window, shadow period, spacing or critic order, this section wins, except over item 8 and the ground rules.
+
+Message rule (lead CmdRule ledger 4036, part of this default by 4037):
+- Message another agent ONLY if the receiver must ACT on it: do a step, give a tap or go, or change its plan.
+- BANNED: "recorded", "noted", "DONE", "handoff committed", "waiting for X", echoes of what the receiver already knows, and status nobody asked for. State goes in your handoff file; others read it when they need it.
+- To the CEO, only three kinds: (1) a tap-route id for the owner's phone (shell lines only for identity, 2FA or presence); (2) a milestone LIVE or FAILED, in one line; (3) a blocker that needs the owner.
+- No checkpoint or DONE replies to anyone; workers report in the result file only.
 
 ## Model policy: Sonnet first
 
