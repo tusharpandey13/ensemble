@@ -41,7 +41,7 @@ describe("p9 seat append rules", { skip }, () => {
     assert.equal(append(dir, "TaskAdded", { task: "G4.SEAT", goal: "G3" }).code, 0);
     r = append(dir, "TaskStarted", seat("r1", { task: "G4.SEAT" }));
     assert.equal(r.code, 2);
-    assert.match(r.err, /goal is "G4"/);
+    assert.match(r.err, /goal is "?G4"? in the ledger, got "?G3/);
     r = append(dir, "TaskStarted", { task: "G3.SEAT", run: "r1", agent: A1, runner: "seat" });
     assert.equal(r.code, 2);
     assert.match(r.err, /needs brief/);

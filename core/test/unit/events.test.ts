@@ -173,9 +173,9 @@ test("seat: RUNNERS has seat, SEAT is the suffix, TaskStarted accepts runner sea
 test("seat rule 1: needs a .SEAT id, the recorded goal, and a brief", () => {
   assert.equal(startCheck("TaskStarted", seatStart, [seatAdded]), null);
   assert.match(startCheck("TaskStarted", { ...seatStart, task: "G3.T1" }, [V("TaskAdded", { task: "G3.T1", goal: "G3" })]) ?? "OK", /G<n>\.SEAT/);
-  assert.match(startCheck("TaskStarted", seatStart, [V("TaskAdded", { task: SEAT_ID, goal: "G4" })]) ?? "OK", /goal is "G3"/);
-  assert.match(startCheck("TaskStarted", seatStart, [OLD("TaskAdded", { task: SEAT_ID, goal: "G3" })]) ?? "OK", /goal is "G3"/);
-  assert.match(startCheck("TaskStarted", seatStart, [OLD("TaskReady", { task: SEAT_ID })]) ?? "OK", /goal is "G3"/);
+  assert.match(startCheck("TaskStarted", seatStart, [V("TaskAdded", { task: SEAT_ID, goal: "G4" })]) ?? "OK", /goal is "?G3"? in the ledger, got "?G4/);
+  assert.match(startCheck("TaskStarted", seatStart, [OLD("TaskAdded", { task: SEAT_ID, goal: "G3" })]) ?? "OK", /goal is "?G3"? in the ledger, got none/);
+  assert.match(startCheck("TaskStarted", seatStart, [OLD("TaskReady", { task: SEAT_ID })]) ?? "OK", /goal is "?G3"? in the ledger, got none/);
   const { brief: _b, ...nobrief } = seatStart;
   assert.match(startCheck("TaskStarted", nobrief, [seatAdded]) ?? "OK", /needs brief/);
 });
@@ -199,7 +199,7 @@ test("seat rule 3: the brief stays inside ENS_DIR itself", () => {
 test("seat rule 4: one open run per seat task", () => {
   const r1 = V("TaskStarted", seatStart);
   const r2 = { ...seatStart, run: "r2" };
-  assert.match(startCheck("TaskStarted", r2, [seatAdded, r1]) ?? "OK", /already has an open run "G3\.SEAT\/r1".*end it first: RunEnded status=done note=relabelled.*RunLost/);
+  assert.match(startCheck("TaskStarted", r2, [seatAdded, r1]) ?? "OK", /already has an open run "?G3\.SEAT\/r1"?; end it first: RunEnded status=done note=relabelled.*RunLost/);
   assert.equal(startCheck("TaskStarted", r2, [seatAdded, r1, V("RunEnded", { task: SEAT_ID, run: "r1", status: "done", note: "relabelled" })]), null);
   assert.equal(startCheck("TaskStarted", r2, [seatAdded, r1, V("RunLost", { task: SEAT_ID, run: "r1" })]), null);
   assert.match(startCheck("TaskStarted", seatStart, [seatAdded, r1]) ?? "OK", /already open/);
