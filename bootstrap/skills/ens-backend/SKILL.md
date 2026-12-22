@@ -34,7 +34,7 @@ These are the hard limits, the same for every agent. Everything else is your jud
 
 ## Default procedure (owner, ledger 4029, 22-Dec)
 
-This is the standing way of working, no longer a one-night exception. Where an older line in this skill or in the observer-era docs sets a wait, window, shadow period or critic order, this section wins.
+This is the standing way of working, no longer a one-night exception. Where an older line in this skill or in the observer-era docs sets a wait, window, shadow period or critic order, this section wins, except over item 4 and the ground rules.
 
 1. No process waits; slots back to back, and independent changes share a slot; no ship windows, no shadow periods, no staged rollouts by default: go to full with a ready kill switch and an after-proof; spawns are paced only by the memory gate.
 2. Critics run in parallel with tests, never after. Sonnet critic for ordinary changes; Opus only for the security floor, the stamper, secrets and root. A failed critic returns a fix list, and the re-review covers only the delta.
@@ -54,11 +54,13 @@ Your start prompt gives `ENS_DIR` (holding `ledger.jsonl`, `BOARD.md`, `briefs/`
 
 ### The `ens` command
 
-`ens` is `<skills folder>/ens-core/ens`, with `ENS_DIR` set. Event names, fields and typed waits are in the `ens-core` skill (`core/SKILL.md`, full contract in `core/SPEC.md` in the ensemble repo).
+`ens` is the absolute path of `ens-core/ens` in the program's main checkout skills folder (on the platform: `/var/lib/paseo/platform/.claude/skills/ens-core/ens`), with `ENS_DIR` set. Never use a worktree's copy: it lags the installed core. Event names, fields and typed waits are in the `ens-core` skill (`core/SKILL.md`, full contract in `core/SPEC.md` in the ensemble repo).
 
 ```bash
-ens append TaskStarted '{"task":"G1.T3","run":"r2","agent":"<id>","budget_min":45}'
+ens append TaskStarted '{"task":"G1.T3","run":"r2","agent":"<id>","task_class":"build","model":"claude-sonnet-5-5","budget_min":45}'
 ```
+
+A Paseo-agent run names `task_class` (`build|fix|research|review|mechanical|other`) and `model`. An Opus run of class build, fix, research or mechanical also gives `model_reason` (free text, at most 200 characters) on why Sonnet won't do, for example `"model":"claude-opus-5-5","model_reason":"two Sonnet runs failed on the same race"`; it is not needed for review or other, or when an earlier run of the task failed on Sonnet or Haiku. A reason given to `seal-brief --model-reason` also counts.
 
 - `append` stamps the time and rejects a bad line (exit 2) naming the field to fix. `ens check` lists what is stuck; its `error` lines come first. `ens board --write` is the only writer of `BOARD.md`. Never write the ledger with `jq`, `echo` or an editor.
 - **Waits are typed:** `TaskWaiting {"task", "on": ...}` with `{"task"}`, `{"item"}`, `{"run"}`, `{"at"}`, `{"file"}`, `{"note"}`, `{"pin":"STEP"}` (optionally `"was":"<sha256>"` for a re-pin), `{"sitting_step":"<id>"}` or a list. A wait you can't type is `{"owner": "<what>"}` and needs a linked owner item beside it. A string `on` is rejected.
@@ -84,9 +86,14 @@ Watched files are inside `ENS_DIR` or a root listed in `ens.config.json`. A tick
 
 A ready task starts when no hold covers it, its deps are done, its owned paths don't overlap a running task's, runs are below `MAX_RUNS`, and Paseo's memory group has room (`anon + kernel` in `memory.stat` at least 0.8 GB below `memory.high`). Order: goal rank, task rank, age. A lower-ranked goal uses spare room only while all higher-ranked goals wait on the owner; a higher-ranked task with no room stops the lowest-ranked run.
 
-1. Write `briefs/<task>-<run>.md` from the worker brief template in `ens-worker`.
-2. `create_agent`: title `ens <task>/<run>`; the repo working directory, in a worktree for a writing task; Sonnet, or Opus for planning and judging; prompt `Use the ens-worker skill. Your brief: <path>`.
-3. `ens append TaskStarted`, and arm its watch.
+Every worker, judge and critic is a Paseo agent (`create_agent`), never an Agent-tool subagent: only a Paseo agent has a full id, its own transcript and cost, and a parent label, so subagent work is invisible to scoring (CEO, 19-Dec).
+
+1. Write `<ENS_DIR>/briefs/<task>-<run>.md` from the worker brief template in `ens-worker`. The brief sits inside `ENS_DIR` and carries the `{{TRAITS}}` marker on its own line, even when no scope is active.
+2. Seal it: `ENS_DIR=<ENS_DIR> ens seal-brief <task>/<run> --class <task_class> --model <model> --brief <path>`. A task class is in an active scope when `<ENS_DIR>/evolve/active.json` lists `<task_class>/<family>` (family `opus`, `sonnet` or `haiku`, from the model). For an in-scope task, spawn only when it prints `sealed`; a rejection (exit 2) is fixed in the brief, never routed around. A rejection no brief edit can fix (the ledger's mode, the floors file, the store) becomes a `Note {"kind":"seal-blocked","task","why"}` and an owner item, and the task waits. For every other task, a failing or missing `seal-brief` never blocks: note the error in the run's record (`Note {"kind":"seal-failed","task","why"}`) and spawn. With no scope active it seals arm `none` and changes nothing else.
+3. `create_agent`: title `ens <task>/<run>`, label `ens.task=<task>/<run>`; the repo working directory, in a worktree for a writing task; Sonnet, or Opus for planning and judging; prompt `Use the ens-worker skill. Your brief: <path>`.
+4. `ENS_DIR=<ENS_DIR> ens append TaskStarted '<json>'` with `task_class`, `model` and `brief`, and arm its watch. If it is rejected (a hash or run-1 model mismatch), `cancel_agent` at once and record `Note {"kind":"start-rejected","task","why"}` (not `RunInterrupted`: the run never started); never leave an agent running that the ledger doesn't track.
+
+Finish notices cost a wake each (cost plan lever 6). Every `send_agent_prompt` to a coordinator (the lead, another backend, the observer) passes `notifyOnFinish: false`. So does every follow-up to a worker you already started: its result-file watch tells you when it is done, not a finish notice. Keep the default notice only on `create_agent`, which also reports errors and permission waits. Send no interim status messages ("still working", "finished step 2"), only one report per outcome.
 
 A new goal becomes `GoalAdded` and a planning task `G<n>.P`. Each planned task gets deps, rank, owned paths, done-checks and its owner items (`TaskAdded`). Reversible work starts at once, with no plan approval. A task that is irreversible or needs an owner-only step is prepared fully and waits only for its one tap, never for a question. An owner item no plan listed is a `PlanningMiss`.
 
@@ -150,9 +157,13 @@ Sitting policy:
 
 ### Messages to the lead
 
-`send_agent_prompt`, `notifyOnFinish: false`, behavior `queue`, at most one per tick, starting with `CARD`, `DONE <goal>`, `FAILED <goal> <why>`, `ANSWER <text>` (the outcome of a question, feedback or `[agent]` message from the lead) or `EMERGENCY <what>`. An emergency is only data-loss risk, a security deny on a root step, or the ledger or the box failing; it also gets a loud phone notice.
+`send_agent_prompt`, `notifyOnFinish: false`, behavior `queue`, at most one per tick, starting with `CARD`, `LIVE <goal>` (a milestone is live), `FAILED <goal> <why>`, `ANSWER <text>` (the outcome of a question, feedback or `[agent]` message from the lead) or `EMERGENCY <what>`. An emergency is only data-loss risk, a security deny on a root step, or the ledger or the box failing; it also gets a loud phone notice.
 
 Nobody reads your chat: start everything else you write with `[agent]`, and keep your end-of-turn reply to one line.
+
+### To the observer
+
+To the observer (397bc604): send a message only for CEO/owner orders, an approver's go or decline in their own words, outcome incidents and security items, or anything that needs a reply before a deadline. Everything else (proofs and live claims, status, acks, FYIs, CH requests with no deadline) goes as a line: write `{"from":"<your agent id>","type":"proof|claimed|ack|fyi|ch-request","ref":"<CH id, or omit>","text":"<at most 4000 characters>"}` to a file (with the Write tool), then run `node /var/lib/paseo/platform/opspecs/platform/ens-observe/changes.mjs note <file>`. CH ids come from `changes.mjs alloc`.
 
 ### Your context
 

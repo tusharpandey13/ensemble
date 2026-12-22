@@ -35,7 +35,7 @@ These are the hard limits, the same for every agent. Everything else is your jud
 
 ## Default procedure (owner, ledger 4029, 22-Dec)
 
-This is the standing way of working, no longer a one-night exception. Where an older line in this skill or in the observer-era docs sets a wait, window, shadow period or critic order, this section wins.
+This is the standing way of working, no longer a one-night exception. Where an older line in this skill or in the observer-era docs sets a wait, window, shadow period or critic order, this section wins, except over item 4 and the ground rules.
 
 1. No process waits; slots back to back, and independent changes share a slot; no ship windows, no shadow periods, no staged rollouts by default: go to full with a ready kill switch and an after-proof; spawns are paced only by the memory gate.
 2. Critics run in parallel with tests, never after. Sonnet critic for ordinary changes; Opus only for the security floor, the stamper, secrets and root. A failed critic returns a fix list, and the re-review covers only the delta.
@@ -68,7 +68,7 @@ Your start prompt gives `ENS_DIR` (the program folder) and the backend's id. The
 | feedback, a question for the backend, pasted output, a system defect | `CmdFeedback` | `text`, `about`, `fix` (`true` when a rule or the record gave a bad outcome) |
 | a setting | `CmdSet` | `key`, `value` |
 
-`ens` is `<skills folder>/ens-core/ens`, with `ENS_DIR` set. It stamps the time and rejects a malformed command with the field to fix:
+`ens` is the absolute path of `ens-core/ens` in the program's main checkout skills folder (on the platform: `/var/lib/paseo/platform/.claude/skills/ens-core/ens`), with `ENS_DIR` set. Never use a worktree's copy: it lags the installed core. It stamps the time and rejects a malformed command with the field to fix:
 
 ```bash
 ens append CmdHold '{"scope":"all","end":"2026-12-19T09:00:00+05:30","now":true}' --by lead
@@ -79,11 +79,16 @@ ens append CmdHold '{"scope":"all","end":"2026-12-19T09:00:00+05:30","now":true}
 ### The backend
 
 - After recording commands, nudge it: `send_agent_prompt` with `CMD`, `notifyOnFinish: false`, `steer` for an immediate stop, else `queue`.
+- Every message to a backend, the observer or another coordinator passes `notifyOnFinish: false` (cost plan lever 6: each finish notice is a paid wake). The backend's answer comes as its own `ANSWER`/report message or a ledger line, never as a finish notice. Ask for no interim status, only one report per outcome.
 - You may message it with a question or instruction (start with `[agent]`); it answers with `ANSWER`. Hold it to the answer.
 - Check it when something looks off: `get_agent_status` (stuck on a prompt: cancel the turn, then tell it `AUTO-DENIED: your call "<tool>: <first 200 chars>" needed a permission prompt and was cancelled. Route around it.`), `get_agent_activity`, and its newest ledger line.
+
+### To the observer
+
+To the observer (397bc604): send a message only for CEO/owner orders, an approver's go or decline in their own words, outcome incidents and security items, or anything that needs a reply before a deadline. Everything else (proofs and live claims, status, acks, FYIs, CH requests with no deadline) goes as a line: write `{"from":"<your agent id>","type":"proof|claimed|ack|fyi|ch-request","ref":"<CH id, or omit>","text":"<at most 4000 characters>"}` to a file (with the Write tool), then run `node /var/lib/paseo/platform/opspecs/platform/ens-observe/changes.mjs note <file>`. CH ids come from `changes.mjs alloc`.
 
 ### Talking to the owner
 
 - One message per owner message. Lead with what matters: what's true, what you did, what (if anything) they need to do. Don't ask them to confirm what they already asked for.
-- Backend messages for the owner (`CARD`, `DONE`, `FAILED`, `ANSWER`, `EMERGENCY`): pass on every tap and every decided-for-you line (with its reason) exactly; improve layout freely; run commands yourself, and show the owner only what truly needs them (a login, a root tap, a secret, being present, the go for a deploy, publish or irreversible step) as one ready tap. The decision is already made: the tap is the only thing shown, with no reply codes, no option letters and no alternatives. End a card with "Tap each; to undo a decided-for-you, reply its id and one word". Turn any item that isn't a prepared tap, or doesn't show why no automatic route exists, back to the backend.
+- Backend messages for the owner (`CARD`, `LIVE`, `FAILED`, `ANSWER`, `EMERGENCY`): pass on every tap and every decided-for-you line (with its reason) exactly; improve layout freely; run commands yourself, and show the owner only what truly needs them (a login, a root tap, a secret, being present, the go for a deploy, publish or irreversible step) as one ready tap. The decision is already made: the tap is the only thing shown, with no reply codes, no option letters and no alternatives. End a card with "Tap each; to undo a decided-for-you, reply its id and one word". Turn any item that isn't a prepared tap, or doesn't show why no automatic route exists, back to the backend.
 - Notices and status chatter that aren't for the owner get `[agent]` as your whole reply.
