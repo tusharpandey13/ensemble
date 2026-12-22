@@ -108,6 +108,20 @@ test("F11: hold end is an ISO time with offset", () => {
   no("lead", "CmdHold", { scope: "G3", end: "tomorrow", now: true }, /d\.end/);
 });
 
+test("CR1: CmdRelease accepts ch (CH id list) and end", () => {
+  ok("lead", "CmdRelease", { scope: "all", ch: ["CH-20261222-4"] });
+  ok("lead", "CmdRelease", { scope: "all", ch: ["CH-20261222-4", "CH-20261222-14"] });
+  ok("lead", "CmdRelease", { scope: "all", end: "2099-01-01T00:00:00+05:30" });
+  ok("lead", "CmdRelease", { scope: "all", ch: ["CH-20261222-4"], end: "2099-01-01T00:00:00+05:30" });
+  no("lead", "CmdRelease", { scope: "all", ch: [] }, /d\.ch/);
+  no("lead", "CmdRelease", { scope: "all", ch: "CH-20261222-4" }, /d\.ch/);
+  no("lead", "CmdRelease", { scope: "all", ch: ["CH-2026-4"] }, /d\.ch/);
+  no("lead", "CmdRelease", { scope: "all", ch: ["ch-20261222-4"] }, /d\.ch/);
+  no("lead", "CmdRelease", { scope: "all", ch: [4] }, /d\.ch/);
+  no("lead", "CmdRelease", { scope: "all", end: "tomorrow" }, /d\.end/);
+  no("lead", "CmdRelease", { scope: "all", end: "2099-01-01T00:00:00" }, /d\.end/);
+});
+
 test("F6: tooDeep handles a very wide array and object without throwing", () => {
   assert.equal(tooDeep(new Array(300000).fill(0)), false);
   const o: Record<string, number> = {};
