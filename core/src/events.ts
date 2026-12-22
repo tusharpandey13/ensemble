@@ -39,6 +39,7 @@ const L = (req: Fields = {}, opt: Fields = {}) => mk("lead", req, opt);
 export const RE_AGENT = /^(backend(:G\d+)?|leader:[A-Za-z0-9][A-Za-z0-9._-]{0,31})$/;
 export const RE_BY_BACKEND = /^backend:G\d+$/;
 export const RE_MILESTONE = /^M\d+$/;
+export const RE_CH = /^CH-\d{8}-\d+$/;
 /** What only the owner can give: the closed set an owner tap may name. A preference is not one; it takes the recommended default. */
 export const OWNER_CLASSES = ["identity", "root_host", "secret", "physical", "money", "message_to_people", "deploy_publish_irreversible"];
 
@@ -117,7 +118,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   Note: mk("backend", { kind: "s" }, {}, true),
   CmdGoal: L({ text: "s" }, { rank: "n", owner_words: "s+" }),
   CmdHold: L({ scope: "s", now: "b" }, { end: "at", owner_words: "s+" }),
-  CmdRelease: L({ scope: "s" }, { owner_words: "s+" }),
+  CmdRelease: L({ scope: "s" }, { owner_words: "s+", ch: "[ch]", end: "at" }),
   CmdCancel: L({ scope: "s" }, { owner_words: "s+" }),
   CmdPriority: L({ goal: "goal" }, { rate: "rate", profile: "e:standard|expedite|fixed_date", date: "at", sub_order: "[goal]", owner_words: "s+" }),
   CmdGoalOwner: L({ goal: "goal", agent: "agent", why: "s+" }),
@@ -336,6 +337,7 @@ function checkType(field: string, type: string, v: unknown): string | null {
     case "milestone": return typeof v === "string" && RE_MILESTONE.test(v) ? null : bad(`a milestone id matching ${RE_MILESTONE}`);
     case "agent": return typeof v === "string" && RE_AGENT.test(v) ? null : bad("backend, backend:<goal> like backend:G3, or leader:<name> for a sub-program's leader");
     case "[goal]": return Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string" && RE_GOAL.test(x)) && new Set(v).size === v.length ? null : bad(`a non-empty array of distinct goal ids matching ${RE_GOAL}`);
+    case "[ch]": return Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string" && RE_CH.test(x)) ? null : bad(`a non-empty array of CH ids matching ${RE_CH}`);
     case "sitting": return typeof v === "string" && RE_SITTING.test(v) ? null : bad(`a sitting step id matching ${RE_SITTING}`);
     case "path": return typeof v === "string" && v !== "" && !v.includes("\0") && !v.split("/").includes("..") ? null : bad("a non-empty path without NUL or ..");
     case "sha": return typeof v === "string" && RE_SHA.test(v) ? null : bad("a lowercase sha256 (64 hex)");

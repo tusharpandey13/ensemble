@@ -148,7 +148,8 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 `produces` is `{"pin":"<STEP>"}` or `{"sitting_step":"<id>"}`: the task says it will produce that pin or sitting step. `origin` names the task a follow-up descends from; `cap_runs` is the run cap of a task family (the root task's value counts).
 | `CmdGoal` (lead) | `text` s | `rank` n, `owner_words` s, non-empty |
 | `CmdHold` (lead) | `scope` s, `now` b | `end` s, `owner_words` s+ (required when `end` is absent) |
-| `CmdRelease`, `CmdCancel` (lead) | `scope` s | |
+| `CmdRelease` (lead) | `scope` s | `owner_words` s+, `ch` non-empty array of CH ids matching `^CH-\d{8}-\d+$`, `end` ISO time with offset |
+| `CmdCancel` (lead) | `scope` s | |
 | `CmdPriority` (lead) | `goal` | `rate` n 1-10, `profile` (as `PrioritySet`), `date` ISO time, `sub_order` [goal], `why`, `owner_words` s, non-empty |
 | `CmdGoalOwner` (lead) | `goal`, `agent` (as `GoalOwnerSet`), `why` | |
 | `CmdReview` (lead) | `goal`, `outcome` (as `PriorityReviewed`), `why` | `what` s, `agent`, `item` |
