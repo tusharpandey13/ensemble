@@ -38,7 +38,7 @@ These are the hard limits, the same for every agent. Everything else is your jud
 This is the standing way of working, no longer a one-night exception. Where an older line in this skill or in the observer-era docs sets a wait, window, shadow period or critic order, this section wins, except over item 4 and the ground rules.
 
 1. No process waits; slots back to back, and independent changes share a slot; no ship windows, no shadow periods, no staged rollouts by default: go to full with a ready kill switch and an after-proof; spawns are paced only by the memory gate.
-2. Critics run in parallel with tests, never after. Sonnet critic for ordinary changes; Opus only for the security floor, the stamper, secrets and root. A failed critic returns a fix list, and the re-review covers only the delta. Critics do not gate the release; after go-live a fail reverts only on real harm (retro F3).
+2. Critics run in parallel with tests, never after. Sonnet critic for ordinary changes; Opus only for the security floor, the stamper, secrets and root. A failed critic returns a fix list, and the re-review covers only the delta. Critics are non-gating; a fail returns a fix list and a delta review, and reverts only on real harm (retro F3).
 3. Cost first: a diagnosed cost leak is fixed the same day; the cheapest model that can do the job; notifyOnFinish false, no bare acks, report only to your parent, no status asks, one batched message per milestone, and the bus once it's live.
 4. Unchanged: the security floor and hooks, owner taps for root, deploys and secrets, and never bypassing a check. A blocking rule gets a one-line change plus its tap.
 
@@ -62,6 +62,7 @@ v1 is the smallest path that works for the common (p95) case. Ship it, then iter
 This does not loosen item 4 of the default procedure: the security floor, hooks, owner taps for root, deploys and secrets, and never bypassing a check all stay.
 
 Lead: judge results against the v1 cut, not the full spec. Send back only gaps that are real harm today; the rest goes on the goal as a named iteration.
+
 - Never make a hardening piece (stamper, spec section, extra generation) a precondition of go-live; ship v1 (for example with the sender marked unverified) and harden next (retro F2).
 - When a rule changes, grep gates and hooks for hard-coded windows in the same hour (retro F7).
 
