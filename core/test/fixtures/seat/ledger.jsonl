@@ -1,0 +1,27 @@
+{"ts":"2026-12-26T09:00:00+05:30","by":"backend","ev":"GoalAdded","d":{"goal":"G3","text":"Checkout v2: ship the new payment flow"},"v":1}
+{"ts":"2026-12-26T09:01:00+05:30","by":"backend","ev":"MilestoneSet","d":{"goal":"G3","milestone":"M1","outcome":"cart works end to end","check":"cart tests pass"},"v":1}
+{"ts":"2026-12-26T09:02:00+05:30","by":"backend","ev":"MilestoneSet","d":{"goal":"G3","milestone":"M2","outcome":"orders paid end to end","check":"payment e2e passes"},"v":1}
+{"ts":"2026-12-26T09:03:00+05:30","by":"backend","ev":"GoalOwnerSet","d":{"goal":"G3","agent":"backend:G3","why":"the lead gave G3 to its own backend","cmd_ts":"2026-12-26T09:02:30+05:30"},"v":1}
+{"ts":"2026-12-26T09:05:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G3.T1","goal":"G3"},"v":1}
+{"ts":"2026-12-26T09:05:10+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G3.T2","goal":"G3"},"v":1}
+{"ts":"2026-12-26T09:05:20+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G3.T4","goal":"G3"},"v":1}
+{"ts":"2026-12-26T09:05:30+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G3.T5","goal":"G3"},"v":1}
+{"ts":"2026-12-26T09:05:40+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G3.T9","goal":"G3","deps":["G3.T2"]},"v":1}
+{"ts":"2026-12-26T09:05:50+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G3.SEAT","goal":"G3"},"v":1}
+{"ts":"2026-12-27T20:00:00+05:30","by":"backend","ev":"MilestoneReached","d":{"goal":"G3","milestone":"M1","evidence":"cart tests pass"},"v":1}
+{"ts":"2026-12-27T21:00:00+05:30","by":"backend","ev":"TaskStarted","d":{"task":"G3.SEAT","run":"r1","agent":"5f0c2a9e-1111-4222-8333-944455556666","runner":"seat","brief":"seat-brief.md"},"v":1}
+{"ts":"2026-12-27T22:04:40+05:30","by":"backend","ev":"RunLost","d":{"task":"G3.SEAT","run":"r1","note":"agent archived"},"v":1}
+{"ts":"2026-12-27T22:05:00+05:30","by":"backend","ev":"TaskStarted","d":{"task":"G3.SEAT","run":"r2","agent":"7d3e5b10-2222-4333-8444-555566667777","runner":"seat","brief":"seat-brief.md"},"v":1}
+{"ts":"2026-12-28T07:00:00+05:30","by":"backend","ev":"GoalAdded","d":{"goal":"G7","kind":"internal","serves":["G3"],"text":"Seat tooling"},"v":1}
+{"ts":"2026-12-28T07:01:00+05:30","by":"backend","ev":"GoalOwnerSet","d":{"goal":"G7","agent":"backend:G3","why":"internal work that serves G3","cmd_ts":"2026-12-26T09:02:30+05:30"},"v":1}
+{"ts":"2026-12-28T07:02:00+05:30","by":"backend","ev":"TaskAdded","d":{"task":"G7.T1","goal":"G7"},"v":1}
+{"ts":"2026-12-28T07:10:00+05:30","by":"backend","ev":"TaskStarted","d":{"task":"G3.T1","run":"r2","agent":"3b2a1c00-1111-4222-8333-444455556666","task_class":"build"},"v":1}
+{"ts":"2026-12-28T07:30:11+05:30","by":"backend","ev":"RunEnded","d":{"task":"G3.T1","run":"r2","status":"done"},"v":1}
+{"ts":"2026-12-28T07:55:00+05:30","by":"backend","ev":"OwnerItemQueued","d":{"item":"I41","kind":"decision","title":"Approve the prod deploy","place":"owner card","minutes":5,"goal":"G3","class":"deploy_publish_irreversible"},"v":1}
+{"ts":"2026-12-28T08:00:00+05:30","by":"backend","ev":"OwnerItemSent","d":{"item":"I41"},"v":1}
+{"ts":"2026-12-28T08:01:10+05:30","by":"backend","ev":"TaskWaiting","d":{"task":"G3.T4","on":{"task":"G3.T1"}},"v":1}
+{"ts":"2026-12-28T08:30:00+05:30","by":"backend","ev":"TaskReady","d":{"task":"G3.T5"},"v":1}
+{"ts":"2026-12-28T08:55:03+05:30","by":"backend","ev":"TaskDone","d":{"task":"G3.T1","check":"tests pass"},"v":1}
+{"ts":"2026-12-28T09:15:00+05:30","by":"backend","ev":"TaskStarted","d":{"task":"G3.T2","run":"r3","agent":"9c1e0000-aaaa-4bbb-8ccc-dddddddddddd","task_class":"build"},"v":1}
+{"ts":"2026-12-28T09:40:02+05:30","by":"lead","ev":"CmdPriority","d":{"goal":"G3"},"v":1}
+{"ts":"2026-12-28T09:50:00+05:30","by":"backend","ev":"HoldSet","d":{"scope":"task:G3.T9","end":"2026-12-29T09:00:00+05:30"},"v":1}

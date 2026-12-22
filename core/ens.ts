@@ -2,14 +2,14 @@
 import { INGESTED, TASK_CLASSES, itemIdsSeen, nextItemId, buildLine, crossCheck, endCheck, runDataRules, CODE_ONLY, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, parseTs, quote, validateEvent, ownerItemRules, waitFilePaths, waitLedgers, waitPins } from "./src/events.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { digest, digestText } from "./src/digest.ts";
+import { digest, digestText, summarize } from "./src/digest.ts";
 import type { Cursor } from "./src/digest.ts";
-import { reduce } from "./src/reduce.ts";
-import type { State } from "./src/reduce.ts";
+import { isSeat, reduce } from "./src/reduce.ts";
+import type { Run, State } from "./src/reduce.ts";
 import { check, filesToStat, needsPins } from "./src/check.ts";
 import type { Facts } from "./src/check.ts";
 import { board } from "./src/board.ts";
-import { focus, rankText, score } from "./src/priority.ts";
+import { focus, goalOfTask, rankText, score } from "./src/priority.ts";
 import { alarmSet, nextDeadline } from "./src/alarms.ts";
 import { AGENT_STATUSES, wakes } from "./src/wakes.ts";
 import type { Agents } from "./src/wakes.ts";
@@ -17,7 +17,8 @@ import { loadTree, neglectOverrides } from "./src/tree.ts";
 import type { Tree } from "./src/tree.ts";
 import { inGoalTree, ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
 import { AppendRefused, LedgerError, logRefusal, NothingToWrite, appendLine, readConfinedText, readLineageLog, readResultFile, saveLineageCursor, confined, hashConfined, initLedger, ignoreAnchor, anchorNote, readActiveText, readCostState, readFloors, nowIso, parseNow, prioMode, modelMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
-import { CONTROL, SEED_CAP, SEED_LEDGER_LINES, composeSeed, hasStarted, lineageCross, lineageRows, lineageShow, openRequests, skillName, splitLineage, startedLine } from "./src/lineage.ts";
+import type { SeatHandoff as SeatHandoffArg } from "./src/lineage.ts";
+import { CONTROL, SEAT_CAP, SEED_CAP, SEED_LEDGER_LINES, composeSeatSeed, composeSeed, hasStarted, lineageCross, lineageRows, lineageShow, openRequests, skillName, splitLineage, startedLine } from "./src/lineage.ts";
 import { REASON_MAX, missingRunFields, modelPolicyBreach, modelReport, reasonOk, modelReportText, policyHint } from "./src/models.ts";
 import { ARMS, AlreadySealed, MARKER, RE_PLANTED_ITEM, decide, fill, findSeal, insertion, parseActive, runOk, scopesActive, seals, sha256, startSealCheck, taskOk } from "./src/seal.ts";
 
@@ -39,7 +40,7 @@ const USAGE = `usage:
   ens lineage set <task>/<run> [--tokens N] [--wall-minutes N] [--turns N] [--defer-minutes N] [--action respawn|compact] [--by ...]
   ens lineage show <task>/<run> [--json]   |   ens lineage requests [--since <ledger line>] [--json]
   ens respawn <task>/<run> [--traits <id>|none] --why TEXT | ens pause-clear <task>/<run> [--why TEXT] | ens resume-clear <task>/<run> [--unpark] | ens kill <task>/<run> --why TEXT
-  ens seed <task>/<run> --instance <n>   (the start prompt on stdout, at most 96 KiB)
+  ens seed <task>/<run> --instance <n> [--handoff <path>]   (the start prompt on stdout, at most 96 KiB; --handoff only for a seat run)
   ens ingest-lineage   (reads ens.config.json "lineage_log" into the ledger; prints {ingested, skipped, bad})
   ens append --help | ens append <Event> --help   (events, writers, fields)
   common: [--dir <path>]   (else $ENS_DIR; there is no fallback to the current directory)`;
@@ -162,7 +163,7 @@ function main(argv: string[]): number {
     out(h);
     return 0;
   }
-  const { pos, opt } = parse(rest, ["dir", "by", "file", "run-minutes", "unsent-minutes", "agent", "since", "class", "model", "brief", "skill", "planted", "arm", "agents", "agents-file", "full-every", "tokens", "wall-minutes", "turns", "defer-minutes", "action", "traits", "why", "instance", "now", "model-reason", "max"], ["json", "write", "full", "unpark"]);
+  const { pos, opt } = parse(rest, ["dir", "by", "file", "run-minutes", "unsent-minutes", "agent", "since", "class", "model", "brief", "skill", "planted", "arm", "agents", "agents-file", "full-every", "tokens", "wall-minutes", "turns", "defer-minutes", "action", "traits", "why", "instance", "now", "model-reason", "max", "handoff"], ["json", "write", "full", "unpark"]);
   if (!COMMANDS.includes(cmd)) throw new Usage(`unknown command ${quote(cmd)}`);
   const envDir = process.env.ENS_DIR;
   if (typeof opt.dir !== "string" && !envDir) throw new LedgerError(`ENS_DIR is not set (refusing to use the current directory ${process.cwd()}); set ENS_DIR or pass --dir <path>`, "unset");
@@ -340,7 +341,7 @@ function main(argv: string[]): number {
     case "ingest-lineage": return ingestLineage(dir);
     case "state": {
       const { state } = load(dir);
-      out(opt.json ? JSON.stringify(state) : summary(state));
+      out(opt.json ? stateJson(state) : summary(state));
       return 0;
     }
     case "check": {
@@ -687,6 +688,8 @@ function seed(dir: string, pos: string[], opt: { [k: string]: string | true }): 
   const started = startedLine(lines, lineage);
   if (!started) return reject(`lineage: ${quote(lineage)} matches no TaskStarted in the ledger`);
   const { task, run } = splitLineage(lineage)!;
+  const seat = isSeat({ runner: typeof started.runner === "string" ? started.runner : undefined });
+  if (opt.handoff !== undefined && !seat) return reject(`--handoff: only for a seat run (runner "seat"); ${lineage} is not one`);
   const cfg = readConfig(dir);
   if (typeof started.brief !== "string") throw new LedgerError(`seed failed: the TaskStarted of ${lineage} names no brief`);
   const brief = readConfinedText(dir, started.brief, cfg, "brief");
@@ -697,6 +700,7 @@ function seed(dir: string, pos: string[], opt: { [k: string]: string | true }): 
   let end: { [k: string]: any } | undefined;
   for (const r of lineageRows(lines)) if (r.ev === "InstanceEnded" && r.d.lineage_id === lineage) end = r.d;
   const hs = (v: unknown) => (typeof v === "string" && v !== "" ? v : "none");
+  if (seat) return seatSeed(dir, { lineage, n, task, run, started, brief: brief.text, cfg, end, handoffPath: typeof opt.handoff === "string" ? opt.handoff : undefined, now: typeof opt.now === "string" ? opt.now : undefined });
   const handoff = end ? `last ended instance ${hs(end.instance_id)}: reason ${hs(end.reason)}, handoff ${hs(end.handoff)}, ref ${hs(end.handoff_ref)}` : "none: no InstanceEnded has been ingested for this lineage";
   const res = readResultFile(cfg, task, run, SEED_CAP);
   const seedOut = composeSeed({
@@ -709,6 +713,179 @@ function seed(dir: string, pos: string[], opt: { [k: string]: string | true }): 
     handoff,
   });
   if (!seedOut) throw new LedgerError(`seed failed: the stable part (role, rules and brief) is over the ${SEED_CAP}-byte cap`);
+  process.stdout.write(seedOut.text);
+  return 0;
+}
+
+const HANDOFF_MAX = 64 * 1024;
+
+/** A handoff file for a seat seed: inside ENS_DIR or a configured root, a plain file (no final symlink, FIFO or directory) of at most 64 KiB. Invalid UTF-8 is replaced. */
+function readHandoff(dir: string, rel: string, cfg: ReturnType<typeof readConfig>): { full: string; text: string; size: number } | { error: string } {
+  if (!confined(dir, rel, cfg)) return { error: `--handoff: ${quote(rel)} must lie inside ENS_DIR or a root listed in ENS_DIR/ens.config.json` };
+  const full = path.resolve(fs.realpathSync(dir), rel);
+  let fd: number;
+  try { fd = fs.openSync(full, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK); } catch (e) { return { error: `--handoff: cannot open ${quote(rel)}: ${(e as NodeJS.ErrnoException)?.code ?? "error"}` }; }
+  try {
+    const st = fs.fstatSync(fd);
+    if (!st.isFile()) return { error: `--handoff: ${quote(rel)} is not a regular file` };
+    if (st.size > HANDOFF_MAX) return { error: `--handoff: ${quote(rel)} is larger than 64 KiB` };
+    const buf = Buffer.alloc(st.size);
+    let got = 0;
+    while (got < buf.length) {
+      const r = fs.readSync(fd, buf, got, buf.length - got, got);
+      if (r === 0) break;
+      got += r;
+    }
+    return { full, text: new TextDecoder("utf-8").decode(buf.subarray(0, got)), size: got };
+  } catch (e) {
+    return { error: `--handoff: cannot read ${quote(rel)}: ${(e as NodeJS.ErrnoException)?.code ?? "error"}` };
+  } finally { fs.closeSync(fd); }
+}
+
+/** The `agent` of the latest run of the same task before this one (a seat run's previous agent). The reducer's `prevAgent` wins when it has one. */
+function prevRunOf(state: State, r: Run): Run | undefined {
+  let best: Run | undefined;
+  for (const x of Object.values(state.runs)) {
+    if (x.task !== r.task || x.key === r.key || x.line === undefined || (r.line !== undefined && x.line >= r.line)) continue;
+    if (!best || (best.line ?? 0) < x.line) best = x;
+  }
+  return best;
+}
+
+/** `ens state --json`: the state, with `prev_agent` on each seat run that has an earlier run. */
+function stateJson(s: State): string {
+  const runs: { [k: string]: unknown } = Object.create(null);
+  for (const [k, r] of Object.entries(s.runs)) {
+    const prev = isSeat(r) ? r.prevAgent ?? prevRunOf(s, r)?.agent : undefined;
+    runs[k] = prev === undefined ? r : { ...r, prev_agent: prev };
+  }
+  return JSON.stringify({ ...s, runs });
+}
+
+const MIN = 60_000;
+const ageText = (ms: number) => { const m = Math.max(0, Math.floor(ms / MIN)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h`; };
+const hoursText = (h: number) => `${Math.max(0, Math.floor(h))} h`;
+
+/** A goal's display name, as the board shows it: the text before the first ": " when that is within 60 characters, else all of it. */
+function goalTitle(g: { text?: string; cmdText?: string }): string {
+  const flat = (g.text ?? g.cmdText ?? "").replace(/\s+/g, " ").trim();
+  const i = flat.indexOf(": ");
+  return i > 0 && i <= 60 ? flat.slice(0, i) : flat;
+}
+
+/** The goal a command is for: its goal, else a scope naming a goal or a task, else its task. */
+function commandGoal(state: State, d: { [k: string]: unknown }): string | null {
+  if (typeof d.goal === "string") return d.goal;
+  if (typeof d.scope === "string") {
+    const m = /^(?:goal:)?(G\d+)$/.exec(d.scope);
+    if (m) return m[1];
+    const t = /^task:(.+)$/.exec(d.scope);
+    if (t) return goalOfTask(state, t[1]);
+  }
+  return typeof d.task === "string" ? goalOfTask(state, d.task) : null;
+}
+
+type SeatArgs = { lineage: string; n: number; task: string; run: string; started: { [k: string]: any }; brief: string; cfg: ReturnType<typeof readConfig>; end: { [k: string]: any } | undefined; handoffPath?: string; now?: string };
+
+/** ens seed for a seat run: the §2 format of the P9 design. Reads only; exit 2 for a bad --handoff, 3 when the stable part is over the cap. */
+function seatSeed(dir: string, a: SeatArgs): number {
+  const nowRaw = a.now ?? process.env.ENS_NOW;
+  const nowMs = nowRaw === undefined || nowRaw === "" ? undefined : parseNow(nowRaw);
+  if (nowMs === null) throw new Usage(`${a.now !== undefined ? "--now" : "ENS_NOW"} takes epoch seconds or an ISO time with offset, got ${quote(nowRaw)}`);
+  let handoff: SeatHandoffArg;
+  if (a.handoffPath !== undefined) {
+    const h = readHandoff(dir, a.handoffPath, a.cfg);
+    if ("error" in h) return reject(h.error);
+    handoff = { label: `${h.full}, ${h.size} bytes`, text: h.text, source: h.full };
+  } else if (a.end) {
+    const hs = (v: unknown) => (typeof v === "string" && v !== "" ? v : "none");
+    handoff = { label: "ingested InstanceEnded", text: `last ended instance ${hs(a.end.instance_id)}: reason ${hs(a.end.reason)}, handoff ${hs(a.end.handoff)}, ref ${hs(a.end.handoff_ref)}`, source: "the ledger" };
+  } else handoff = { none: "none: no handoff given and no InstanceEnded ingested" };
+
+  const real = fs.realpathSync(dir);
+  let hold: string | undefined;
+  try {
+    const v = verifyLedger(dir, { readOnly: true });
+    if (v.status === "tampered") hold = `ledger fails verify: TAMPERED ${v.kind}: ${v.detail} (first bad line ${v.first_bad_line || "unknown"})`;
+  } catch (e) { if (e instanceof LedgerError) hold = `ledger fails verify: ${e.message}`; else throw e; }
+
+  const { lines, state, facts } = load(dir, undefined, undefined, undefined, false, nowMs);
+  const now = facts.now;
+  const nowT = parseTs(now) ?? Date.now();
+  const seatGoal = goalOfTask(state, a.task) ?? a.task.split(".")[0];
+  const role = state.prio.owners[seatGoal]?.agent ?? `backend:${seatGoal}`;
+  const owned = (g: string) => (state.prio.owners[g]?.agent ?? "backend") === role;
+
+  // Goals: the open goals this role owns, plus the seat's own goal; ranked first (as `ens rank` orders them), held goals last.
+  const rk = score(state, now, { tauHours: facts.tauHours, neglectHours: facts.tree ? neglectOverrides(state, facts.tree, nowT) : undefined });
+  const scored = new Map(rk.ranked.map((s) => [s.goal, s]));
+  const order = [...rk.ranked.map((s) => s.goal), ...rk.held];
+  const pos = (g: string) => { const i = order.indexOf(g); return i < 0 ? 1e9 : i; };
+  const goals = Object.values(state.goals).filter((g) => g.id === seatGoal || (g.state === "open" && owned(g.id))).map((g) => g.id).sort((x, y) => pos(x) - pos(y) || (Number(x.slice(1)) || 0) - (Number(y.slice(1)) || 0));
+  const goalSet = new Set(goals);
+
+  const isSeatTask = (t: { id: string; runner?: string }) => isSeat(t) || t.id.endsWith(".SEAT");
+  const tasksOf = (g: string) => Object.values(state.tasks).filter((t) => goalOfTask(state, t.id) === g && !isSeatTask(t));
+  const open = goals.map((g) => {
+    const goal = state.goals[g];
+    const sc = scored.get(g);
+    const last = state.prio.lastReached[g];
+    const sinceMs = parseTs(last) ?? parseTs(goal?.opened ?? goal?.ts) ?? nowT;
+    const neglect = sc ? sc.neglect_h : Math.max(0, (nowT - sinceMs) / 3_600_000);
+    const outcome = last === undefined || neglect >= 12 ? `no outcome ${hoursText(neglect)}` : `outcome ${hoursText(neglect)} ago`;
+    const ms = state.prio.milestones[g] ?? [];
+    const next = ms.find((m) => !m.reached);
+    const milestone = next ? `next milestone ${next.id}${next.outcome ? ` ${JSON.stringify(next.outcome)}` : ""}` : ms.length ? "all milestones reached" : "no milestones set";
+    const title = goal ? goalTitle(goal) : "";
+    const tag = goal?.kind === "internal" ? ` (internal${goal.serves?.length ? `, serves ${goal.serves.join(", ")}` : ""})` : goal?.kind === "program" ? " (program)" : "";
+    const cols = [`${g}${title ? ` ${title}` : ""}${tag}`];
+    if (sc && sc.rate !== null) cols.push(`rank ${sc.rank}`, `score ${(Math.round(sc.r_eff * 10) / 10).toFixed(1)}`);
+    else if (!sc) cols.push("held");
+    cols.push(outcome, milestone);
+    const rows: string[] = [];
+    for (const it of Object.values(state.items)) if (it.goal === g && (it.state === "queued" || it.state === "sent")) rows.push(`item ${it.id} ${it.state} ${ageText(nowT - (parseTs(it.sentTs ?? it.ts) ?? nowT))} · ${it.title ?? ""}${it.class ? ` · class ${it.class}` : ""}`);
+    for (const c of state.commands) if (c.pending && commandGoal(state, c.d) === g) rows.push(`cmd ${c.ev}@${c.ts} pending ${ageText(nowT - (parseTs(c.ts) ?? nowT))}`);
+    for (const r of Object.values(state.runs)) if (r.open && goalOfTask(state, r.task) === g) rows.push(`run ${r.key} open ${ageText(nowT - (parseTs(r.ts) ?? nowT))} · agent ${r.agent ?? "none"}${isSeat(r) ? " · seat" : r.task_class ? ` · ${r.task_class}` : ""}`);
+    const ts = tasksOf(g);
+    for (const t of ts) if (t.state === "waiting") rows.push(`task ${t.id} waiting on ${JSON.stringify(t.wait)} since ${t.waitTs ?? "unknown"}`);
+    for (const t of ts) if (t.state === "ready") rows.push(`task ${t.id} ready`);
+    for (const t of ts) if (t.state === "added" && t.deps.every((d) => state.tasks[d]?.state === "done")) rows.push(`task ${t.id} added, deps done`);
+    for (const h of Object.values(state.holds)) {
+      const m = /^(?:goal:)?(G\d+)$/.exec(h.scope), t = /^task:(.+)$/.exec(h.scope);
+      if ((m && m[1] === g) || (t && goalOfTask(state, t[1]) === g)) rows.push(`hold ${h.scope} until ${h.end ?? "released"}`);
+    }
+    return { id: g, line: cols.join(" · "), rows };
+  });
+
+  const wakeRows = hold !== undefined ? [] : wakes(lines, state, facts, null).wakes.filter((w) => w.to === role).map((w) => `${w.severity} ${w.kind} ${w.subject} since ${w.since ?? "unknown"} · ${w.reason} · key ${w.key}`);
+
+  // Recent: the last 24 h of events of these goals, newest first, in the digest's summary form.
+  const recent: string[] = [];
+  for (let i = lines.length - 1; i >= 0; i--) {
+    let o: unknown;
+    try { o = JSON.parse(lines[i]); } catch { continue; }
+    if (!isObj(o) || typeof o.ev !== "string" || typeof o.ts !== "string" || !isObj(o.d)) continue;
+    const t = parseTs(o.ts);
+    if (t === null || t > nowT || t < nowT - 24 * 3_600_000) continue;
+    const d = o.d;
+    const g = typeof d.goal === "string" ? d.goal : typeof d.task === "string" ? goalOfTask(state, d.task) : typeof d.item === "string" ? state.items[d.item]?.goal ?? null : null;
+    if (g && goalSet.has(g)) recent.push(`${o.ts} ${summarize(o.ev, d)}`);
+  }
+
+  const thisRun = state.runs[a.lineage];
+  const prevRun = thisRun ? prevRunOf(state, thisRun) : undefined;
+  const prevAgent = thisRun?.prevAgent ?? prevRun?.agent;
+  const prev = prevAgent ? `${prevAgent}${prevRun ? ` (${prevRun.run} ${prevRun.endEv ? `ended ${prevRun.endEv}` : "is still open"})` : ""}` : undefined;
+
+  const seedOut = composeSeatSeed({
+    role: skillName(typeof a.started.skill === "string" ? a.started.skill : undefined, true),
+    rules: a.cfg?.seed_rules_ref,
+    brief: a.brief,
+    instance: `${a.lineage}#${a.n}`,
+    seat: a.lineage, seatRole: role, goals, ledger: real, at: now, prev,
+    wakesRole: role, wakeRows, hold, open, handoff, recent,
+  });
+  if (!seedOut) throw new LedgerError(`seed failed: the stable part (role, rules and brief) is over the ${SEAT_CAP}-byte cap`);
   process.stdout.write(seedOut.text);
   return 0;
 }
