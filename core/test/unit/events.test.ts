@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { eventHelp, startCheck, validateEvent, parseTs, buildLine, lineTooLong, quote, tooDeep } from "../../src/events.ts";
+import { eventHelp, startCheck, seatTaskCheck, runDataRules, validateEvent, parseTs, buildLine, lineTooLong, quote, tooDeep, RUNNERS, SEAT } from "../../src/events.ts";
 
 const ok = (by: string, ev: string, d: unknown) => assert.equal(validateEvent(by, ev, d), null);
 const no = (by: string, ev: string, d: unknown, re: RegExp) => assert.match(validateEvent(by, ev, d) ?? "OK", re);
@@ -156,4 +156,70 @@ test("itemIdsSeen and nextItemId: every line counts, odd ids do not", async () =
   assert.deepEqual([...seen].sort(), ["I10", "I3", "M4", "x"]);
   assert.equal(nextItemId(seen), "I11");
   assert.equal(nextItemId(new Set()), "I1");
+});
+
+// ---- P9: seat runs ----
+const SEAT_ID = "G3.SEAT";
+const AGENT = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+const seatAdded = V("TaskAdded", { task: SEAT_ID, goal: "G3" });
+const seatStart = { task: SEAT_ID, run: "r1", agent: AGENT, runner: "seat", brief: "seat-brief.md" };
+
+test("seat: RUNNERS has seat, SEAT is the suffix, TaskStarted accepts runner seat", () => {
+  assert.ok(RUNNERS.includes("seat"));
+  assert.equal(SEAT, "SEAT");
+  ok("backend", "TaskStarted", seatStart);
+});
+
+test("seat rule 1: needs a .SEAT id, the recorded goal, and a brief", () => {
+  assert.equal(startCheck("TaskStarted", seatStart, [seatAdded]), null);
+  assert.match(startCheck("TaskStarted", { ...seatStart, task: "G3.T1" }, [V("TaskAdded", { task: "G3.T1", goal: "G3" })]) ?? "OK", /G<n>\.SEAT/);
+  assert.match(startCheck("TaskStarted", seatStart, [V("TaskAdded", { task: SEAT_ID, goal: "G4" })]) ?? "OK", /goal is "?G3"? in the ledger, got "?G4/);
+  assert.match(startCheck("TaskStarted", seatStart, [OLD("TaskAdded", { task: SEAT_ID, goal: "G3" })]) ?? "OK", /goal is "?G3"? in the ledger, got none/);
+  assert.match(startCheck("TaskStarted", seatStart, [OLD("TaskReady", { task: SEAT_ID })]) ?? "OK", /goal is "?G3"? in the ledger, got none/);
+  const { brief: _b, ...nobrief } = seatStart;
+  assert.match(startCheck("TaskStarted", nobrief, [seatAdded]) ?? "OK", /needs brief/);
+});
+
+test("seat rule 2: a .SEAT task starts only with runner seat", () => {
+  const { runner: _r, ...agentRun } = seatStart;
+  assert.match(startCheck("TaskStarted", agentRun, [seatAdded]) ?? "OK", /seat task.*only with "runner":"seat"/);
+  assert.match(startCheck("TaskStarted", { ...seatStart, runner: "agent" }, [seatAdded]) ?? "OK", /seat task/);
+  assert.match(startCheck("TaskStarted", { ...seatStart, runner: "job" }, [seatAdded]) ?? "OK", /seat task/);
+});
+
+test("seat rule 3: the brief stays inside ENS_DIR itself", () => {
+  assert.match(startCheck("TaskStarted", { ...seatStart, brief: "../elsewhere/b.md" }, [seatAdded]) ?? "OK", /inside ENS_DIR itself/);
+  assert.match(startCheck("TaskStarted", { ...seatStart, brief: "a/../../b.md" }, [seatAdded]) ?? "OK", /inside ENS_DIR itself/);
+  assert.match(startCheck("TaskStarted", { ...seatStart, brief: "/etc/passwd" }, [seatAdded]) ?? "OK", /inside ENS_DIR/);
+  assert.match(startCheck("TaskStarted", { ...seatStart, brief: "/root/x/b.md" }, [seatAdded], "/ens/dir") ?? "OK", /inside ENS_DIR/);
+  assert.equal(startCheck("TaskStarted", { ...seatStart, brief: "/ens/dir/briefs/b.md" }, [seatAdded], "/ens/dir"), null);
+  assert.equal(startCheck("TaskStarted", { ...seatStart, brief: "briefs/b.md" }, [seatAdded]), null);
+});
+
+test("seat rule 4: one open run per seat task", () => {
+  const r1 = V("TaskStarted", seatStart);
+  const r2 = { ...seatStart, run: "r2" };
+  assert.match(startCheck("TaskStarted", r2, [seatAdded, r1]) ?? "OK", /already has an open run "?G3\.SEAT\/r1"?; end it first: RunEnded status=done note=relabelled.*RunLost/);
+  assert.equal(startCheck("TaskStarted", r2, [seatAdded, r1, V("RunEnded", { task: SEAT_ID, run: "r1", status: "done", note: "relabelled" })]), null);
+  assert.equal(startCheck("TaskStarted", r2, [seatAdded, r1, V("RunLost", { task: SEAT_ID, run: "r1" })]), null);
+  assert.match(startCheck("TaskStarted", seatStart, [seatAdded, r1]) ?? "OK", /already open/);
+});
+
+test("seat rule 5: a seat's agent must be a full UUID (a warning rule, like agent runs)", () => {
+  assert.match(runDataRules("TaskStarted", { ...seatStart, agent: "w" })[0] ?? "OK", /full Paseo agent id/);
+  assert.deepEqual(runDataRules("TaskStarted", seatStart), []);
+  assert.deepEqual(runDataRules("TaskStarted", { ...seatStart, runner: "job", agent: "w" }), []);
+  const ended = [V("TaskStarted", { ...seatStart, agent: "w" })];
+  assert.match(runDataRules("RunEnded", { task: SEAT_ID, run: "r1", status: "done", agent: "w" }, ended)[0] ?? "OK", /full Paseo agent id/);
+});
+
+test("seat rule 7: a seat task only starts and ends runs", () => {
+  for (const ev of ["TaskReady", "TaskWaiting", "TaskDone", "TaskFailed", "PlanningMiss"]) {
+    assert.match(seatTaskCheck(ev, { task: SEAT_ID }, []) ?? "OK", /only starts and ends runs; cancel it with TaskCancelled/);
+    assert.match(startCheck(ev, { task: SEAT_ID }, []) ?? "OK", /seat task/);
+  }
+  assert.equal(seatTaskCheck("TaskCancelled", { task: SEAT_ID }, []), null);
+  assert.equal(seatTaskCheck("TaskDone", { task: "G3.T1" }, []), null);
+  assert.equal(seatTaskCheck("TaskAdded", { task: SEAT_ID, goal: "G3" }, []), null);
+  for (const k of ["deps", "produces", "cap_runs"]) assert.match(seatTaskCheck("TaskAdded", { task: SEAT_ID, goal: "G3", [k]: k === "cap_runs" ? 1 : k === "deps" ? [] : {} }, []) ?? "OK", new RegExp(`d\\.${k}`));
 });

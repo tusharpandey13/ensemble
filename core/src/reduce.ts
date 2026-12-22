@@ -34,13 +34,16 @@ export type Task = {
   produces?: Obj; origin?: string; capRuns?: number;
   legacy?: boolean; // the line that last set the task's state had no v
   runLine?: number; // line of the latest TaskStarted
+  runner?: string; // runner of the latest TaskStarted
 };
 export type Run = {
   key: string; task: string; run: string; open: boolean; ts: string; line?: number; // line: the TaskStarted line
   agent?: string; budget_min?: number; endTs?: string; endEv?: string; status?: string;
   exit?: number; tests?: { passed: number; failed: number }; cost?: number;
   task_class?: string; model?: string; effort?: string; skill?: string; brief?: string; skill_hash?: string; brief_hash?: string; // from TaskStarted
-  runner?: string; // TaskStarted: agent (default), owner, job, sitting or backend
+  runner?: string; // TaskStarted: agent (default), owner, job, sitting, backend or seat
+  note?: string; // RunEnded or RunLost: the free-text note (a seat relabel ends with note "relabelled")
+  prevAgent?: string; // seat TaskStarted: the agent of the latest earlier run of the same task
   model_reason?: string; // TaskStarted: why a limited class runs on opus
   session?: string; api_ms?: number; tokens?: Obj; lines?: Obj; cost_missing?: boolean; cost_partial?: boolean; session_shared?: boolean; // from RunEnded
 };
@@ -288,10 +291,17 @@ export function reduce(lines: string[]): State {
       case "TaskStarted": {
         const st = setTask(d.task, "running", ts);
         if (st) st.runLine = n;
+        if (st) st.runner = str(d.runner);
         if (st && isObj(d.produces)) st.produces = d.produces;
         if (typeof d.task === "string" && typeof d.run === "string") {
           const key = `${d.task}/${d.run}`;
-          s.runs[key] = { key, task: d.task, run: d.run, open: true, ts, line: n, agent: str(d.agent), runner: str(d.runner), model_reason: str(d.model_reason), budget_min: num(d.budget_min), task_class: str(d.task_class), model: str(d.model), effort: str(d.effort), skill: str(d.skill), brief: str(d.brief), skill_hash: str(d.skill_hash), brief_hash: str(d.brief_hash) };
+          // A seat run records the agent of the latest earlier run of the same task.
+          let prevAgent: string | undefined;
+          if (d.runner === "seat") {
+            let best = -1;
+            for (const r of Object.values(s.runs)) if (r.task === d.task && r.key !== key && (r.line ?? 0) > best) { best = r.line ?? 0; prevAgent = r.agent; }
+          }
+          s.runs[key] = { prevAgent,key, task: d.task, run: d.run, open: true, ts, line: n, agent: str(d.agent), runner: str(d.runner), model_reason: str(d.model_reason), budget_min: num(d.budget_min), task_class: str(d.task_class), model: str(d.model), effort: str(d.effort), skill: str(d.skill), brief: str(d.brief), skill_hash: str(d.skill_hash), brief_hash: str(d.brief_hash) };
         }
         return;
       }
@@ -310,6 +320,7 @@ export function reduce(lines: string[]): State {
         const key = `${d.task}/${d.run}`;
         const r = (s.runs[key] ??= { key, task: d.task, run: d.run, open: true, ts });
         r.open = false; r.endTs = ts; r.endEv = ev; r.status = str(d.status);
+        if (typeof d.note === "string") r.note = d.note;
         if (ev === "RunEnded") {
           r.exit = num(d.exit); r.cost = num(d.cost);
           r.session = str(d.session); r.api_ms = num(d.api_ms);
@@ -387,6 +398,9 @@ export function reduce(lines: string[]): State {
 
   return s;
 }
+
+/** A standing coordinator seat, never goal work. The one test every goal-work check and wake uses. */
+export function isSeat(x: { runner?: string } | undefined): boolean { return x?.runner === "seat"; }
 
 /** Is the goal held now: a hold on its id (`G4` or the platform's spelling `goal:G4`) or on `all` that has not reached its end. */
 export function isHeld(state: State, goal: string, nowMs: number): boolean {

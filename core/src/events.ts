@@ -52,7 +52,9 @@ export function sideOf(by: unknown): Side | null {
 export const TASK_CLASSES = ["build", "fix", "research", "review", "mechanical", "other"];
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 /** Who runs a task: a Paseo agent (the default, id = full UUID), or something with no agent id (free-text id). */
-export const RUNNERS = ["agent", "owner", "job", "sitting", "backend"];
+export const RUNNERS = ["agent", "owner", "job", "sitting", "backend", "seat"];
+/** The task suffix of a standing seat: the seat task of goal G3 is `G3.SEAT`. */
+export const SEAT = "SEAT";
 export const RE_UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 /** Set by code only. On TaskStarted: the fields copied from the seal (arm and p_arm are never on any line). On RunEnded: the numbers read from the transcript. */
 export const CODE_ONLY: { [ev: string]: string[] } = {
@@ -456,7 +458,8 @@ export function runDataRules(name: string, d: Obj, lines: string[] = []): string
   if ((name === "TaskStarted" || name === "RunEnded") && has(d, "agent") && !(typeof d.agent === "string" && RE_UUID.test(d.agent))) {
     // A non-agent runner names itself in free text. RunEnded takes the runner of its run's TaskStarted.
     const runner = name === "TaskStarted" ? d.runner : startedRunner(d, lines);
-    if (runner === undefined || runner === "agent") out.push(`d.agent: must be the full Paseo agent id (36-char UUID), got ${quote(d.agent)}; a run with no agent takes "runner":"${RUNNERS.slice(1).join("|")}"`);
+    // A seat's agent is a Paseo agent too, so it takes the same rule as an agent run.
+    if (runner === undefined || runner === "agent" || runner === "seat") out.push(`d.agent: must be the full Paseo agent id (36-char UUID), got ${quote(d.agent)}; a run with no agent takes "runner":"${RUNNERS.slice(1).filter((r) => r !== "seat").join("|")}"`);
   }
   if (name === "TaskStarted") {
     for (const k of ["skill", "brief"]) if (has(d, `${k}_hash`) && !has(d, k)) out.push(`d.${k}_hash: give d.${k} (the path) and let the tool compute the hash; a hash alone is self-declared`);
@@ -580,22 +583,63 @@ export function crossCheck(name: string, d: Obj, lines: string[]): string | null
 }
 
 /** TaskStarted needs the ledger: the task was added (TaskAdded on a `v` line), or only legacy lines name it; and the same task+run is not already open. */
-export function startCheck(name: string, d: Obj, lines: string[]): string | null {
+export function startCheck(name: string, d: Obj, lines: string[], dir?: string): string | null {
+  const seatEv = seatTaskCheck(name, d, lines);
+  if (seatEv) return seatEv;
   if (name !== "TaskStarted" || typeof d.task !== "string") return null;
   let added = false;
   let legacySeen = false;
   let open = false;
+  let addedGoal: unknown;
+  const openRuns = new Set<string>(); // every run of this task that is open (for the one-open-seat-run rule)
   for (const raw of lines) {
     let o: unknown;
     try { o = JSON.parse(raw); } catch { continue; }
     if (!isObj(o) || !isObj(o.d) || o.d.task !== d.task) continue;
     if (!("v" in o)) { legacySeen = true; continue; }
-    if (o.ev === "TaskAdded") added = true;
-    else if (o.ev === "TaskStarted" && o.d.run === d.run) open = true;
-    else if (["RunEnded", "RunLost", "RunError", "RunStopped"].includes(String(o.ev)) && o.d.run === d.run) open = false;
+    if (o.ev === "TaskAdded") { added = true; addedGoal = o.d.goal; }
+    else if (o.ev === "TaskStarted") { openRuns.add(String(o.d.run)); if (o.d.run === d.run) open = true; }
+    else if (["RunEnded", "RunLost", "RunError", "RunStopped"].includes(String(o.ev)) && typeof o.d.run === "string") { openRuns.delete(o.d.run); if (o.d.run === d.run) open = false; }
   }
   if (open) return `d.run: ${quote(`${d.task}/${d.run}`)} is already open (TaskStarted without a RunEnded, RunLost, RunError or RunStopped); use a new run id`;
   if (!added && !legacySeen) return `d.task: ${quote(d.task)} has no TaskAdded in the ledger; append TaskAdded for it first`;
+  const isSeatTask = d.task.endsWith(`.${SEAT}`);
+  if (isSeatTask && d.runner !== "seat") return `d.runner: ${quote(d.task)} is a seat task (it ends .${SEAT}); it can be started only with "runner":"seat"`;
+  if (d.runner === "seat") {
+    const m = RE_SEAT_TASK.exec(d.task);
+    if (!m) return `d.task: a seat run needs a task id of the form G<n>.${SEAT}, got ${quote(d.task)}`;
+    if (addedGoal !== m[1]) return `d.task: ${quote(d.task)} needs a TaskAdded whose goal is ${quote(m[1])} in the ledger, got ${added ? quote(addedGoal) : "none"}`;
+    const bad = seatBriefProblem(d.brief, dir);
+    if (bad) return bad;
+    if (openRuns.size > 0) {
+      const other = [...openRuns][0];
+      return `d.run: seat task ${quote(d.task)} already has an open run ${quote(`${d.task}/${other}`)}; end it first: RunEnded status=done note=relabelled (brief change) or RunLost (agent gone)`;
+    }
+  }
+  return null;
+}
+
+const RE_SEAT_TASK = new RegExp(`^(G\\d+)\\.${SEAT}$`);
+
+/** A seat's brief must be a path inside ENS_DIR itself (not a configured root): relative without "..", or absolute under `dir` when the caller gave it. */
+function seatBriefProblem(brief: unknown, dir?: string): string | null {
+  if (typeof brief !== "string" || brief === "") return `d.brief: a seat run needs brief, the path of its brief file inside ENS_DIR`;
+  if (brief.includes("\0")) return `d.brief: must not contain a NUL byte`;
+  let rel = brief;
+  if (brief.startsWith("/")) {
+    const base = dir?.replace(/\/+$/, "");
+    if (!base || !brief.startsWith(base + "/")) return `d.brief: a seat's brief must be a path inside ENS_DIR (a relative path, or an absolute one under it), got ${quote(brief)}`;
+    rel = brief.slice(base.length + 1);
+  }
+  if (rel.split("/").includes("..")) return `d.brief: a seat's brief must stay inside ENS_DIR itself, not use "..", got ${quote(brief)}`;
+  return null;
+}
+
+/** A seat task only starts and ends runs: no ready, wait, done, fail or miss, and no deps, produces or cap_runs. Needs no ledger. */
+export function seatTaskCheck(name: string, d: Obj, _lines: string[]): string | null {
+  if (typeof d.task !== "string" || !d.task.endsWith(`.${SEAT}`)) return null;
+  if (["TaskReady", "TaskWaiting", "TaskDone", "TaskFailed", "PlanningMiss"].includes(name)) return `d.task: ${quote(d.task)} is a seat task; a seat task only starts and ends runs; cancel it with TaskCancelled`;
+  if (name === "TaskAdded") for (const k of ["deps", "produces", "cap_runs"]) if (has(d, k)) return `d.${k}: a seat task (${quote(d.task)}) takes no deps, produces or cap_runs`;
   return null;
 }
 
