@@ -26,6 +26,17 @@ description: Write the ensemble ledger and read derived views with the `ens` com
 
 Never put `ts` or a leading clock time ("10:30 ...") in `d`, `why`, `note`, `text` or `what`: the tool stamps times.
 
+## Default procedure (owner, ledger 4029, 22-Dec)
+
+The standing way of working; where an older line sets a wait, window, shadow period or critic order, this wins. Full text: the `ens-lead`, `ens-backend` and `ens-worker` skills.
+
+1. No process waits; slots back to back, and independent changes share a slot; no ship windows, no shadow periods, no staged rollouts by default: go to full with a ready kill switch and an after-proof; spawns are paced only by the memory gate.
+2. Critics run in parallel with tests, never after. Sonnet critic for ordinary changes; Opus only for the security floor, the stamper, secrets and root. A failed critic returns a fix list, and the re-review covers only the delta.
+3. Cost first: a diagnosed cost leak is fixed the same day; the cheapest model that can do the job; notifyOnFinish false, no bare acks, report only to your parent, no status asks, one batched message per milestone, and the bus once it's live.
+4. Unchanged: the security floor and hooks, owner taps for root, deploys and secrets, and never bypassing a check. A blocking rule gets a one-line change plus its tap.
+
+Messages: send one only if the receiver must ACT on it (do a step, give a tap or go, change its plan). No "recorded", "noted", "DONE", "handoff committed", "waiting for X", echoes or unasked status; state goes in the handoff file. To the CEO only: owner tap or install lines, a milestone LIVE or FAILED in one line, or a blocker that needs the owner. Workers report in the result file only.
+
 ## Model policy: Sonnet first
 
 - Workers start on Sonnet (or Haiku). A run on an Opus model with `task_class` `build`, `fix`, `research` or `mechanical` needs one of: a `model_reason` on `TaskStarted` (`"model_reason":"<why, at most 200 characters>"`) or `--model-reason "<why>"` on `ens seal-brief`, or an earlier run of the same task that failed on Sonnet or Haiku (`RunEnded` `failed` or `needs_*`, `RunLost`, `RunError`). An Opus run after a Sonnet success is still limited. Design, critic, judge and review work (`review`, `other`) keeps Opus with no reason; so do runs with a `runner` other than `agent`.

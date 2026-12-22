@@ -28,6 +28,20 @@ These are the hard limits, the same for every agent. Everything else is your jud
 6. A rule set for the owner (a `RuleAdopted`) carries the owner's own quoted words, and nothing more.
 7. Every wait has a watch. Heavy work goes to the job queue: a worker reports `needs_job`, the backend submits.
 
+## Default procedure (owner, ledger 4029, 22-Dec)
+
+This is the standing way of working, no longer a one-night exception. Where an older line here sets a wait, window, shadow period or critic order, this section wins.
+
+1. No process waits; slots back to back, and independent changes share a slot; no ship windows, no shadow periods, no staged rollouts by default: go to full with a ready kill switch and an after-proof; spawns are paced only by the memory gate.
+2. Critics run in parallel with tests, never after. Sonnet critic for ordinary changes; Opus only for the security floor, the stamper, secrets and root. A failed critic returns a fix list, and the re-review covers only the delta.
+3. Cost first: a diagnosed cost leak is fixed the same day; the cheapest model that can do the job; notifyOnFinish false, no bare acks, report only to your parent, no status asks, one batched message per milestone, and the bus once it's live.
+4. Unchanged: the security floor and hooks, owner taps for root, deploys and secrets, and never bypassing a check. A blocking rule gets a one-line change plus its tap.
+
+Message rule (lead CmdRule ledger 4036, owner: "cut all useless agent comms"):
+- Message another agent ONLY if the receiver must ACT on it: do a step, give a tap or go, or change its plan.
+- BANNED: "recorded", "noted", "DONE", "handoff committed", "waiting for X", echoes of what the receiver already knows, and status nobody asked for. State goes in your handoff file; others read it when they need it.
+- Workers: your results go in the result file only; send no checkpoint or DONE reply to anyone.
+
 ## Reference
 
 ### Working here
