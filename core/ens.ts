@@ -9,6 +9,8 @@ import type { Run, State } from "./src/reduce.ts";
 import { check, filesToStat, needsPins } from "./src/check.ts";
 import type { Facts } from "./src/check.ts";
 import { board } from "./src/board.ts";
+import { handoffSizes } from "./src/handoff.ts";
+import { status, statusText } from "./src/status.ts";
 import { focus, goalOfTask, rankText, score } from "./src/priority.ts";
 import { alarmSet, nextDeadline } from "./src/alarms.ts";
 import { AGENT_STATUSES, wakes } from "./src/wakes.ts";
@@ -32,6 +34,7 @@ const USAGE = `usage:
   ens state [--json]
   ens check [--json] [--run-minutes N] [--unsent-minutes N] [--since <ISO time of the previous check>]
   ens board [--write]
+  ens status [--json]   (one screen, at most 20 lines: goals, running runs, owner items, holds, check errors, last outcome; read-only)
   ens report models [--since <ISO time with offset>] [--json]   (runs per task_class x model family, from the ledger; read-only)
   ens rank [--json]
   ens focus --agent <leader|backend|backend:Gn>
@@ -46,7 +49,7 @@ const USAGE = `usage:
   ens append --help | ens append <Event> --help   (events, writers, fields)
   common: [--dir <path>]   (else $ENS_DIR; there is no fallback to the current directory)`;
 
-const COMMANDS = ["append", "seal-brief", "init", "verify", "state", "check", "board", "report", "rank", "next-deadline", "wakes", "digest", "focus", "lineage", "respawn", "pause-clear", "resume-clear", "kill", "seed", "ingest-lineage"];
+const COMMANDS = ["append", "seal-brief", "init", "verify", "state", "check", "board", "status", "report", "rank", "next-deadline", "wakes", "digest", "focus", "lineage", "respawn", "pause-clear", "resume-clear", "kill", "seed", "ingest-lineage"];
 
 class Usage extends Error {}
 
@@ -125,7 +128,9 @@ function load(dir: string, runMinutes?: number, unsentMinutes?: number, since?: 
   const paths = filesToStat(state);
   const cfg = paths.length > 0 || needsPins(state) || state.prio.used || needsOthers(state) ? readConfig(dir) : null;
   for (const p of paths) files[p] = statFile(dir, p, cfg);
-  const facts: Facts = { now: nowMs === undefined ? nowIso() : nowIso(new Date(nowMs)), runMinutes, unsentMinutes, files, pins: needsPins(state) ? readPinsFile(cfg) : null, pinsPath: cfg?.pins, tauHours: cfg?.tau_hours, prioritizer: modeOf(dir, cfg), since, ...otherLedgers(dir, state, cfg, retry) };
+  let handoffs: { [p: string]: number } = {};
+  try { handoffs = handoffSizes(dir, (cfg ?? readConfig(dir))?.roots ?? []); } catch { handoffs = handoffSizes(dir, []); }
+  const facts: Facts = { handoffs, now: nowMs === undefined ? nowIso() : nowIso(new Date(nowMs)), runMinutes, unsentMinutes, files, pins: needsPins(state) ? readPinsFile(cfg) : null, pinsPath: cfg?.pins, tauHours: cfg?.tau_hours, prioritizer: modeOf(dir, cfg), since, ...otherLedgers(dir, state, cfg, retry) };
   return { lines, state, facts, anomalies: check(state, facts) };
 }
 
@@ -405,6 +410,13 @@ function main(argv: string[]): number {
       const text = board(state, anomalies, facts.now, facts.prioritizer === "enforce", facts.tree, facts.tauHours);
       if (opt.write) writeBoard(dir, text);
       else out(text);
+      return 0;
+    }
+    case "status": {
+      const { state, facts, anomalies } = load(dir);
+      const rk = score(state, facts.now, { tauHours: facts.tauHours, tree: facts.tree, neglectHours: facts.tree ? neglectOverrides(state, facts.tree, parseTs(facts.now) ?? 0) : undefined });
+      const st = status(state, anomalies, facts.now, rk);
+      out(opt.json ? JSON.stringify(st) : statusText(st));
       return 0;
     }
     case "rank": {

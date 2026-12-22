@@ -22,7 +22,10 @@ export type Facts = {
   since?: number; // ms of the previous check, when the caller knows it: a wake is due only if it fell after it
   tree?: Tree; // the sub-ledgers of this ledger's program goals, read by the caller
   remote?: { [ledger: string]: State | null }; // ledgers that item waits point at, by ENS_DIR; null when unreadable
+  handoffs?: { [path: string]: number }; // handoff files found by the caller and their sizes in bytes
 };
+
+import { HANDOFF_CAP_BYTES } from "./handoff.ts";
 
 const MIN = 60_000;
 const OPEN_TASK = ["added", "ready", "running", "waiting"];
@@ -390,6 +393,10 @@ export function check(state: State, facts: Facts): Anomaly[] {
     if (it.state === "sent" && sent !== null && nowMs - sent > 24 * 60 * MIN) add("warn", "old-item", it.id, `sent ${Math.floor((nowMs - sent) / (60 * MIN))} h ago, still open`);
   }
   for (const b of state.backwards) add("warn", "time-backwards", `line:${b.line}`, `${b.ts} is earlier than the line before (${b.prev})`);
+
+  for (const [p, n] of Object.entries(facts.handoffs ?? {})) {
+    if (n > HANDOFF_CAP_BYTES) add("warn", "handoff_size", p, `${n} bytes, over the ${HANDOFF_CAP_BYTES} byte cap (about 5,000 tokens): cut it to the current state`);
+  }
 
   const rankOf = (v: Anomaly["severity"]) => (v === "alarm" ? 0 : v === "error" ? 1 : 2);
   return out.sort((a, b) => rankOf(a.severity) - rankOf(b.severity));

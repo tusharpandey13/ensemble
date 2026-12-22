@@ -32,6 +32,8 @@ A safe point is one where nothing is half-done in your head: work is handed off,
 
 Then end the turn. Don't send a message or call a tool after `compact-me`.
 
+Keep the handoff file under 20,000 bytes (about 5,000 tokens): `ens check` warns `handoff_size` above it, so cut it to the current state.
+
 Code checks the claim. It refuses, and tells you why, if:
 - a message arrived after your safe point;
 - a child agent has no open `child` note or ledger run;
