@@ -18,6 +18,7 @@ import type { Tree } from "./src/tree.ts";
 import { inGoalTree, ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
 import { AppendRefused, LedgerError, logRefusal, NothingToWrite, appendLine, readConfinedText, readLineageLog, readResultFile, saveLineageCursor, confined, hashConfined, initLedger, ignoreAnchor, anchorNote, readActiveText, readCostState, readFloors, nowIso, parseNow, prioMode, modelMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
 import type { SeatHandoff as SeatHandoffArg } from "./src/lineage.ts";
+import { redactSecrets } from "./src/secrets.ts";
 import { CONTROL, SEAT_CAP, SEED_CAP, SEED_LEDGER_LINES, composeSeatSeed, composeSeed, hasStarted, lineageCross, lineageRows, lineageShow, openRequests, skillName, splitLineage, startedLine } from "./src/lineage.ts";
 import { REASON_MAX, missingRunFields, modelPolicyBreach, modelReport, reasonOk, modelReportText, policyHint } from "./src/models.ts";
 import { ARMS, AlreadySealed, MARKER, RE_PLANTED_ITEM, decide, fill, findSeal, insertion, parseActive, runOk, scopesActive, seals, sha256, startSealCheck, taskOk } from "./src/seal.ts";
@@ -887,13 +888,32 @@ function seatSeed(dir: string, a: SeatArgs): number {
   const prevAgent = thisRun?.prevAgent ?? prevRun?.agent;
   const prev = prevAgent ? `${prevAgent}${prevRun ? ` (${prevRun.run} ${prevRun.endEv ? `ended ${prevRun.endEv}` : "is still open"})` : ""}` : undefined;
 
+  // Secret scan (agent-state SPEC §11.3): the same patterns as awt's emit. A hit is replaced by [secret removed] and alarmed on stderr
+  // (section and row number or byte offset, never the secret); the ledger is not written, and the exit code stays 0.
+  const alarm = (section: string, where: number) => process.stderr.write(`ens: alarm secret-in-seed ${section} ${where}\n`);
+  const scrub = (section: string, s: string, where: number): string => {
+    const r = redactSecrets(s);
+    for (const _ of r.hits) alarm(section, where);
+    return r.text;
+  };
+  const scrubRows = (section: string, rows: string[]) => rows.map((r, i) => scrub(section, r, i + 1));
+  const scrubbedHold = hold === undefined ? undefined : scrub("wakes", hold, 1);
+  let unit = 0;
+  const scrubbedOpen = open.map((b) => ({ ...b, line: scrub("open", b.line, ++unit), rows: b.rows.map((r) => scrub("open", r, ++unit)) }));
+  let scrubbedHandoff = handoff;
+  if ("text" in handoff) {
+    const r = redactSecrets(handoff.text);
+    for (const h of r.hits) alarm("handoff", h.offset);
+    scrubbedHandoff = { ...handoff, text: r.text };
+  }
+
   const seedOut = composeSeatSeed({
     role: skillName(typeof a.started.skill === "string" ? a.started.skill : undefined, true),
     rules: a.cfg?.seed_rules_ref,
     brief: a.brief,
     instance: `${a.lineage}#${a.n}`,
     seat: a.lineage, seatRole: role, goals, ledger: real, at: now, prev,
-    wakesRole: role, wakeRows, hold, open, handoff, recent,
+    wakesRole: role, wakeRows: scrubRows("wakes", wakeRows), hold: scrubbedHold, open: scrubbedOpen, handoff: scrubbedHandoff, recent: scrubRows("recent", recent),
   });
   if (!seedOut) throw new LedgerError(`seed failed: the stable part (role, rules and brief) is over the ${SEAT_CAP}-byte cap`);
   process.stdout.write(seedOut.text);
