@@ -96,7 +96,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   PriorityReviewed: B({ goal: "goal", outcome: "e:next_step|rate_changed|shelved|owner_item", why: "s+", cmd_ts: "s" }, { what: "s", agent: "agent", item: "item" }),
   OwnerItemQueued: B(
     { item: "item", kind: "e:identity|decision|secret|manual", title: "s", place: "s", minutes: "n" },
-    { goal: "s", task: "task", why_you: "s", options: "o", recommended: "s", blocks: "s", check: "s", preflight: "s", command: "s", class: "e:" + OWNER_CLASSES.join("|"), for: "for" },
+    { goal: "s", task: "task", why_you: "s", options: "o", recommended: "s", blocks: "s", check: "s", preflight: "s", command: "s", tap: "s", class: "e:" + OWNER_CLASSES.join("|"), for: "for" },
   ),
   OwnerItemSent: B({ item: "item" }, { sitting: "s" }),
   OwnerItemAnswered: B({ item: "item" }, { choice: "s", answer: "s", cmd_ts: "s", decided: "s" }),
@@ -452,6 +452,18 @@ export function ownerItemRules(name: string, d: Obj): string | null {
   if (!has(d, "class")) return `d.class: required (one of ${OWNER_CLASSES.join("|")}); an owner item is only for what only the owner can give`;
   if (has(d, "for") && !has(d, "goal")) return "d.goal: an item with for needs goal, the program goal of this ledger it holds up";
   return null;
+}
+
+/**
+ * owner_cards rule: an owner item with a shell `command` outside kind/class identity or physical is a shell card the owner
+ * should not get; it goes through the sha-pinned tap route (`tap` = the route's id). Returns a message or null.
+ */
+export function ownerCardRule(name: string, d: Obj): string | null {
+  if (name !== "OwnerItemQueued" || !has(d, "command")) return null;
+  const exempt = (v: unknown) => v === "identity" || v === "physical";
+  // class decides when present, so kind "identity" cannot carry a root/host command past the rule (critic r1)
+  if (has(d, "class") ? exempt(d.class) : exempt(d.kind)) return null;
+  return 'owner cards: d.command is a shell line for the owner; owner shell cards are only for identity, 2FA and physical presence. Route it through the tap route: give "tap" (the route\'s id) instead of "command"';
 }
 
 /**

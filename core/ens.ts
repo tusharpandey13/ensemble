@@ -1,5 +1,5 @@
 // ens CLI: argument parsing, exit codes, nothing else.
-import { INGESTED, RE_UUID, TASK_CLASSES, itemIdsSeen, nextItemId, buildLine, crossCheck, endCheck, runDataRules, CODE_ONLY, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, parseTs, quote, validateEvent, ownerItemRules, waitFilePaths, waitLedgers, waitPins } from "./src/events.ts";
+import { INGESTED, RE_UUID, TASK_CLASSES, itemIdsSeen, nextItemId, buildLine, crossCheck, endCheck, runDataRules, CODE_ONLY, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, parseTs, quote, validateEvent, ownerItemRules, ownerCardRule, waitFilePaths, waitLedgers, waitPins } from "./src/events.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { digest, digestText, summarize } from "./src/digest.ts";
@@ -16,7 +16,7 @@ import type { Agents } from "./src/wakes.ts";
 import { loadTree, neglectOverrides } from "./src/tree.ts";
 import type { Tree } from "./src/tree.ts";
 import { inGoalTree, ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
-import { AppendRefused, LedgerError, logRefusal, NothingToWrite, appendLine, readConfinedText, readLineageLog, readResultFile, saveLineageCursor, confined, hashConfined, initLedger, ignoreAnchor, anchorNote, readActiveText, readCostState, readFloors, nowIso, parseNow, prioMode, modelMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
+import { AppendRefused, LedgerError, logRefusal, NothingToWrite, appendLine, readConfinedText, readLineageLog, readResultFile, saveLineageCursor, confined, hashConfined, initLedger, ignoreAnchor, anchorNote, readActiveText, readCostState, readFloors, nowIso, parseNow, prioMode, modelMode, cardsMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
 import type { SeatHandoff as SeatHandoffArg } from "./src/lineage.ts";
 import { redactSecrets } from "./src/secrets.ts";
 import { CONTROL, SEAT_CAP, SEED_CAP, SEED_LEDGER_LINES, composeSeatSeed, composeSeed, hasStarted, lineageCross, lineageRows, lineageShow, openRequests, skillName, splitLineage, startedLine } from "./src/lineage.ts";
@@ -231,6 +231,12 @@ function main(argv: string[]): number {
         rules.push(...runDataRules(pos[0], d, pos[0] === "RunEnded" ? readLines(dir) : []));
         if (rules.length > 0 && mode === "enforce") return reject(rules[0]);
         for (const rule of rules) process.stderr.write(`ens: warning: ${rule} (the line is written; set "prioritizer":"enforce" in ens.config.json to reject it)\n`);
+      }
+      const cm = cardsMode(cfg);
+      if (cm !== "off") {
+        const cr = ownerCardRule(pos[0], d);
+        if (cr && cm === "enforce") return reject(cr);
+        if (cr) process.stderr.write(`ens: warning: ${cr} (the line is written; set "owner_cards":"enforce" in ens.config.json to reject it)\n`);
       }
       for (const p of waitFilePaths(d.on)) {
         if (!confined(dir, p, cfg)) return reject(`d.on.file: must stay inside ENS_DIR or a root listed in ENS_DIR/ens.config.json, got ${quote(p)}`);
