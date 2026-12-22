@@ -18,7 +18,9 @@ function raw(...lines: string[]): string {
 const wakesWith = (d: string, agents: object) => {
   const r = spawnSync(ENS, ["wakes", "--json", "--agents", "-"], { env: { ...process.env, ENS_DIR: d }, input: JSON.stringify(agents), encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
-  return JSON.parse(r.stdout);
+  // Only the seat-lost wakes are under test; the goal's own no-outcome alarm (the fixture's GoalAdded is 11 h old) is not.
+  const o = JSON.parse(r.stdout);
+  return { ...o, wakes: o.wakes.filter((w: { kind: string }) => w.kind === "seat-lost") };
 };
 
 /** G3 with a running task of its own, an owner line, and a seat task whose r1 has been open for 10 hours. The backend wrote 1 minute ago. */
