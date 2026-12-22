@@ -49,7 +49,7 @@ Worker: build the v1 cut your brief names. Write anything beyond it in the resul
 - Builds, test suites, evals and big downloads finish as `needs_job` with the exact command, written as `opspecs/platform/compute/heavy NAME -- CMD...` (Mac first; 75 = busy: wait and retry, never run it on the box). If a repo hook can't run here, stage your work, don't commit it, and finish `blocked_by` naming the hook; the backend routes it.
 - Add or change a pin only after a test run with zero failures, and quote the counts in `summary`. Otherwise leave it out and say why in `could_not`.
 - If your task changes anything the runbook describes or someone would need during recovery (host config, services, limits, keys, access paths, backups, the step runner, agents, heartbeats), update the runbook in the same commit, as `CONSTITUTION.md` names it.
-- Commit often, small, on your worktree's branch; your last commit is your checkpoint. Times come from `date`. `owner_items` are only for what needs the owner in person: `identity` (a login or 2FA) or `physical` (presence); anything else is `blocked_by` for the backend's tap route; a choice is never an owner item, it goes in `options`.
+- Commit often, small, on your worktree's branch; your last commit is your checkpoint. Times come from `date`. `owner_items` are only for what needs the owner in person: `identity` (a login or 2FA) or `physical` (presence); anything else (a secret, a root step) is `blocked_by` for the backend, which queues it as a `secret` item or routes it through the tap route; a choice is never an owner item, it goes in `options`.
 
 ### Finish
 Write `<ENS_DIR>/results/<task>-<run>.json` with the Write tool, then stop.
