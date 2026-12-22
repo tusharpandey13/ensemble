@@ -4,15 +4,16 @@ PY=python3
 HERE="$(cd "$(dirname "$0")" && pwd)"
 HOOK="${1:-$HERE/msg-thrift.py}"
 D="$(mktemp -d "${TMPDIR:-/tmp}/msgthrift.XXXXXX")"
+trap 'rm -rf "$D"' EXIT
 mkdir -p "$D/agents/ws"
-export ENS_AGENTS_DIR="$D/agents"
+AG="$D/agents"
 LEAD=11111111-1111-1111-1111-111111111111
 WORK=22222222-2222-2222-2222-222222222222
 echo '{"labels":{"ens.role":"lead"}}' >"$D/agents/ws/$LEAD.json"
 echo '{"labels":{"ens.role":"worker"}}' >"$D/agents/$WORK.json"
 miss=0; pass=0
 # verdict TOOL JSONINPUT [AGENTID]
-verdict() { local out; out=$(printf '%s' "$2" | PASEO_AGENT_ID="$3" $PY -I -S "$HOOK" 2>/dev/null); local rc=$?
+verdict() { local out; out=$(printf '%s' "$2" | PASEO_AGENT_ID="$3" $PY -I -S "$HOOK" "$AG" 2>/dev/null); local rc=$?
   local r=allow; [[ $out == *'"permissionDecision": "deny"'* ]] && r=deny; [[ $rc != 0 ]] && r="rc$rc"
   [[ $out == *updatedInput* ]] && r=updatedInput; echo "$r"; }
 mk() { $PY -c 'import json,sys;print(json.dumps({"tool_name":sys.argv[1],"tool_input":json.loads(sys.argv[2])}))' "$1" "$2"; }
@@ -35,11 +36,16 @@ t allow "create_agent false" $C '{"initialPrompt":"do the thing","notifyOnFinish
 t deny  "create_agent absent" $C '{"initialPrompt":"do the thing"}' $WORK
 t allow "create_agent [notify]" $C '{"initialPrompt":"[notify] x","notifyOnFinish":true}' $WORK
 t allow "create_agent true from lead" $C '{"initialPrompt":"do the thing","notifyOnFinish":true}' $LEAD
+t allow "regression: ALARM line 1, non-coordinator, absent" $S '{"agentId":"x","prompt":"ALARM disk full"}' $WORK
+t allow "regression: urgent line 1, absent" $C '{"initialPrompt":"urgent: do the thing"}' $WORK
+t allow "regression: notifyOnFinish string false" $S '{"agentId":"x","prompt":"[agent] go build it","notifyOnFinish":"false"}' $WORK
+t allow "regression: notifyOnFinish string False" $C '{"initialPrompt":"do the thing","notifyOnFinish":"False"}' $WORK
+t deny  "string true from worker" $S '{"agentId":"x","prompt":"[agent] go build it","notifyOnFinish":"true"}' $WORK
 t allow "other tool ignored" Bash '{"command":"ls"}' $WORK
 echo "# M3 bare acks (notifyOnFinish false in all)"
-for p in "noted" "[agent] ack" "[agent]" "[agent]   " "Thanks, received." "OK" "[agent] got it, thank you" "will do" "roger. understood"; do
+for p in "noted" "[agent] ack" "[agent]" "[agent]   " "Thanks, received." "[agent] got it, thank you" "will do" "roger. noted" "[agent] !!!" "..."; do
   t deny "ack: $p" $S "$($PY -c 'import json,sys;print(json.dumps({"agentId":"x","prompt":sys.argv[1],"notifyOnFinish":False}))' "$p")" $WORK; done
-for p in "DONE: sha 1a2b3c4d, 12/12 pass" "ok, run it" "noted, but why?" "[agent] noted, see /tmp/x" "[agent] ok CH-20261222-42" "got it, F-12 is next" \
+for p in "ok" "okay" "OK" "ok." "Understood" "done" "Done!" "[agent] done." "🚨" "🚨🚨🚨" "⚠️" "[agent] 🚨" "DONE: sha 1a2b3c4d, 12/12 pass" "ok, run it" "noted, but why?" "[agent] noted, see /tmp/x" "[agent] ok CH-20261222-42" "got it, F-12 is next" \
   "[agent] noted, bus is down" "ALARM noted" "urgent ok" "[notify] ok" "approved" "thanks, ship it" "blocked on the gate" \
   "ack, then some longer text that goes on well past the one hundred and twenty character limit so it must never count as a bare acknowledgement"; do
   t allow "real: $p" $S "$($PY -c 'import json,sys;print(json.dumps({"agentId":"x","prompt":sys.argv[1],"notifyOnFinish":False}))' "$p")" $WORK; done
@@ -49,7 +55,7 @@ r=$(printf 'not json' | PASEO_AGENT_ID=$WORK $PY -I -S "$HOOK" 2>&1); rc=$?
 [[ -z $r && $rc == 0 ]] && { pass=$((pass+1)); echo "ok   unparseable -> allow silent"; } || { miss=$((miss+1)); echo "MISS unparseable: rc=$rc out=$r"; }
 r=$(printf '{"tool_name":"mcp__paseo__send_agent_prompt","tool_input":{"prompt":5,"notifyOnFinish":false}}' | $PY -I -S "$HOOK" 2>&1); rc=$?
 [[ -z $r && $rc == 0 ]] && { pass=$((pass+1)); echo "ok   odd types -> allow silent"; } || { miss=$((miss+1)); echo "MISS odd types: rc=$rc out=$r"; }
-r=$(printf '{"tool_name":"mcp__paseo__send_agent_prompt","tool_input":{"prompt":"x"}}' | ENS_AGENTS_DIR="$D/nope" PASEO_AGENT_ID=$LEAD $PY -I -S "$HOOK" 2>&1)
+r=$(printf '{"tool_name":"mcp__paseo__send_agent_prompt","tool_input":{"prompt":"x"}}' | PASEO_AGENT_ID=$LEAD $PY -I -S "$HOOK" "$D/nope" 2>&1)
 [[ $r == *deny* ]] && { pass=$((pass+1)); echo "ok   missing agents dir, M1 still denies (non-coordinator)"; } || { miss=$((miss+1)); echo "MISS missing agents dir: $r"; }
 echo "MSG-THRIFT PASS $pass MISS $miss"
 [[ $miss == 0 ]]
