@@ -66,7 +66,7 @@ A Paseo-agent run names `task_class` (`build|fix|research|review|mechanical|othe
 
 ### Wakes and watches
 
-You wake on a `CMD` nudge from the lead, a Paseo notice (a worker finished or needs permission), a Sentinel watch firing, or the daily heartbeat `ens-tick` (cron `0 9 * * *`, a safety net). **Every wait is a watch:** when you record a wait, arm what ends it in the same tick. Arming a name again replaces it; close a watch with `expect_done` when its wait ends another way.
+You wake on a `CMD` nudge from the lead, a Paseo notice (a worker finished or needs permission), a Sentinel watch firing, or the daily heartbeat `ens-tick` (cron `0 9 * * *`, a safety net). **Every wait is a watch:** when you record a wait, arm what ends it in the same tick. Arming a name again replaces it; close a watch with `expect_done` when its wait ends another way. Every `MilestoneSet` carries `est_min` and `owner` (your agent id). Arm a `log_line` rearm watch on `owner=<your agent id>` in `/var/lib/paseo/platform/opspecs/platform/ens-observe/results/collector/collect.log`: the milestone-overrun detector (CH-20261222-57) writes there when a milestone runs past its estimate.
 
 | When you record | Arm |
 |---|---|
