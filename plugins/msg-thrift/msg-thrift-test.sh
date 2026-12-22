@@ -49,6 +49,9 @@ for p in "ok" "okay" "OK" "ok." "Understood" "done" "Done!" "[agent] done." "�
   "[agent] noted, bus is down" "ALARM noted" "urgent ok" "[notify] ok" "approved" "thanks, ship it" "blocked on the gate" \
   "ack, then some longer text that goes on well past the one hundred and twenty character limit so it must never count as a bare acknowledgement"; do
   t allow "real: $p" $S "$($PY -c 'import json,sys;print(json.dumps({"agentId":"x","prompt":sys.argv[1],"notifyOnFinish":False}))' "$p")" $WORK; done
+for p in "ack 完成" "thanks 👍" "received ✅" "noted 🚨"; do
+  t allow "non-ASCII content: $p" $S "$($PY -c 'import json,sys;print(json.dumps({"agentId":"x","prompt":sys.argv[1],"notifyOnFinish":False}))' "$p")" $WORK; done
+t deny "bare ASCII ack still denied" $S '{"agentId":"x","prompt":"thanks","notifyOnFinish":false}' $WORK
 t allow "M3 not on create_agent" $C '{"initialPrompt":"noted","notifyOnFinish":false}' $WORK
 echo "# fail open"
 r=$(printf 'not json' | PASEO_AGENT_ID=$WORK $PY -I -S "$HOOK" 2>&1); rc=$?
@@ -57,5 +60,11 @@ r=$(printf '{"tool_name":"mcp__paseo__send_agent_prompt","tool_input":{"prompt":
 [[ -z $r && $rc == 0 ]] && { pass=$((pass+1)); echo "ok   odd types -> allow silent"; } || { miss=$((miss+1)); echo "MISS odd types: rc=$rc out=$r"; }
 r=$(printf '{"tool_name":"mcp__paseo__send_agent_prompt","tool_input":{"prompt":"x"}}' | PASEO_AGENT_ID=$LEAD $PY -I -S "$HOOK" "$D/nope" 2>&1)
 [[ $r == *deny* ]] && { pass=$((pass+1)); echo "ok   missing agents dir, M1 still denies (non-coordinator)"; } || { miss=$((miss+1)); echo "MISS missing agents dir: $r"; }
+# stray non-directory argv[1] must fall back to AGENTS: use a copy whose AGENTS constant points at the fixture
+$PY -c 'import sys;s=open(sys.argv[1]).read();open(sys.argv[3],"w").write(s.replace("/var/lib/paseo/.paseo/agents",sys.argv[2]))' "$HOOK" "$AG" "$D/hook-copy.py"
+touch "$D/stray"
+r=$(printf '{"tool_name":"mcp__paseo__send_agent_prompt","tool_input":{"prompt":"[agent] go build it","notifyOnFinish":true}}' | PASEO_AGENT_ID=$LEAD $PY -I -S "$D/hook-copy.py" "$D/stray" 2>&1)
+[[ -z $r ]] && { pass=$((pass+1)); echo "ok   stray non-dir argv[1] still finds the coordinator record"; } || { miss=$((miss+1)); echo "MISS stray argv: $r"; }
+t deny "coordinator, notifyOnFinish absent (doc: denied)" $S '{"agentId":"x","prompt":"[agent] go build it"}' $LEAD
 echo "MSG-THRIFT PASS $pass MISS $miss"
 [[ $miss == 0 ]]

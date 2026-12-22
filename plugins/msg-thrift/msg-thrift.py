@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """msg-thrift: PreToolUse hook for mcp__paseo__create_agent and mcp__paseo__send_agent_prompt (CH-20261222-42).
 
-M1: deny a missing/true notifyOnFinish unless line 1 has [notify] or the caller is a coordinator (lead|backend|ceo).
+M1: deny a missing or true notifyOnFinish unless line 1 has [notify]; notifyOnFinish:true from a coordinator
+(lead|backend|ceo) is allowed, but a coordinator with notifyOnFinish absent is denied.
 M3: deny a bare ack sent with send_agent_prompt.
 Fails open: any exception or unparseable input allows (exit 0, no output). Never returns updatedInput.
 Run as: python3 -I -S msg-thrift.py [AGENTS_DIR]. The optional argument is for tests; production passes none.
@@ -9,6 +10,7 @@ Run as: python3 -I -S msg-thrift.py [AGENTS_DIR]. The optional argument is for t
 import os
 import string
 import sys
+import unicodedata
 
 AGENTS = "/var/lib/paseo/.paseo/agents"
 COORD = ("lead", "backend", "ceo")
@@ -62,6 +64,8 @@ def m3(text):
     low = body.lower()
     for ph in ACK_PHRASES:
         low = low.replace(ph, " ")
+    if any(ord(c) > 127 and not c.isspace() and not unicodedata.category(c).startswith("P") for c in low):
+        return None  # non-ASCII letter, symbol or emoji is content
     words = re.findall(r"[a-z0-9']+", low)
     if any(w in VERBS for w in words):
         return None
@@ -91,7 +95,7 @@ def main(base=AGENTS):
 
 if __name__ == "__main__":
     try:
-        main(sys.argv[1] if len(sys.argv) > 1 else AGENTS)
+        main(sys.argv[1] if len(sys.argv) > 1 and os.path.isdir(sys.argv[1]) else AGENTS)
     except Exception:
         pass
     sys.exit(0)
