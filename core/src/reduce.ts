@@ -34,13 +34,16 @@ export type Task = {
   produces?: Obj; origin?: string; capRuns?: number;
   legacy?: boolean; // the line that last set the task's state had no v
   runLine?: number; // line of the latest TaskStarted
+  runner?: string; // runner of the latest TaskStarted
 };
 export type Run = {
   key: string; task: string; run: string; open: boolean; ts: string; line?: number; // line: the TaskStarted line
   agent?: string; budget_min?: number; endTs?: string; endEv?: string; status?: string;
   exit?: number; tests?: { passed: number; failed: number }; cost?: number;
   task_class?: string; model?: string; effort?: string; skill?: string; brief?: string; skill_hash?: string; brief_hash?: string; // from TaskStarted
-  runner?: string; // TaskStarted: agent (default), owner, job, sitting or backend
+  runner?: string; // TaskStarted: agent (default), owner, job, sitting, backend or seat
+  note?: string; // RunEnded or RunLost: the free-text note (a seat relabel ends with note "relabelled")
+  prevAgent?: string; // seat TaskStarted: the agent of the latest earlier run of the same task
   model_reason?: string; // TaskStarted: why a limited class runs on opus
   session?: string; api_ms?: number; tokens?: Obj; lines?: Obj; cost_missing?: boolean; cost_partial?: boolean; session_shared?: boolean; // from RunEnded
 };
@@ -387,6 +390,9 @@ export function reduce(lines: string[]): State {
 
   return s;
 }
+
+/** A standing coordinator seat, never goal work. The one test every goal-work check and wake uses. */
+export function isSeat(x: { runner?: string } | undefined): boolean { return x?.runner === "seat"; }
 
 /** Is the goal held now: a hold on its id (`G4` or the platform's spelling `goal:G4`) or on `all` that has not reached its end. */
 export function isHeld(state: State, goal: string, nowMs: number): boolean {

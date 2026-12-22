@@ -52,7 +52,9 @@ export function sideOf(by: unknown): Side | null {
 export const TASK_CLASSES = ["build", "fix", "research", "review", "mechanical", "other"];
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 /** Who runs a task: a Paseo agent (the default, id = full UUID), or something with no agent id (free-text id). */
-export const RUNNERS = ["agent", "owner", "job", "sitting", "backend"];
+export const RUNNERS = ["agent", "owner", "job", "sitting", "backend", "seat"];
+/** The task suffix of a standing seat: the seat task of goal G3 is `G3.SEAT`. */
+export const SEAT = "SEAT";
 export const RE_UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 /** Set by code only. On TaskStarted: the fields copied from the seal (arm and p_arm are never on any line). On RunEnded: the numbers read from the transcript. */
 export const CODE_ONLY: { [ev: string]: string[] } = {
