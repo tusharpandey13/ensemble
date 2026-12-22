@@ -1,0 +1,4 @@
+[
+  {"text": "Running it.", "tool_use": {"name": "Bash", "input": {"command": "echo ok > stub-proof.txt && cat stub-proof.txt", "description": "stub proof"}}},
+  {"text": "All done: ok"}
+]
