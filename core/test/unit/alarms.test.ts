@@ -232,3 +232,37 @@ describe("append rules (owner tap, default taken)", () => {
     assert.match(text.split("DECIDED FOR YOU")[1].split("RUNNING")[0], /option B[\s\S]*option C/);
   });
 });
+
+describe("P9 seat runs", () => {
+  const seatStart = (h: number, run: string) => L(h, "TaskStarted", { task: "G1.SEAT", run, runner: "seat", agent: "55555555-5555-4555-8555-555555555555", brief: "b.md" });
+  const seatTask = (h: number) => L(h, "TaskAdded", { task: "G1.SEAT", goal: "G1" });
+
+  test("top-share ignores seat starts", () => {
+    const start = (h: number, t: string, g: string) => [L(h - 0.01, "TaskAdded", { task: t, goal: g }), L(h, "TaskStarted", { task: t, run: "r1", agent: "a" })];
+    const top = [goal(0, "G1"), goal(0, "G2"), ...rate(0.1, "G1", 9), ...rate(0.1, "G2", 2), ...ms(1, "G1"), L(1.1, "TaskAdded", { task: "G1.T9", goal: "G1" }), L(1.2, "TaskReady", { task: "G1.T9" })];
+    // nine starts of G2 and one more: if the 10th is a G1 seat start it must not count, so the sample stays at 9 (under 10) and the alarm stays quiet
+    const nine = Array.from({ length: 9 }, (_, k) => start(2 + k * 0.1, `G2.T${k + 1}`, "G2")).flat();
+    const tenthSeat = [seatTask(2.95), seatStart(3, "r1")];
+    const tenthG2 = start(3, "G2.T10", "G2");
+    assert.ok(!codes([...top, ...nine, ...tenthSeat], 7).includes("top-share:G1"), "a seat start is not a start");
+    assert.ok(codes([...top, ...nine, ...tenthG2], 7).includes("top-share:G1"), "the same start by an agent run counts");
+    // relabels (many seat starts) never push the sample over the minimum
+    const relabels = Array.from({ length: 12 }, (_, k) => seatStart(2.5 + k * 0.01, `r${k + 1}`));
+    assert.ok(!codes([...top, ...nine, seatTask(2.4), ...relabels], 7).includes("top-share:G1"));
+  });
+
+  test("owner-tap 'only open work' still fires with a running seat", () => {
+    const g = [goal(0, "G1"), ...rate(0.1, "G1", 5), ...ms(0.2, "G1")];
+    const tap = [L(1, "TaskAdded", { task: "G1.T1", goal: "G1" }), L(1, "OwnerItemQueued", { item: "I1", kind: "identity", title: "login", place: "the phone", minutes: 2, goal: "G1", class: "identity", check: "c" }), L(1.05, "OwnerItemSent", { item: "I1" }), L(1.1, "TaskWaiting", { task: "G1.T1", on: [{ owner: "login" }, { item: "I1" }] })];
+    const ls = [...g, ...tap, seatTask(1.2), seatStart(1.3, "r1")];
+    assert.match(alarms(ls, 2).find((a) => a.code === "owner-tap")?.detail ?? "", /only open work/); // needs the reducer's Task.runner
+  });
+
+  test("the board tags an open seat run as seat, not as running minutes", () => {
+    const ls = [goal(0, "G1"), seatTask(0.5), seatStart(1, "r1"), L(1.5, "TaskAdded", { task: "G1.A", goal: "G1" }), L(1.6, "TaskStarted", { task: "G1.A", run: "r1", agent: "a" })];
+    const running = board(reduce(ls), [], at(3), true).split("RUNNING")[1].split("WAITING")[0];
+    assert.match(running, /G1\.SEAT\/r1 · seat/);
+    assert.doesNotMatch(running, /G1\.SEAT\/r1 · running/);
+    assert.match(running, /G1\.A\/r1 · running 84 min/);
+  });
+});

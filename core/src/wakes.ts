@@ -6,7 +6,7 @@ import { describeWait, waitHolds } from "./check.ts";
 import type { Facts } from "./check.ts";
 import { alarmSet, nextDeadline } from "./alarms.ts";
 import { fmtIso, goalOfTask, offsetMin } from "./priority.ts";
-import { isHeld } from "./reduce.ts";
+import { isHeld, isSeat } from "./reduce.ts";
 import type { State } from "./reduce.ts";
 import { sha256 } from "./seal.ts";
 
@@ -15,7 +15,7 @@ export type AgentStatus = "running" | "idle" | "error" | "closed" | "archived";
 export type Agents = { [agent: string]: AgentStatus };
 export type Parked = null | "run-limit" | "hold";
 export type WakeReason = {
-  key: string; kind: "cleared-wait" | "cmd" | "run-finished" | "deadline" | "alarm";
+  key: string; kind: "cleared-wait" | "cmd" | "run-finished" | "seat-lost" | "deadline" | "alarm";
   to: string; // a role: leader, backend, backend:<goal>, leader:<name>, or "unrouted" (a command that names no goal)
   agent: string | null; // a Paseo agent id the core could name (the latest run's agent), else null
   fallback: boolean; // `agent` came from the latest run of the goal, since no owner is recorded
@@ -39,13 +39,24 @@ function targeter(state: State) {
     const g = goalOfTask(state, r.task);
     if (g && (!latest[g] || r.line > latest[g].line)) latest[g] = { line: r.line, agent: r.agent };
   }
+  const roleOf = (goal: string): string => state.prio.owners[goal]?.agent || `backend:${goal}`;
+  // A role with an open seat run: its agent is the seat's (the latest such run).
+  const seats: { [role: string]: { line: number; agent: string } } = Object.create(null);
+  for (const r of Object.values(state.runs)) {
+    if (!r.open || !isSeat(r) || r.line === undefined || typeof r.agent !== "string") continue;
+    const g = goalOfTask(state, r.task);
+    if (!g) continue;
+    const role = roleOf(g);
+    if (!seats[role] || r.line > seats[role].line) seats[role] = { line: r.line, agent: r.agent };
+  }
   return (goal: string | null): Target => {
+    let tg: Target;
     if (goal) {
       const o = state.prio.owners[goal]?.agent;
-      if (o) return { to: o, agent: null, fallback: false };
-      return { to: `backend:${goal}`, agent: latest[goal]?.agent ?? null, fallback: latest[goal] !== undefined };
-    }
-    return { to: "backend", agent: null, fallback: false };
+      tg = o ? { to: o, agent: null, fallback: false } : { to: `backend:${goal}`, agent: latest[goal]?.agent ?? null, fallback: latest[goal] !== undefined };
+    } else tg = { to: "backend", agent: null, fallback: false };
+    const seat = seats[tg.to];
+    return seat ? { to: tg.to, agent: seat.agent, fallback: false } : tg;
   };
 }
 
@@ -83,7 +94,7 @@ export function wakes(lines: string[], state: State, facts: Facts, agents: Agent
   // Roles that already have a run open (one open run per backend: a cleared wait of theirs waits for the run to end).
   const busy = new Map<string, Set<string>>(); // role -> tasks with an open run
   for (const r of Object.values(state.runs)) {
-    if (!r.open) continue;
+    if (!r.open || isSeat(r)) continue;
     const to = target(goalOfTask(state, r.task)).to;
     (busy.get(to) ?? busy.set(to, new Set()).get(to)!).add(r.task);
   }
@@ -137,6 +148,14 @@ export function wakes(lines: string[], state: State, facts: Facts, agents: Agent
     for (const r of Object.values(state.runs)) {
       if (!r.open || r.line === undefined || typeof r.agent !== "string") continue;
       const st = agents[r.agent];
+      if (isSeat(r)) { // seat-lost: only archived or error; idle and closed are normal for a seat
+        if (st !== "archived" && st !== "error") continue;
+        const g = goalOfTask(state, r.task);
+        const role = g ? target(g).to : "backend";
+        push("seat-lost", `${r.task}/${r.run}`, r.line, { to: "leader", agent: null, fallback: false }, facts.now, "error", null,
+          `seat ${r.task}/${r.run} (role ${role}): agent ${r.agent} is ${st}; start a new agent with the same ens.role and ens.state labels. It writes RunLost for ${r.run}, then TaskStarted ${nextRun(r.run)}`);
+        continue;
+      }
       if (st === undefined || !GONE.includes(st)) continue;
       push("run-finished", r.key, r.line, target(goalOfTask(state, r.task)), facts.now, "error", null, `run ${r.key}: its agent is ${st} and the run has no end line; record RunEnded, RunLost or RunError`);
     }
@@ -172,6 +191,12 @@ export function wakes(lines: string[], state: State, facts: Facts, agents: Agent
 
   out.sort((a, b) => RANK[a.severity] - RANK[b.severity] || (a.since === null ? 1 : 0) - (b.since === null ? 1 : 0) || (parseTs(a.since) ?? 0) - (parseTs(b.since) ?? 0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   return { wakes: out, next_deadline: nextClock(state, facts, nowMs, off) };
+}
+
+/** `r3` -> `r4`; any other shape is returned with a `+1` hint. */
+function nextRun(run: string): string {
+  const m = /^r(\d+)$/.exec(run);
+  return m ? `r${Number(m[1]) + 1}` : `${run}+1`;
 }
 
 /** The earliest future time a clock-only reason can open: an `at` wait, a hold end, or what `next-deadline` already reports. */

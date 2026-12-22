@@ -1,6 +1,7 @@
 // check(state, facts) -> Anomaly[]. Pure: `facts` carries now and file stats.
 import { duplicateStarts } from "./lineage.ts";
 import { isObj, isUntypedWait, parseTs, waitParts, waitFilePaths, waitPins } from "./events.ts";
+import { isSeat } from "./reduce.ts";
 import type { State, Task } from "./reduce.ts";
 import { goalCycles } from "./priority.ts";
 import { alarmSet, wakesLastHour, WAKE_CAP_PER_HOUR, WAKE_DUE_MIN } from "./alarms.ts";
@@ -157,7 +158,7 @@ function stalledGoals(state: State, nowMs: number, strict: boolean, add: (s: Ano
   const moving = new Set<string>();
   const owned = new Set<string>();
   for (const t of Object.values(state.tasks)) {
-    if (t.goal && ["running", "ready", "waiting"].includes(t.state)) moving.add(t.goal);
+    if (t.goal && !isSeat(t) && ["running", "ready", "waiting"].includes(t.state)) moving.add(t.goal);
   }
   for (const it of Object.values(state.items)) {
     if (strict) continue; // nothing waits on the owner once the prioritizer is in use: a goal with no work is stalled whatever is sent
@@ -246,7 +247,7 @@ function idleWithWork(state: State, nowMs: number, add: Add) {
     busy.add(id);
     const t = state.tasks[id];
     let r = false;
-    if (t) {
+    if (t && !isSeat(t)) {
       if (t.state === "ready") r = true;
       else if (t.state === "added") r = t.deps.every((d) => state.tasks[d]?.state === "done");
       else if (t.state === "waiting") {
@@ -258,7 +259,7 @@ function idleWithWork(state: State, nowMs: number, add: Add) {
     memo[id] = r;
     return r;
   };
-  if (Object.values(state.runs).some((r) => r.open)) return;
+  if (Object.values(state.runs).some((r) => r.open && !isSeat(r))) return;
   if (holdActive(state.holds.all, nowMs)) return;
   const found = new Map<string, boolean>(); // goal -> reported as error
   for (const t of Object.values(state.tasks)) {
@@ -288,7 +289,7 @@ function budgetCaps(state: State, add: Add) {
     const x = f(t.id);
     if (t.capRuns !== undefined && (t.id === root(t.id) || x.cap === undefined)) x.cap = t.capRuns;
   }
-  for (const r of Object.values(state.runs)) f(r.task).runs++;
+  for (const r of Object.values(state.runs)) if (!isSeat(r)) f(r.task).runs++;
   for (const j of state.marks.judged) f(j.task).judged++;
   for (const [id, x] of Object.entries(fam)) {
     if (x.cap !== undefined && x.runs > x.cap + x.judged) add("error", "budget-cap", id, `${x.runs} runs against a cap of ${x.cap}${x.judged ? ` (+${x.judged} by JudgeChose)` : ""}; a run past the cap needs a JudgeChose`);
@@ -346,7 +347,7 @@ export function check(state: State, facts: Facts): Anomaly[] {
 
   let anyOpen = false;
   for (const r of Object.values(state.runs)) {
-    if (!r.open) continue;
+    if (!r.open || isSeat(r)) continue;
     anyOpen = true;
     const limit = r.budget_min ?? runMin;
     const start = parseTs(r.ts);

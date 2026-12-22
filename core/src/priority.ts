@@ -2,7 +2,7 @@
 // The input is one reduced state and `now`, so a ranking across several ledgers can be built on top later.
 // Spec: core/SPEC.md "Prioritizer". Inputs are the reduced state and `now` (ISO time with offset).
 import { RE_GOAL, parseTs, waitParts, isObj } from "./events.ts";
-import { isHeld } from "./reduce.ts";
+import { isHeld, isSeat } from "./reduce.ts";
 import type { State, Task } from "./reduce.ts";
 import { neglectOverrides } from "./tree.ts";
 import type { Tree } from "./tree.ts";
@@ -113,7 +113,7 @@ export function runStarts(state: State): { ms: number; goal: string | null }[] {
   let r = STARTS.get(state);
   if (!r) {
     r = [];
-    for (const run of Object.values(state.runs)) { const ms = parseTs(run.ts); if (ms !== null) r.push({ ms, goal: goalOfTask(state, run.task) }); }
+    for (const run of Object.values(state.runs)) { if (isSeat(run)) continue; const ms = parseTs(run.ts); if (ms !== null) r.push({ ms, goal: goalOfTask(state, run.task) }); }
     r.sort((a, b) => a.ms - b.ms);
     STARTS.set(state, r);
   }
@@ -328,6 +328,7 @@ function nextMilestone(state: State, goal: string): string | null {
 function topShare(state: State, top: string, nowMs: number): number | null {
   let all = 0, mine = 0;
   for (const r of Object.values(state.runs)) {
+    if (isSeat(r)) continue;
     const ms = parseTs(r.ts);
     if (ms === null || ms < nowMs - 12 * H || ms > nowMs) continue;
     all++;

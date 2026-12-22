@@ -172,3 +172,43 @@ test("F10: no stalled-goal under a hold on all or on that goal", () => {
   assert.deepEqual(stalled([...base, hold("all")]), []);
   assert.deepEqual(stalled([...base, hold("G1")]), ["error stalled-goal G2"]);
 });
+
+// P9: a seat run (runner "seat") is a standing coordinator, never goal work.
+const SEAT_AGENT = "55555555-5555-4555-8555-555555555555";
+const seatLines = (extra: object = {}) => [
+  L(T(1), "GoalAdded", { goal: "G1" }),
+  L(T(1, 1), "TaskAdded", { task: "G1.SEAT", goal: "G1", ...extra }),
+  L(T(2), "TaskStarted", { task: "G1.SEAT", run: "r1", runner: "seat", agent: SEAT_AGENT, brief: "brief.md" }),
+];
+
+test("P9: an open seat run for 10 h gives no open-run and no stale-backend", () => {
+  const c = codes(seatLines());
+  assert.ok(!c.some((x) => x.includes("open-run")), c.join());
+  assert.ok(!c.some((x) => x.includes("stale-backend")), c.join());
+  // the same run as an agent run is both
+  const asAgent = [seatLines()[0], seatLines()[1], L(T(2), "TaskStarted", { task: "G1.SEAT", run: "r1", agent: SEAT_AGENT })];
+  const a = codes(asAgent);
+  assert.ok(a.some((x) => x.includes("open-run G1.SEAT/r1")), a.join());
+  assert.ok(a.some((x) => x.includes("stale-backend")), a.join());
+});
+
+test("P9: a seat task is not a moving task: stalled-goal still fires; idle-with-work still fires for real work", () => {
+  assert.ok(codes(seatLines()).includes("error stalled-goal G1"), "the seat alone does not move the goal"); // needs the reducer's Task.runner
+  const withWork = [...seatLines(), L(T(3), "TaskAdded", { task: "G1.A", goal: "G1" }), L(T(3, 1), "TaskReady", { task: "G1.A" })];
+  const c = codes(withWork);
+  assert.ok(c.includes("error idle-with-work G1"), "an open seat run does not hide idle-with-work");
+  assert.ok(!c.includes("error stalled-goal G1"));
+});
+
+test("P9: a seat task is never work for idle-with-work", () => {
+  const ended = [...seatLines(), L(T(3), "RunEnded", { task: "G1.SEAT", run: "r1", status: "done" })];
+  assert.ok(!codes(ended).includes("error idle-with-work G1"));
+});
+
+test("P9: seat runs do not count against budget-cap", () => {
+  const ls = [...seatLines({ cap_runs: 1 }), L(T(3), "RunEnded", { task: "G1.SEAT", run: "r1", status: "done", note: "relabelled" }),
+    L(T(3, 1), "TaskStarted", { task: "G1.SEAT", run: "r2", runner: "seat", agent: SEAT_AGENT, brief: "brief.md" }),
+    L(T(3, 2), "RunEnded", { task: "G1.SEAT", run: "r2", status: "done", note: "relabelled" }),
+    L(T(3, 3), "TaskStarted", { task: "G1.SEAT", run: "r3", runner: "seat", agent: SEAT_AGENT, brief: "brief.md" })];
+  assert.ok(!codes(ls).some((x) => x.includes("budget-cap")));
+});

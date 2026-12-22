@@ -235,3 +235,77 @@ describe("robust", () => {
     assert.deepEqual(ks, ["cleared-wait:G1.B", "cleared-wait:G1.A", "deadline:G1"]);
   });
 });
+
+describe("P9 seat runs", () => {
+  const SEAT_UUID = "55555555-5555-4555-8555-555555555555";
+  const owner = L(T(9, 2), "GoalOwnerSet", { goal: "G1", agent: "backend:G1", why: "w" }, "lead");
+  const seat = (run = "r1", at = T(10)) => L(at, "TaskStarted", { task: "G1.SEAT", run, runner: "seat", agent: SEAT_UUID, brief: "b.md" });
+  const base = [goal, owner, task, L(T(9, 3), "TaskAdded", { task: "G1.SEAT", goal: "G1" }), seat()];
+  const seatWakes = (agents: Agents | null, lines = base) => run(lines, {}, agents).wakes.filter((w) => w.kind === "seat-lost");
+
+  test("archived or error opens seat-lost to the leader; the key is stable", () => {
+    for (const st of ["archived", "error"] as const) {
+      const w = seatWakes({ [SEAT_UUID]: st });
+      assert.equal(w.length, 1, st);
+      assert.equal(w[0].to, "leader");
+      assert.equal(w[0].severity, "error");
+      assert.equal(w[0].subject, "G1.SEAT/r1");
+      assert.match(w[0].key, /^seat-lost:G1\.SEAT\/r1:[0-9a-f]{12}$/);
+      assert.equal(w[0].reason, `seat G1.SEAT/r1 (role backend:G1): agent ${SEAT_UUID} is ${st}; start a new agent with the same ens.role and ens.state labels. It writes RunLost for r1, then TaskStarted r2`);
+    }
+    const k = seatWakes({ [SEAT_UUID]: "archived" })[0].key;
+    assert.equal(seatWakes({ [SEAT_UUID]: "error" })[0].key, k);
+    const pad = [L(T(8), "Note", { kind: "pad" }), ...base];
+    assert.equal(seatWakes({ [SEAT_UUID]: "archived" }, pad)[0].key, k, "lines inserted before it");
+  });
+
+  test("idle, closed, running and no agent input open nothing", () => {
+    for (const st of ["idle", "closed", "running"] as const) assert.deepEqual(seatWakes({ [SEAT_UUID]: st }), [], st);
+    assert.deepEqual(seatWakes(null), []);
+    assert.deepEqual(seatWakes({}), []);
+  });
+
+  test("there is no run-finished for a seat, and RunLost closes seat-lost", () => {
+    assert.deepEqual(kinds(base, {}, { [SEAT_UUID]: "archived" }), ["seat-lost:G1.SEAT/r1"]);
+    const lost = [...base, L(T(11), "RunLost", { task: "G1.SEAT", run: "r1" })];
+    assert.deepEqual(kinds(lost, {}, { [SEAT_UUID]: "archived" }), []);
+  });
+
+  test("a cleared wait of the seat's role is not parked run-limit by its seat", () => {
+    const lines = [...base, L(T(9, 4), "TaskAdded", { task: "G1.B", goal: "G1" }), L(T(10, 1), "TaskWaiting", { task: "G1.B", on: { at: T(11) } })];
+    const w = run(lines).wakes.filter((x) => x.kind === "cleared-wait");
+    assert.equal(w.length, 1);
+    assert.equal(w[0].parked, null);
+    // the same run as an agent run does park it
+    const asAgent = lines.map((l) => l.includes('"runner":"seat"') ? L(T(10), "TaskStarted", { task: "G1.SEAT", run: "r1", agent: SEAT_UUID }) : l);
+    assert.equal(run(asAgent).wakes.filter((x) => x.kind === "cleared-wait")[0].parked, "run-limit");
+  });
+
+  test("a role with an open seat run gets the seat's agent and fallback false", () => {
+    const lines = [...base, L(T(9, 4), "TaskAdded", { task: "G1.B", goal: "G1" }), L(T(10, 1), "TaskWaiting", { task: "G1.B", on: { at: T(11) } })];
+    const w = run(lines).wakes.find((x) => x.kind === "cleared-wait")!;
+    assert.equal(w.to, "backend:G1");
+    assert.equal(w.agent, SEAT_UUID);
+    assert.equal(w.fallback, false);
+    // an ended seat run no longer resolves; there is no agent run, so no agent at all
+    const ended = [...lines, L(T(10, 5), "RunEnded", { task: "G1.SEAT", run: "r1", status: "done" })];
+    const e = run(ended).wakes.find((x) => x.kind === "cleared-wait")!;
+    assert.equal(e.agent, null);
+  });
+
+  test("with no GoalOwnerSet the role is backend:<goal>; a cmd and a deadline resolve to the seat too", () => {
+    const noOwner = base.filter((l) => l !== owner);
+    const lines = [...noOwner, L(T(10, 2), "CmdFeedback", { goal: "G1", text: "x" }, "lead")];
+    const c = run(lines).wakes.find((x) => x.kind === "cmd")!;
+    assert.equal(c.to, "backend:G1");
+    assert.equal(c.agent, SEAT_UUID);
+    assert.equal(c.fallback, false);
+  });
+
+  test("a seat never becomes the fallback agent of an agent run's goal", () => {
+    const lines = [goal, task, L(T(9, 3), "TaskAdded", { task: "G1.SEAT", goal: "G1" }), seat(), L(T(10, 1), "TaskWaiting", { task: "G1.A", on: { at: T(11) } })];
+    const w = run(lines).wakes.find((x) => x.kind === "cleared-wait")!;
+    assert.equal(w.agent, SEAT_UUID); // by role resolution, not fallback
+    assert.equal(w.fallback, false);
+  });
+});

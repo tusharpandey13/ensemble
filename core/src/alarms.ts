@@ -5,6 +5,7 @@
 // goal's window since the last outcome (or since the last PriorityReviewed) runs out; it wakes once then, and again only after another
 // full window with neither an outcome nor a review. So two runs of `check` an hour apart agree on what has already woken.
 import { isObj, parseTs, waitParts } from "./events.ts";
+import { isSeat } from "./reduce.ts";
 import type { State } from "./reduce.ts";
 import { FIXED_WINDOW_H, NO_OUTCOME_H, fmtIso, goalEdges, goalOfTask, runStarts, isHeld, lastReachedAt, offsetMin, score, waitChain, waitingByGoal } from "./priority.ts";
 import type { Ranking } from "./priority.ts";
@@ -449,7 +450,7 @@ function ownerTaps(state: State, now: string, ctx: Ctx, out: Alarm[], dl: (ms: n
   // A goal whose only open work is a tap.
   const byGoal: { [g: string]: { open: number; tapped: number; since: number } } = Object.create(null);
   for (const t of Object.values(state.tasks)) {
-    if (!t.goal || !(t.state === "added" || t.state === "ready" || t.state === "running" || t.state === "waiting")) continue;
+    if (!t.goal || isSeat(t) || !(t.state === "added" || t.state === "ready" || t.state === "running" || t.state === "waiting")) continue;
     const x = (byGoal[t.goal] ??= { open: 0, tapped: 0, since: 0 });
     x.open++;
     if (t.state !== "waiting") continue;

@@ -2,6 +2,7 @@
 import { parseTs } from "./events.ts";
 import { describeWait } from "./check.ts";
 import type { Anomaly } from "./check.ts";
+import { isSeat } from "./reduce.ts";
 import type { State } from "./reduce.ts";
 import { score } from "./priority.ts";
 import { neglectOverrides } from "./tree.ts";
@@ -87,6 +88,7 @@ export function board(state: State, anomalies: Anomaly[], now: string, enforced 
     .concat(state.defaults.filter((x) => { const at = parseTs(x.ts); return at !== null && nowMs - at <= 24 * 3_600_000; }).map((x) => `default taken: ${md(x.choice)}${x.why ? ` (${md(x.why)})` : ""}`)));
 
   section("RUNNING", Object.values(state.runs).filter((r) => r.open).map((r) => {
+    if (isSeat(r)) return `${md(r.key)} · seat`;
     const t = parseTs(r.ts);
     return `${md(r.key)} · running ${t === null ? "?" : Math.max(0, Math.floor((nowMs - t) / 60000))} min`;
   }));
