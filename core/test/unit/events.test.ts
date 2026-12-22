@@ -14,6 +14,15 @@ test("accepts valid events", () => {
   ok("backend", "CmdDone", { cmd_ts: "2026-12-18T10:00:00+05:30" });
 });
 
+test("MilestoneSet est_min and owner are optional", () => {
+  const base = { goal: "G1", milestone: "M1", outcome: "o", check: "c" };
+  ok("backend", "MilestoneSet", base);
+  ok("backend", "MilestoneSet", { ...base, est_min: 90, owner: "6e22f746" });
+  no("backend", "MilestoneSet", { ...base, est_min: 0 }, /est_min/);
+  no("backend", "MilestoneSet", { ...base, est_min: "90" }, /est_min/);
+  no("backend", "MilestoneSet", { ...base, owner: "" }, /owner/);
+});
+
 test("unknown event, wrong side, bad d", () => {
   no("backend", "Nope", {}, /unknown event/);
   no("lead", "TaskDone", { task: "G1.A", check: "x" }, /written by backend/);

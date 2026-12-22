@@ -113,7 +113,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `HoldSet` | `scope` s | `end` s, `cmd_ts` s (required when `end` is absent) |
 | `HoldEnded` | `scope` s | |
 | `PrioritySet` | `goal` | `cmd_ts` s, `rate` n 1-10, `profile` (`standard\|expedite\|fixed_date`), `date` ISO time, `sub_order` [goal] |
-| `MilestoneSet` | `goal`, `milestone` (`M<n>`), `outcome` s, `check` s | `cmd_ts` s |
+| `MilestoneSet` | `goal`, `milestone` (`M<n>`), `outcome` s, `check` s | `cmd_ts` s, `est_min` int+ (estimate in minutes; the collector alarms at 2x), `owner` s+ (agent id) |
 | `MilestoneReached` | `goal`, `milestone`, `evidence` s | `cmd_ts` s |
 | `GoalOwnerSet` | `goal`, `agent` (`backend`, `backend:<goal>` or `leader:<name>`), `why`, `cmd_ts` s | |
 | `PriorityReviewed` | `goal`, `outcome` (`next_step\|rate_changed\|shelved\|owner_item`), `why`, `cmd_ts` s | `what` s, `agent` (as above), `item` |
