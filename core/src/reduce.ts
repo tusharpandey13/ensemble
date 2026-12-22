@@ -1,5 +1,5 @@
 // reduce(lines) -> State. Pure: no clock, no I/O.
-import { isObj, legacyIds, parseTs, sideOf, tooDeep, validateLine, EVENTS } from "./events.ts";
+import { isObj, isSeat, legacyIds, parseTs, sideOf, tooDeep, validateLine, EVENTS } from "./events.ts";
 import type { Obj } from "./events.ts";
 
 type Dict<T> = { [k: string]: T };
@@ -297,7 +297,7 @@ export function reduce(lines: string[]): State {
           const key = `${d.task}/${d.run}`;
           // A seat run records the agent of the latest earlier run of the same task.
           let prevAgent: string | undefined;
-          if (d.runner === "seat") {
+          if (isSeat(d)) {
             let best = -1;
             for (const r of Object.values(s.runs)) if (r.task === d.task && r.key !== key && (r.line ?? 0) > best) { best = r.line ?? 0; prevAgent = r.agent; }
           }
@@ -400,7 +400,7 @@ export function reduce(lines: string[]): State {
 }
 
 /** A standing coordinator seat, never goal work. The one test every goal-work check and wake uses. */
-export function isSeat(x: { runner?: string } | undefined): boolean { return x?.runner === "seat"; }
+export { isSeat };
 
 /** Is the goal held now: a hold on its id (`G4` or the platform's spelling `goal:G4`) or on `all` that has not reached its end. */
 export function isHeld(state: State, goal: string, nowMs: number): boolean {

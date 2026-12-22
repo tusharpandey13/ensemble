@@ -53,6 +53,9 @@ export const TASK_CLASSES = ["build", "fix", "research", "review", "mechanical",
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 /** Who runs a task: a Paseo agent (the default, id = full UUID), or something with no agent id (free-text id). */
 export const RUNNERS = ["agent", "owner", "job", "sitting", "backend", "seat"];
+
+/** The one predicate for a seat run (a run or a TaskStarted data object). */
+export function isSeat(x: { runner?: unknown } | undefined): boolean { return x?.runner === "seat"; }
 /** The task suffix of a standing seat: the seat task of goal G3 is `G3.SEAT`. */
 export const SEAT = "SEAT";
 export const RE_UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -459,7 +462,7 @@ export function runDataRules(name: string, d: Obj, lines: string[] = []): string
     // A non-agent runner names itself in free text. RunEnded takes the runner of its run's TaskStarted.
     const runner = name === "TaskStarted" ? d.runner : startedRunner(d, lines);
     // A seat's agent is a Paseo agent too, so it takes the same rule as an agent run.
-    if (runner === undefined || runner === "agent" || runner === "seat") out.push(`d.agent: must be the full Paseo agent id (36-char UUID), got ${quote(d.agent)}; a run with no agent takes "runner":"${RUNNERS.slice(1).filter((r) => r !== "seat").join("|")}"`);
+    if (runner === undefined || runner === "agent" || isSeat({ runner })) out.push(`d.agent: must be the full Paseo agent id (36-char UUID), got ${quote(d.agent)}; a run with no agent takes "runner":"${RUNNERS.slice(1).join("|")}"`);
   }
   if (name === "TaskStarted") {
     for (const k of ["skill", "brief"]) if (has(d, `${k}_hash`) && !has(d, k)) out.push(`d.${k}_hash: give d.${k} (the path) and let the tool compute the hash; a hash alone is self-declared`);
@@ -604,8 +607,8 @@ export function startCheck(name: string, d: Obj, lines: string[], dir?: string):
   if (open) return `d.run: ${quote(`${d.task}/${d.run}`)} is already open (TaskStarted without a RunEnded, RunLost, RunError or RunStopped); use a new run id`;
   if (!added && !legacySeen) return `d.task: ${quote(d.task)} has no TaskAdded in the ledger; append TaskAdded for it first`;
   const isSeatTask = d.task.endsWith(`.${SEAT}`);
-  if (isSeatTask && d.runner !== "seat") return `d.runner: ${quote(d.task)} is a seat task (it ends .${SEAT}); it can be started only with "runner":"seat"`;
-  if (d.runner === "seat") {
+  if (isSeatTask && !isSeat(d)) return `d.runner: ${quote(d.task)} is a seat task (it ends .${SEAT}); it can be started only with "runner":"seat"`;
+  if (isSeat(d)) {
     const m = RE_SEAT_TASK.exec(d.task);
     if (!m) return `d.task: a seat run needs a task id of the form G<n>.${SEAT}, got ${quote(d.task)}`;
     if (addedGoal !== m[1]) return `d.task: ${quote(d.task)} needs a TaskAdded whose goal is ${quote(m[1])} in the ledger, got ${added ? quote(addedGoal) : "none"}`;
