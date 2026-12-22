@@ -68,6 +68,15 @@ describe("p9 item 1: one open seat run, under a race", { skip }, () => {
     noBad(d);
   });
 
+  it("the gap between the early checks and the lock is widened: still one start (decided under the lock)", async () => {
+    const d = seatLedger();
+    const env = { ENS_TEST_PRELOCK_DELAY_MS: "400" };
+    const rs = await Promise.all([1, 2, 3].map((i) => ensAsync(d, start(`r${i}`, A1), { env })));
+    assert.deepEqual(rs.map((r) => r.code).sort(), [0, 2, 2], rs.map((r) => r.err).join(" | "));
+    assert.equal(openSeatRuns(d).length, 1);
+    noBad(d);
+  });
+
   it("many racers on one free slot: one start, the rest refused", async () => {
     const d = seatLedger();
     const rs = await Promise.all(Array.from({ length: 8 }, (_, i) => ensAsync(d, start(`r${i + 1}`, A1))));

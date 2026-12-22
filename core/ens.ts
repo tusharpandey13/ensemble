@@ -317,7 +317,19 @@ function main(argv: string[]): number {
         if (!confined(dir, String(d.ledger), pcfg)) return reject(`d.ledger: must lie inside ENS_DIR or a root listed in ENS_DIR/ens.config.json, got ${quote(d.ledger)}`);
       }
       const dd = d;
+      // The rules that read the ledger's current lines are decided again under the lock, so racing appends act as if serial.
+      // The checks above only reject fast; this one is decisive.
+      const underLock = (lines: string[]) => {
+        const refuse = (m: string | null | undefined) => { if (m) throw new AppendRefused(m); };
+        refuse(crossCheck(pos[0], dd, lines));
+        if (CONTROL.has(pos[0])) refuse(lineageCross(pos[0], dd, lines));
+        refuse(startCheck(pos[0], dd, lines, dir));
+        refuse(endCheck(pos[0], dd, lines));
+        // prioCheck reads owners and hand-over lines from the state, which another append can change: same rule.
+        if (need !== "no" && (need === "yes" || ledgerUsesOwnership(lines))) refuse(prioCheck(by, pos[0], dd, reduce(lines)));
+      };
       const build = (lines: string[]) => {
+        underLock(lines);
         let item = dd.item;
         if (pos[0] === "OwnerItemQueued") {
           // Under the lock: an id is used once (always enforced), and a missing one is the next free id.
@@ -333,7 +345,10 @@ function main(argv: string[]): number {
       let line: string;
       const info = { path: "", n: 0 };
       try {
-        line = appendLine(dir, pos[0] === "OwnerItemQueued" || sessionRun ? build : build([]), () => {
+        // Test-only hook: widen the gap between the early checks and the lock, so a race shows on any machine.
+        const gap = Number(process.env.ENS_TEST_PRELOCK_DELAY_MS);
+        if (gap > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(gap, 5000));
+        line = appendLine(dir, build, () => {
           const { state, facts, anomalies } = load(dir);
           writeBoard(dir, board(state, anomalies, facts.now, facts.prioritizer === "enforce", facts.tree, facts.tauHours));
         }, { create: false, info });
