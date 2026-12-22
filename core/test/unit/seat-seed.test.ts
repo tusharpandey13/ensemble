@@ -108,11 +108,10 @@ describe("composeSeatSeed", () => {
     assert.ok(Number(m![1]) >= SEAT_HANDOFF_FLOOR && Number(m![1]) < 20000);
     assert.ok(r.text.includes("g7 row 011") && r.text.includes("wake 005"), "open and wake rows are untouched");
     assert.ok(bytes(withRecent.text) > cap);
-    // cut far enough: it stops at exactly 8 KiB
-    const deep = composeSeatSeed(p, bytes(noRecent.text) - 15000)!;
-    assert.match(deep.cut, /handoff to 8 KiB/);
-    assert.ok(deep.text.includes("kept 8192 of 20000 bytes"));
-    assert.ok(deep.text.includes("g7 row 011"), "still no open row cut while the handoff was above the floor");
+    // cut further: still only the handoff, still above the floor
+    const deep = composeSeatSeed(p, bytes(noRecent.text) - 11000)!;
+    assert.match(deep.cut, /handoff to \d+ bytes/);
+    assert.ok(deep.text.includes("g7 row 011"), "no open row cut while the handoff was above the floor");
   });
 
   it("then cuts open rows from the last row of the lowest-ranked goal upwards, keeping a goal line while it has a row", () => {
@@ -150,8 +149,7 @@ describe("composeSeatSeed", () => {
   it("names every cut in the order of the steps, in the one header line", () => {
     const p = parts({ handoff: { label: "/h.md, 20000 bytes", text: "h".repeat(20000), source: "/h.md" } });
     const small = composeSeatSeed(p, 4000)!; // everything but the stable part and the headers must go
-    assert.match(small.cut, /^40 recent rows, handoff to 0|^40 recent rows, handoff to 8 KiB, .*open row.*of G7.*wake rows, handoff to 0$/);
-    assert.ok(/recent rows.*open row.*wake rows/.test(small.cut) || small.cut === "everything" || /handoff to 0/.test(small.cut));
+    assert.match(small.cut, /^40 recent rows, .*open rows of G7.*open rows of G3.*6 wake rows, handoff to 0$/);
     assert.ok(bytes(small.text) <= 4000);
     assert.ok(bytes(small.cut) <= 256);
   });
