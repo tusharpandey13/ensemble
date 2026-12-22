@@ -1,0 +1,5 @@
+[
+  {"text": "Recording state.", "tool_use": {"name": "Bash", "input": {"command": "awt init --goal 'chaos1 stub' --done 'doctor sees torn row' && awt note 'before the crash' && awt state --now 'saved before crash' --next 'carry on' && echo SAVED", "description": "awt writes"}}},
+  {"text": "Now the crash: a half-written last row.", "tool_use": {"name": "Bash", "input": {"command": "f=$(find \"$AWT_DIR\" -name '*.jsonl' | head -1); echo FILE=$f; printf '{\"id\":\"torn\",\"kind\":\"note\",\"te' >> \"$f\"; tail -c 80 \"$f\"; echo", "description": "torn row"}}},
+  {"text": "Crash simulated."}
+]
