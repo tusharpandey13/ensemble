@@ -272,8 +272,18 @@ function main(argv: string[]): number {
       const cross = crossCheck(pos[0], d, readLines(dir));
       if (cross) return reject(cross);
       if (CONTROL.has(pos[0])) { const lc = lineageCross(pos[0], d, readLines(dir)); if (lc) return reject(lc); }
-      const start = startCheck(pos[0], d, readLines(dir));
+      const start = startCheck(pos[0], d, readLines(dir), dir);
       if (start) return reject(start);
+      if (pos[0] === "TaskStarted" && d.runner === "seat" && typeof d.brief === "string") {
+        // A seat's brief must resolve inside ENS_DIR itself: a symlinked directory that leads into a configured root is not enough.
+        let inside = false;
+        try {
+          const root = fs.realpathSync(dir);
+          const rel = path.relative(root, fs.realpathSync(path.resolve(root, d.brief)));
+          inside = rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+        } catch { /* a brief that does not resolve is not inside */ }
+        if (!inside) return reject(`d.brief: a seat's brief must resolve to a file inside ENS_DIR itself (no symlink out of it, and not a configured root), got ${quote(d.brief)}`);
+      }
       const end = endCheck(pos[0], d, readLines(dir));
       if (end) return reject(end);
       if (sessionRun) {

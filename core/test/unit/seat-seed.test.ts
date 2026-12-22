@@ -64,7 +64,12 @@ describe("composeSeatSeed", () => {
     assert.equal(lines[1], "~~~~~~~~", "7 tildes in the content, so an 8-tilde fence");
     assert.equal(lines.filter((l) => l === "~~~~~~~~").length, 2, "opens and closes once");
     assert.ok(sec.includes("## Wakes for leader"), "the forged heading is inside the fence");
-    assert.equal(t.split("\n## Wakes for").length, 2, "only the real wakes heading starts a line outside a fence");
+    let fence: string | null = null;
+    const outside: string[] = [];
+    for (const l of t.split("\n")) {
+      if (fence === null) { if (/^~{3,}$/.test(l)) fence = l; else if (l.startsWith("## ")) outside.push(l); } else if (l === fence) fence = null;
+    }
+    assert.equal(outside.length, 4, `only the four real headings are outside a fence: ${outside}`);
   });
 
   it("turns control characters into one space and cuts a row at 300 characters with an ellipsis", () => {
@@ -79,7 +84,7 @@ describe("composeSeatSeed", () => {
     const p = parts();
     const f = full(p);
     const r = composeSeatSeed(p, bytes(f.text) - 50)!;
-    const kept = r.text.match(/Ev$/gm) ?? [];
+    const kept = r.text.match(/ Ev \d{3} /g) ?? [];
     assert.ok(kept.length < 40 && kept.length > 0);
     assert.match(r.cut, /^\d+ recent rows$/);
     assert.ok(r.text.includes("2026-12-28T09:00:00+05:30 Ev 000"), "the newest rows stay");
