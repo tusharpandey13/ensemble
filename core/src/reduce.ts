@@ -291,10 +291,17 @@ export function reduce(lines: string[]): State {
       case "TaskStarted": {
         const st = setTask(d.task, "running", ts);
         if (st) st.runLine = n;
+        if (st) st.runner = str(d.runner);
         if (st && isObj(d.produces)) st.produces = d.produces;
         if (typeof d.task === "string" && typeof d.run === "string") {
           const key = `${d.task}/${d.run}`;
-          s.runs[key] = { key, task: d.task, run: d.run, open: true, ts, line: n, agent: str(d.agent), runner: str(d.runner), model_reason: str(d.model_reason), budget_min: num(d.budget_min), task_class: str(d.task_class), model: str(d.model), effort: str(d.effort), skill: str(d.skill), brief: str(d.brief), skill_hash: str(d.skill_hash), brief_hash: str(d.brief_hash) };
+          // A seat run records the agent of the latest earlier run of the same task.
+          let prevAgent: string | undefined;
+          if (d.runner === "seat") {
+            let best = -1;
+            for (const r of Object.values(s.runs)) if (r.task === d.task && r.key !== key && (r.line ?? 0) > best) { best = r.line ?? 0; prevAgent = r.agent; }
+          }
+          s.runs[key] = { prevAgent,key, task: d.task, run: d.run, open: true, ts, line: n, agent: str(d.agent), runner: str(d.runner), model_reason: str(d.model_reason), budget_min: num(d.budget_min), task_class: str(d.task_class), model: str(d.model), effort: str(d.effort), skill: str(d.skill), brief: str(d.brief), skill_hash: str(d.skill_hash), brief_hash: str(d.brief_hash) };
         }
         return;
       }
@@ -313,6 +320,7 @@ export function reduce(lines: string[]): State {
         const key = `${d.task}/${d.run}`;
         const r = (s.runs[key] ??= { key, task: d.task, run: d.run, open: true, ts });
         r.open = false; r.endTs = ts; r.endEv = ev; r.status = str(d.status);
+        if (typeof d.note === "string") r.note = d.note;
         if (ev === "RunEnded") {
           r.exit = num(d.exit); r.cost = num(d.cost);
           r.session = str(d.session); r.api_ms = num(d.api_ms);

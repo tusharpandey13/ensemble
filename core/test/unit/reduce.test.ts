@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { reduce } from "../../src/reduce.ts";
+import { reduce, isSeat } from "../../src/reduce.ts";
 
 const L = (ts: string, ev: string, d: object, by = "backend", v: number | null = 1) =>
   JSON.stringify(v === null ? { ts, by, ev, d } : { ts, by, ev, d, v });
@@ -155,4 +155,39 @@ test("F6: a very wide stored line does not throw", () => {
   const s = reduce([L(T(0), "BackendInit", {}), wide]);
   assert.equal(s.lines, 2);
   assert.equal(s.bypass.length, 0);
+});
+
+test("P9: isSeat on a run and a task, Task.runner, Run.note, prevAgent", () => {
+  const A1 = "5f0c2a9e-1111-4222-8333-944455556666";
+  const A2 = "9c1e0000-aaaa-4bbb-8ccc-dddddddddddd";
+  const lines = [
+    L(T(0), "TaskAdded", { task: "G3.SEAT", goal: "G3" }),
+    L(T(1), "TaskAdded", { task: "G3.T1", goal: "G3" }),
+    L(T(2), "TaskStarted", { task: "G3.SEAT", run: "r1", agent: A1, runner: "seat", brief: "b.md" }),
+    L(T(3), "TaskStarted", { task: "G3.T1", run: "r1", agent: A1 }),
+  ];
+  let s = reduce(lines);
+  assert.equal(isSeat(s.runs["G3.SEAT/r1"]), true);
+  assert.equal(isSeat(s.tasks["G3.SEAT"]), true);
+  assert.equal(s.tasks["G3.SEAT"].runner, "seat");
+  assert.equal(isSeat(s.runs["G3.T1/r1"]), false);
+  assert.equal(isSeat(s.tasks["G3.T1"]), false);
+  assert.equal(isSeat(undefined), false);
+  assert.equal(isSeat({ runner: "agent" }), false);
+  assert.equal(s.runs["G3.SEAT/r1"].prevAgent, undefined, "the first seat run has no previous agent");
+  assert.equal(s.runs["G3.SEAT/r1"].open, true);
+
+  s = reduce([...lines,
+    L(T(4), "RunEnded", { task: "G3.SEAT", run: "r1", status: "done", note: "relabelled" }),
+    L(T(5), "TaskStarted", { task: "G3.SEAT", run: "r2", agent: A2, runner: "seat", brief: "b.md" }),
+    L(T(6), "RunLost", { task: "G3.SEAT", run: "r2" }),
+    L(T(7), "TaskStarted", { task: "G3.SEAT", run: "r3", agent: A1, runner: "seat", brief: "b.md" }),
+  ]);
+  assert.equal(s.runs["G3.SEAT/r1"].note, "relabelled");
+  assert.equal(s.runs["G3.SEAT/r1"].open, false);
+  assert.equal(s.runs["G3.SEAT/r2"].prevAgent, A1);
+  assert.equal(s.runs["G3.SEAT/r2"].note, undefined);
+  assert.equal(s.runs["G3.SEAT/r3"].prevAgent, A2);
+  assert.equal(s.tasks["G3.T1"].runner, undefined);
+  assert.equal(s.bad.length, 0);
 });
