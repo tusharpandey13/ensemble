@@ -301,7 +301,7 @@ function budgetCaps(state: State, add: Add) {
 
 const JUDGE_CAP = 3; // judge-due stops once a family has this many JudgeChose
 
-/** judge-due (warn): a task family with 3 runs, or one task with 2 critic runs ended `fail`, per JudgeChose so far (the next judge is due at 3 and 6 runs, or 2 and 4 fails). */
+/** judge-due (warn): a task family with 3 runs that did not end clean (not done, or verdict fail; review and critic runs skipped), or 2 runs ended `fail`, per JudgeChose so far (the next judge is due at 3 and 6 runs, or 2 and 4 fails). */
 function judgeDue(state: State, add: Add) {
   const root = (id: string): string => {
     const seen = new Set<string>();
@@ -319,7 +319,8 @@ function judgeDue(state: State, add: Add) {
   const failsByTask: { [task: string]: number } = Object.create(null);
   for (const r of Object.values(state.runs)) {
     if (isSeat(r)) continue;
-    f(r.task).runs++;
+    if (r.task_class === "review" || r.task_class === "critic") continue; // their rework is normal
+    if (r.status !== "done" || r.verdict === "fail") f(r.task).runs++; // only runs that did not end clean count
     if (r.verdict === "fail") failsByTask[r.task] = (failsByTask[r.task] ?? 0) + 1;
   }
   for (const [t, n] of Object.entries(failsByTask)) f(t).fails += n;
@@ -327,7 +328,7 @@ function judgeDue(state: State, add: Add) {
   for (const [id, x] of Object.entries(fam)) {
     if (x.judged >= JUDGE_CAP) continue;
     if (x.runs >= 3 * (x.judged + 1)) add("warn", "judge-due", id, `${x.runs} runs on this task family and ${x.judged} JudgeChose: ask a judge`);
-    else if (x.fails >= 2 * (x.judged + 1)) add("warn", "judge-due", id, `${x.fails} critic runs ended fail and ${x.judged} JudgeChose: ask a judge`);
+    else if (x.fails >= 2 * (x.judged + 1)) add("warn", "judge-due", id, `${x.fails} runs ended fail and ${x.judged} JudgeChose: ask a judge`);
   }
 }
 

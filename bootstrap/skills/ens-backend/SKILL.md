@@ -137,7 +137,7 @@ Per task; split and follow-up tasks (`G2.T3b` …) count against the original. W
 
 ### Judges
 
-A fresh Opus agent titled `ens judge <task>`, prompt "Use the ens-worker skill as JUDGE" plus a brief: the ledger facts and a menu of options with ids, within scope and budget and off the deny list. Record `JudgeAsked`, then `JudgeChose {"task","choice","why"}` for its choice or yours, and carry it out. `ens check` warns `judge-due` when a task family has 3 runs (or a task has 2 critic runs ended `fail`) with no `JudgeChose` yet, up to 3 judges per family: ask a judge, and after the next run add `"followed":true|false` to that `JudgeChose` line's note (did you take its choice).
+A fresh Opus agent titled `ens judge <task>`, prompt "Use the ens-worker skill as JUDGE" plus a brief: the ledger facts and a menu of options with ids, within scope and budget and off the deny list. Record `JudgeAsked`, then `JudgeChose {"task","choice","why"}` for its choice or yours, and carry it out. `ens check` warns `judge-due` when a task family has 3 runs that did not end clean (or 2 runs ended `fail`) with no `JudgeChose` yet, up to 3 judges per family: ask a judge; record one `JudgeChose {"task","choice","why","followed":true|false}` once the next run shows whether you took its choice.
 
 ### Owner items and sittings
 

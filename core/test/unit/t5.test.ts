@@ -143,18 +143,22 @@ test("C4 budget-cap counts a family by origin and lets a JudgeChose lift it", ()
 });
 
 test("E152 judge-due: 3 runs or 2 fail verdicts, one more per JudgeChose, capped at 3", () => {
-  const run = (task: string, n: number, verdict?: string) => [
-    L(T(10, n), "TaskStarted", { task, run: `r${n}`, agent: "w" }),
-    L(T(11, n), "RunEnded", { task, run: `r${n}`, status: "done", ...(verdict ? { verdict } : {}) }),
+  const run = (task: string, n: number, verdict?: string, status = "done", cls?: string) => [
+    L(T(10, n), "TaskStarted", { task, run: `r${n}`, agent: "w", ...(cls ? { task_class: cls, model: "m" } : {}) }),
+    L(T(11, n), "RunEnded", { task, run: `r${n}`, status, ...(verdict ? { verdict } : {}) }),
   ];
   const due = (extra: string[]) => codes([G(), add("G1.A"), add("G1.Ab", { origin: "G1.A" }), ...extra]).filter((c) => c.includes("judge-due"));
+  const bad = (task: string, n: number) => run(task, n, undefined, "failed");
   assert.deepEqual(due([...run("G1.A", 1), ...run("G1.Ab", 2)]), []);
-  assert.deepEqual(due([...run("G1.A", 1), ...run("G1.Ab", 2), ...run("G1.Ab", 3)]), ["warn judge-due G1.A"]);
+  assert.deepEqual(due([...run("G1.A", 1), ...run("G1.Ab", 2), ...run("G1.Ab", 3)]), []); // 3 clean done runs: not due
+  assert.deepEqual(due([...bad("G1.A", 1), ...run("G1.Ab", 2), ...run("G1.Ab", 3)]), []); // 1 non-done of 3 counts as 1
+  assert.deepEqual(due([...bad("G1.A", 1), ...bad("G1.Ab", 2), ...bad("G1.Ab", 3)]), ["warn judge-due G1.A"]);
+  assert.deepEqual(due([...run("G1.A", 1, "x", "failed", "review"), ...run("G1.A", 2, undefined, "failed", "review"), ...bad("G1.A", 3), ...bad("G1.A", 4)]), []); // review/critic skipped
   assert.deepEqual(due([...run("G1.A", 1, "fail"), ...run("G1.A", 2, "pass")]), []);
   assert.deepEqual(due([...run("G1.A", 1, "fail"), ...run("G1.A", 2, "fail")]), ["warn judge-due G1.A"]);
   const judged = L(T(10, 5), "JudgeChose", { task: "G1.A", choice: "A", followed: true });
-  assert.deepEqual(due([...run("G1.A", 1), ...run("G1.A", 2), ...run("G1.A", 3), judged]), []);
-  assert.deepEqual(due([...run("G1.A", 1), ...run("G1.A", 2), ...run("G1.A", 3), judged, ...run("G1.A", 6), ...run("G1.A", 7), ...run("G1.A", 8)]), ["warn judge-due G1.A"]);
+  assert.deepEqual(due([...bad("G1.A", 1), ...bad("G1.A", 2), ...bad("G1.A", 3), judged]), []);
+  assert.deepEqual(due([...bad("G1.A", 1), ...bad("G1.A", 2), ...bad("G1.A", 3), judged, ...bad("G1.A", 6), ...bad("G1.A", 7), ...bad("G1.A", 8)]), ["warn judge-due G1.A"]);
 });
 
 test("C5 CmdAnswer needs the owner's words", () => {
