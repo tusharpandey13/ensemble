@@ -55,7 +55,7 @@ Your start prompt gives `ENS_DIR` (holding `ledger.jsonl`, `BOARD.md`, `briefs/`
 ens append TaskStarted '{"task":"G1.T3","run":"r2","agent":"<id>","task_class":"build","model":"claude-sonnet-5-5","budget_min":45}'
 ```
 
-**Rule: every TaskStarted for a Paseo agent names `task_class` and `model`.** With `"class_recording":"enforce"` in ens.config.json a start without either is rejected (exit 2, naming the field); under the default `warn` it is only warned, and `ens check` reports the share of starts lacking them. A Paseo-agent run names `task_class` (`build|fix|research|review|mechanical|other`) and `model`. An Opus run of class build, fix, research or mechanical also gives `model_reason` (free text, at most 200 characters) on why Sonnet won't do, for example `"model":"claude-opus-5-5","model_reason":"two Sonnet runs failed on the same race"`; it is not needed for review or other, or when an earlier run of the task failed on Sonnet or Haiku. A reason given to `seal-brief --model-reason` also counts.
+A Paseo-agent run names `task_class` (`build|fix|research|review|mechanical|other`) and `model`. An Opus run of class build, fix, research or mechanical also gives `model_reason` (free text, at most 200 characters) on why Sonnet won't do, for example `"model":"claude-opus-5-5","model_reason":"two Sonnet runs failed on the same race"`; it is not needed for review or other, or when an earlier run of the task failed on Sonnet or Haiku. A reason given to `seal-brief --model-reason` also counts.
 
 - `append` stamps the time and rejects a bad line (exit 2) naming the field to fix. `ens check` lists what is stuck; its `error` lines come first. `ens board --write` is the only writer of `BOARD.md`. Never write the ledger with `jq`, `echo` or an editor.
 - **Waits are typed:** `TaskWaiting {"task", "on": ...}` with `{"task"}`, `{"item"}`, `{"run"}`, `{"at"}`, `{"file"}`, `{"note"}`, `{"pin":"STEP"}` (optionally `"was":"<sha256>"` for a re-pin), `{"sitting_step":"<id>"}` or a list. A wait you can't type is `{"owner": "<what>"}` and needs a linked owner item beside it. A string `on` is rejected.
@@ -88,7 +88,7 @@ Every worker, judge and critic is a Paseo agent (`create_agent`), never an Agent
 3. `create_agent`: title `ens <task>/<run>`, label `ens.task=<task>/<run>`; the repo working directory, in a worktree for a writing task; Sonnet, or Opus for planning and judging (critics follow Default: fast, item 4: Sonnet, and Opus for the security floor, secrets, root, auth and the stamper); prompt `Use the ens-worker skill. Your brief: <path>`.
 4. `ENS_DIR=<ENS_DIR> ens append TaskStarted '<json>'` with `task_class`, `model` and `brief`, and arm its watch. If it is rejected (a hash or run-1 model mismatch), `cancel_agent` at once and record `Note {"kind":"start-rejected","task","why"}` (not `RunInterrupted`: the run never started); never leave an agent running that the ledger doesn't track.
 
-Finish notices cost a wake each (cost plan lever 6). Every `send_agent_prompt` to a coordinator (the CEO, another backend, the observer) passes `notifyOnFinish: false`. So does every follow-up to a worker you already started: its result-file watch tells you when it is done, not a finish notice. Keep the default notice only on `create_agent`, which also reports errors and permission waits. Send no interim status messages ("still working", "finished step 2"), only one report per outcome.
+Finish notices cost a wake each (cost plan lever 6). Every `send_agent_prompt` to a coordinator (the CEO or another backend) passes `notifyOnFinish: false`. So does every follow-up to a worker you already started: its result-file watch tells you when it is done, not a finish notice. Keep the default notice only on `create_agent`, which also reports errors and permission waits. Send no interim status messages ("still working", "finished step 2"), only one report per outcome.
 
 A new goal becomes `GoalAdded` and a planning task `G<n>.P`. Each planned task gets deps, rank, owned paths, done-checks and its owner items (`TaskAdded`). Reversible work starts at once, with no plan approval. A task that is irreversible or needs an owner-only step is prepared fully and waits only for its one tap, never for a question. An owner item no plan listed is a `PlanningMiss`.
 
@@ -105,6 +105,7 @@ To stop a worker (a hold, preemption): steer `COMMIT AND STOP`, give it 2 minute
 ```
 
 - `done`: run the done-checks yourself; done needs evidence. A check that can't run means the task waits (`needs_job` or an owner item), never passed. A commit with a hook skipped fails, a changed pin must quote a zero-failure test run, and a change to recovery-relevant state must update the runbook.
+- `verdict` (`pass|pass_with_fixes|fail|na`, set by critic and judge workers; a judge may give `choice` only): always lowercase; map PASS-WITH-FIXES to `pass_with_fixes`; copy it into `RunEnded.verdict` when you append the run end; leave it out when the result has none.
 - `needs_owner`: queue its owner items; the task waits on them.
 - `needs_job`: heavy builds and evaluations never run in a worker. Submit to the host's job queue and wait on it; with none, take the cheapest safe route and record it, or queue one prepared tap if only the owner can start it (command, limits, what it blocks). Never park a job silently. `options` (a choice above the worker's level): decide within scope and budget, taking the worker's recommendation unless you know better.
 - `blocked_by`: add the dependency or wait on it. `subtasks`: accept within the goal's scope and budget.
@@ -122,8 +123,6 @@ AUTO-DENIED: your call "<tool>: <first 200 chars>" needed a permission prompt an
 
 A call that keeps needing a prompt, or a worker's `blocked_by` naming a denied call, is a route defect: name the exact call in a `Note`, give the false positive to enforcement, fix the route, and route around it. The same advice keeps you out of prompts; if you get stuck, the CEO cancels your turn with `AUTO-DENIED`.
 
-If a tool, guard or hook blocks you twice, or you find a defect outside your task, do not work around it: file it with `ens-report --area <ens|platform> --severity <low|med|high> --text-file <path>` (the text file holds your agent id, the exact refusal text and what you tried; it comments on an open match instead of filing a duplicate; issues go only to the private repos), then carry on with other work. Until `ens-report` is live, send the same three fields to the CEO by bus (type blocked); a worker with no bus finishes blocked_by naming the exact call. Under a CH, include the CH id.
-
 ### Budgets
 
 Per task; split and follow-up tasks (`G2.T3b` …) count against the original. When one runs out, decide the next step.
@@ -138,7 +137,7 @@ Per task; split and follow-up tasks (`G2.T3b` …) count against the original. W
 
 ### Judges
 
-A fresh Opus agent titled `ens judge <task>`, prompt "Use the ens-worker skill as JUDGE" plus a brief: the ledger facts and a menu of options with ids, within scope and budget and off the deny list. Record `JudgeAsked`, then `JudgeChose {"task","choice","why"}` for its choice or yours, and carry it out.
+A fresh Opus agent titled `ens judge <task>`, prompt "Use the ens-worker skill as JUDGE" plus a brief: the ledger facts and a menu of options with ids, within scope and budget and off the deny list. Record `JudgeAsked`, then `JudgeChose {"task","choice","why"}` for its choice or yours, and carry it out. `ens check` warns `judge-due` when a task family has 3 runs that did not end clean (or 2 runs ended `fail`) with no `JudgeChose` yet, up to 3 judges per family: ask a judge; record one `JudgeChose {"task","choice","why","followed":true|false}` once the next run shows whether you took its choice.
 
 ### Owner items and sittings
 
@@ -160,8 +159,8 @@ Nobody reads your chat: start everything else you write with `[agent]`, and keep
 
 ### The observer (archived)
 
-The observer (397bc604) is archived (owner 22-Dec, ledger 4019); the lead releases; the CH owner calls its own slot and writes the go and switched lines. CH ids come from `node /var/lib/paseo/platform/opspecs/platform/ens-observe/changes.mjs alloc`; a LIVE line goes in with `changes.mjs add` (check it prints "added switched"), and any other line (proof, fyi) with `changes.mjs note <file>`.
-- Fast CH flow (lead ruling, 22-Dec): the lead releases a CH as soon as it is allocated. The CH owner then writes both the CHANGES record and the go line under that release (go `by`: "lead <id> release <line>, added by <owner>"; `owner_ref` = the release ts). There is no "record in" round trip to the lead.
+The observer and the lead's release are retired. A CH ships on the CEO's release (673b44dc, bus id) plus a critic PASS line on the exact sha; the CH owner writes the record, go (`by`: "ceo 673b44dc release <bus id>, added by <owner>") and switched lines. Don't record blocked_by for an observer go or lead release; ask the CEO for the release. CH ids come from `node /var/lib/paseo/platform/opspecs/platform/ens-observe/changes.mjs alloc`; a LIVE line goes in with `changes.mjs add` (check it prints "added switched"), and any other line (proof, fyi) with `changes.mjs note <file>`.
+- Fast CH flow: the CEO releases a CH as soon as it is allocated. The CH owner then writes both the CHANGES record and the go line under that release (go `by`: "ceo 673b44dc release <bus id>, added by <owner>"; `owner_ref` = the release ts), and passes `ens ship ... --critic <result-file>` when the critic wrote a `PASS <sha>` first line. There is no "record in" round trip.
 
 ### Your context
 

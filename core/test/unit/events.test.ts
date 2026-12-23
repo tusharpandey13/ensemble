@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { eventHelp, startCheck, seatTaskCheck, runDataRules, validateEvent, parseTs, buildLine, lineTooLong, quote, tooDeep, RUNNERS, SEAT } from "../../src/events.ts";
+import { eventHelp, startCheck, seatTaskCheck, runDataRules, validateEvent, validateLine, parseTs, buildLine, lineTooLong, quote, tooDeep, RUNNERS, SEAT } from "../../src/events.ts";
 
 const ok = (by: string, ev: string, d: unknown) => assert.equal(validateEvent(by, ev, d), null);
 const no = (by: string, ev: string, d: unknown, re: RegExp) => assert.match(validateEvent(by, ev, d) ?? "OK", re);
@@ -245,4 +245,18 @@ test("seat rule 7: a seat task only starts and ends runs", () => {
   assert.equal(seatTaskCheck("TaskDone", { task: "G3.T1" }, []), null);
   assert.equal(seatTaskCheck("TaskAdded", { task: SEAT_ID, goal: "G3" }, []), null);
   for (const k of ["deps", "produces", "cap_runs"]) assert.match(seatTaskCheck("TaskAdded", { task: SEAT_ID, goal: "G3", [k]: k === "cap_runs" ? 1 : k === "deps" ? [] : {} }, []) ?? "OK", new RegExp(`d\\.${k}`));
+});
+
+test("RunEnded verdict is an optional enum", () => {
+  const base = { task: "G1.A", run: "r1", status: "done" };
+  ok("backend", "RunEnded", base);
+  for (const v of ["pass", "pass_with_fixes", "fail", "na"]) ok("backend", "RunEnded", { ...base, verdict: v });
+  no("backend", "RunEnded", { ...base, verdict: "ok" }, /verdict/);
+  no("backend", "RunEnded", { ...base, verdict: "" }, /verdict/);
+});
+
+test("stored RunEnded lines accept any verdict (the enum is for append only)", () => {
+  const line = (verdict: unknown) => ({ ts: "2026-12-18T10:00:00+05:30", v: 1, by: "backend", ev: "RunEnded", d: { task: "G1.A", run: "r1", status: "done", verdict } });
+  for (const v of ["PASS-WITH-FIXES", "FAIL", "P2 hybrid: 54.5% wakes removed", "pass", ""]) assert.equal(validateLine(line(v)), null, String(v));
+  assert.match(validateLine({ ...line("x"), d: { task: "G1.A", run: "r1", verdict: "x" } }) ?? "OK", /status/);
 });

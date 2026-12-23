@@ -42,6 +42,7 @@ export type Run = {
   exit?: number; tests?: { passed: number; failed: number }; cost?: number;
   task_class?: string; model?: string; effort?: string; skill?: string; brief?: string; skill_hash?: string; brief_hash?: string; // from TaskStarted
   runner?: string; // TaskStarted: agent (default), owner, job, sitting, backend or seat
+  verdict?: string; // RunEnded: pass|pass_with_fixes|fail|na (critic or judge runs)
   note?: string; // RunEnded or RunLost: the free-text note (a seat relabel ends with note "relabelled")
   prevAgent?: string; // seat TaskStarted: the agent of the latest earlier run of the same task
   model_reason?: string; // TaskStarted: why a limited class runs on opus
@@ -322,7 +323,7 @@ export function reduce(lines: string[]): State {
         r.open = false; r.endTs = ts; r.endEv = ev; r.status = str(d.status);
         if (typeof d.note === "string") r.note = d.note;
         if (ev === "RunEnded") {
-          r.exit = num(d.exit); r.cost = num(d.cost);
+          r.exit = num(d.exit); r.cost = num(d.cost); r.verdict = str(d.verdict);
           r.session = str(d.session); r.api_ms = num(d.api_ms);
           if (isObj(d.tokens)) r.tokens = d.tokens;
           if (isObj(d.lines)) r.lines = d.lines;

@@ -40,6 +40,26 @@ describe("cli basics", { skip }, () => {
     assert.deepEqual(evs.map((e) => e.ev), ["GoalAdded", "GoalAdded", "GoalDone"]);
   });
 
+  it("append rejects a bad RunEnded verdict (exit 2, names the field) and accepts the four values and none", () => {
+    const d = tmp();
+    const base = { task: "G1.A", run: "r1", status: "done" };
+    const bad = append(d, "RunEnded", { ...base, verdict: "PASS-WITH-FIXES" });
+    assert.equal(bad.code, 2);
+    assert.match(bad.err + bad.out, /verdict/);
+    for (const v of ["pass", "pass_with_fixes", "fail", "na"]) assert.equal(append(d, "RunEnded", { ...base, verdict: v }).code, 0, v);
+    assert.equal(append(d, "RunEnded", base).code, 0);
+  });
+
+  it("a stored v1 RunEnded with a legacy or free-text verdict is no bad-line and leaves the check exit code unchanged", () => {
+    const mk = (verdict?: string) => withLedger([L(10, "GoalAdded", { goal: "G1" }), L(9, "RunEnded", { task: "G1.A", run: "r1", status: "done", ...(verdict === undefined ? {} : { verdict }) })]);
+    const base = check(mk());
+    for (const v of ["PASS-WITH-FIXES", "P2 hybrid: 54.5% wakes removed"]) {
+      const r = check(mk(v));
+      assert.equal(r.code, base.code, r.out);
+      assert.equal(anomalies(r).filter((a) => a.code === "bad-line").length, 0, r.out);
+    }
+  });
+
   it("common optional fields why and note are accepted on any event", () => {
     const d = tmp();
     assert.equal(append(d, "GoalAdded", { goal: "G1", why: "because", note: "n" }).code, 0);
@@ -55,7 +75,7 @@ describe("cli basics", { skip }, () => {
       ["TaskReady", { task: "G1.A" }],
       ["TaskStarted", { task: "G1.A", run: "r1", agent: "agent-1", model: "m", budget_min: 30 }],
       ["PlanningMiss", { task: "G1.A", item: "I1" }],
-      ["RunEnded", { task: "G1.A", run: "r1", status: "done", commit: "abc", commits: ["abc"], verdict: "ok" }],
+      ["RunEnded", { task: "G1.A", run: "r1", status: "done", commit: "abc", commits: ["abc"], verdict: "pass" }],
       ["RunInterrupted", { task: "G1.A", call: "c1", run: "r1" }],
       ["RunArchived", { agents: ["agent-1"] }],
       ["HoldSet", { scope: "G1", end: "2099-01-01T00:00:00+00:00", cmd_ts: "2026-01-01T00:00:00+00:00" }],

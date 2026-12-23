@@ -80,7 +80,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   TaskFailed: B({ task: "task", why: "s" }),
   TaskCancelled: B({ task: "task" }, { cmd_ts: "s" }),
   PlanningMiss: B({ task: "task" }, { item: "item" }),
-  RunEnded: B({ task: "task", run: "run", status: "e:done|needs_owner|needs_job|blocked_by|failed" }, { commit: "s", commits: "[s]", verdict: "s", exit: "int", tests: "tests", cost: "n", agent: "s", session: "uuid", api_ms: "n", tokens: "tokens", lines: "lines", cost_missing: "b", cost_partial: "b", session_shared: "b" }),
+  RunEnded: B({ task: "task", run: "run", status: "e:done|needs_owner|needs_job|blocked_by|failed" }, { commit: "s", commits: "[s]", verdict: "e:pass|pass_with_fixes|fail|na", exit: "int", tests: "tests", cost: "n", agent: "s", session: "uuid", api_ms: "n", tokens: "tokens", lines: "lines", cost_missing: "b", cost_partial: "b", session_shared: "b" }),
   RunLost: B({ task: "task", run: "run" }),
   RunError: B({ task: "task", run: "run" }),
   RunStopped: B({ task: "task", run: "run" }),
@@ -103,7 +103,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   OwnerItemWithdrawn: B({ item: "item" }),
   NoticeFailed: B({}, { card: "s", item: "item" }),
   JudgeAsked: B({ task: "task", menu: "[s]" }, { brief: "s" }),
-  JudgeChose: B({ task: "task", choice: "s" }),
+  JudgeChose: B({ task: "task", choice: "s" }, { followed: "b" }), // followed: did the backend take the choice
   RuleAdopted: B({ quoted: "s", cmd_ts: "s" }, { rule: "s", where: "s" }),
   BackendInit: B(),
   BackendHandoff: B(),
@@ -555,7 +555,10 @@ function priorityShape(name: string, d: Obj): string | null {
 export function validateLine(o: unknown, known?: LegacyLookup): string | null {
   if (!isObj(o)) return "line is not a JSON object";
   if (parseTs(o.ts) === null) return `ts: must be an ISO time with offset, got ${quote(o.ts)}`;
-  return validateEvent(o.by, o.ev, o.d, !("v" in o), "v" in o ? known : undefined); // legacy lines get no leniency: they stay flagged
+  let d = o.d;
+  // The verdict enum is for `ens append` only: stored lines may carry any verdict (older ledgers hold "PASS-WITH-FIXES", free text).
+  if (o.ev === "RunEnded" && isObj(d) && "verdict" in d) { const { verdict: _v, ...rest } = d; d = rest; }
+  return validateEvent(o.by, o.ev, d, !("v" in o), "v" in o ? known : undefined); // legacy lines get no leniency: they stay flagged
 }
 
 /** The serialised line `append` writes. Key order is fixed. */
