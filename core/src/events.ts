@@ -103,7 +103,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   OwnerItemWithdrawn: B({ item: "item" }),
   NoticeFailed: B({}, { card: "s", item: "item" }),
   JudgeAsked: B({ task: "task", menu: "[s]" }, { brief: "s" }),
-  JudgeChose: B({ task: "task", choice: "s" }),
+  JudgeChose: B({ task: "task", choice: "s" }, { followed: "b" }), // followed: did the backend take the choice
   RuleAdopted: B({ quoted: "s", cmd_ts: "s" }, { rule: "s", where: "s" }),
   BackendInit: B(),
   BackendHandoff: B(),

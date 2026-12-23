@@ -142,6 +142,21 @@ test("C4 budget-cap counts a family by origin and lets a JudgeChose lift it", ()
   no("backend", "TaskAdded", { task: "G1.A", goal: "G1", cap_runs: 1.5 }, /positive integer/);
 });
 
+test("E152 judge-due: 3 runs or 2 fail verdicts, one more per JudgeChose, capped at 3", () => {
+  const run = (task: string, n: number, verdict?: string) => [
+    L(T(10, n), "TaskStarted", { task, run: `r${n}`, agent: "w" }),
+    L(T(11, n), "RunEnded", { task, run: `r${n}`, status: "done", ...(verdict ? { verdict } : {}) }),
+  ];
+  const due = (extra: string[]) => codes([G(), add("G1.A"), add("G1.Ab", { origin: "G1.A" }), ...extra]).filter((c) => c.includes("judge-due"));
+  assert.deepEqual(due([...run("G1.A", 1), ...run("G1.Ab", 2)]), []);
+  assert.deepEqual(due([...run("G1.A", 1), ...run("G1.Ab", 2), ...run("G1.Ab", 3)]), ["warn judge-due G1.A"]);
+  assert.deepEqual(due([...run("G1.A", 1, "fail"), ...run("G1.A", 2, "pass")]), []);
+  assert.deepEqual(due([...run("G1.A", 1, "fail"), ...run("G1.A", 2, "fail")]), ["warn judge-due G1.A"]);
+  const judged = L(T(10, 5), "JudgeChose", { task: "G1.A", choice: "A", followed: true });
+  assert.deepEqual(due([...run("G1.A", 1), ...run("G1.A", 2), ...run("G1.A", 3), judged]), []);
+  assert.deepEqual(due([...run("G1.A", 1), ...run("G1.A", 2), ...run("G1.A", 3), judged, ...run("G1.A", 6), ...run("G1.A", 7), ...run("G1.A", 8)]), ["warn judge-due G1.A"]);
+});
+
 test("C5 CmdAnswer needs the owner's words", () => {
   ok("lead", "CmdAnswer", { item: "I1", choice: "A", owner_words: "yes, A" });
   no("lead", "CmdAnswer", { item: "I1", choice: "A" }, /owner_words: required/);
