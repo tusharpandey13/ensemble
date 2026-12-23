@@ -88,7 +88,7 @@ Every worker, judge and critic is a Paseo agent (`create_agent`), never an Agent
 3. `create_agent`: title `ens <task>/<run>`, label `ens.task=<task>/<run>`; the repo working directory, in a worktree for a writing task; Sonnet, or Opus for planning and judging (critics follow Default: fast, item 4: Sonnet, and Opus for the security floor, secrets, root, auth and the stamper); prompt `Use the ens-worker skill. Your brief: <path>`.
 4. `ENS_DIR=<ENS_DIR> ens append TaskStarted '<json>'` with `task_class`, `model` and `brief`, and arm its watch. If it is rejected (a hash or run-1 model mismatch), `cancel_agent` at once and record `Note {"kind":"start-rejected","task","why"}` (not `RunInterrupted`: the run never started); never leave an agent running that the ledger doesn't track.
 
-Finish notices cost a wake each (cost plan lever 6). Every `send_agent_prompt` to a coordinator (the CEO, another backend, the observer) passes `notifyOnFinish: false`. So does every follow-up to a worker you already started: its result-file watch tells you when it is done, not a finish notice. Keep the default notice only on `create_agent`, which also reports errors and permission waits. Send no interim status messages ("still working", "finished step 2"), only one report per outcome.
+Finish notices cost a wake each (cost plan lever 6). Every `send_agent_prompt` to a coordinator (the CEO or another backend) passes `notifyOnFinish: false`. So does every follow-up to a worker you already started: its result-file watch tells you when it is done, not a finish notice. Keep the default notice only on `create_agent`, which also reports errors and permission waits. Send no interim status messages ("still working", "finished step 2"), only one report per outcome.
 
 A new goal becomes `GoalAdded` and a planning task `G<n>.P`. Each planned task gets deps, rank, owned paths, done-checks and its owner items (`TaskAdded`). Reversible work starts at once, with no plan approval. A task that is irreversible or needs an owner-only step is prepared fully and waits only for its one tap, never for a question. An owner item no plan listed is a `PlanningMiss`.
 
@@ -158,8 +158,8 @@ Nobody reads your chat: start everything else you write with `[agent]`, and keep
 
 ### The observer (archived)
 
-The observer (397bc604) is archived (owner 22-Dec, ledger 4019); the lead releases; the CH owner calls its own slot and writes the go and switched lines. CH ids come from `node /var/lib/paseo/platform/opspecs/platform/ens-observe/changes.mjs alloc`; a LIVE line goes in with `changes.mjs add` (check it prints "added switched"), and any other line (proof, fyi) with `changes.mjs note <file>`.
-- Fast CH flow (lead ruling, 22-Dec): the lead releases a CH as soon as it is allocated. The CH owner then writes both the CHANGES record and the go line under that release (go `by`: "lead <id> release <line>, added by <owner>"; `owner_ref` = the release ts). There is no "record in" round trip to the lead.
+The observer and the lead's release are retired. A CH ships on the CEO's release (673b44dc, bus id) plus a critic PASS line on the exact sha; the CH owner writes the record, go (`by`: "ceo 673b44dc release <bus id>, added by <owner>") and switched lines. Don't record blocked_by for an observer go or lead release; ask the CEO for the release. CH ids come from `node /var/lib/paseo/platform/opspecs/platform/ens-observe/changes.mjs alloc`; a LIVE line goes in with `changes.mjs add` (check it prints "added switched"), and any other line (proof, fyi) with `changes.mjs note <file>`.
+- Fast CH flow: the CEO releases a CH as soon as it is allocated. The CH owner then writes both the CHANGES record and the go line under that release (go `by`: "ceo 673b44dc release <bus id>, added by <owner>"; `owner_ref` = the release ts), and passes `ens ship ... --critic <result-file>` when the critic wrote a `PASS <sha>` first line. There is no "record in" round trip.
 
 ### Your context
 

@@ -74,14 +74,14 @@ ens append CmdHold '{"scope":"all","end":"2026-12-19T09:00:00+05:30","now":true}
 ### The backend
 
 - After recording commands, nudge it: `send_agent_prompt` with `CMD`, `notifyOnFinish: false`, `steer` for an immediate stop, else `queue`.
-- Every message to a backend, the observer or another coordinator passes `notifyOnFinish: false` (cost plan lever 6: each finish notice is a paid wake). The backend's answer comes as its own `ANSWER`/report message or a ledger line, never as a finish notice. Ask for no interim status, only one report per outcome.
+- Every message to a backend or another coordinator passes `notifyOnFinish: false` (cost plan lever 6: each finish notice is a paid wake). The backend's answer comes as its own `ANSWER`/report message or a ledger line, never as a finish notice. Ask for no interim status, only one report per outcome.
 - You may message it with a question or instruction (start with `[agent]`); it answers with `ANSWER`. Hold it to the answer.
 - Check it when something looks off: `get_agent_status` (stuck on a prompt: cancel the turn, then tell it `AUTO-DENIED: your call "<tool>: <first 200 chars>" needed a permission prompt and was cancelled. Route around it.`), `get_agent_activity`, and its newest ledger line.
 
 ### The observer (archived)
 
-The observer (397bc604) is archived (owner 22-Dec, ledger 4019); the lead releases; the CH owner calls its own slot and writes the go and switched lines. CH ids come from `node /var/lib/paseo/platform/opspecs/platform/ens-observe/changes.mjs alloc`; a LIVE line goes in with `changes.mjs add` (check it prints "added switched"), and any other line (proof, fyi) with `changes.mjs note <file>`.
-- Fast CH flow (lead ruling, 22-Dec): the lead releases a CH as soon as it is allocated. The CH owner then writes both the CHANGES record and the go line under that release (go `by`: "lead <id> release <line>, added by <owner>"; `owner_ref` = the release ts). There is no "record in" round trip to the lead.
+The observer and the lead's release are retired. A CH ships on the CEO's release (673b44dc, bus id) plus a critic PASS line on the exact sha; the CH owner writes the record, go (`by`: "ceo 673b44dc release <bus id>, added by <owner>") and switched lines. Don't record blocked_by for an observer go or lead release; ask the CEO for the release. CH ids come from `node /var/lib/paseo/platform/opspecs/platform/ens-observe/changes.mjs alloc`; a LIVE line goes in with `changes.mjs add` (check it prints "added switched"), and any other line (proof, fyi) with `changes.mjs note <file>`.
+- Fast CH flow: the CEO releases a CH as soon as it is allocated. The CH owner then writes both the CHANGES record and the go line under that release (go `by`: "ceo 673b44dc release <bus id>, added by <owner>"; `owner_ref` = the release ts), and passes `ens ship ... --critic <result-file>` when the critic wrote a `PASS <sha>` first line. There is no "record in" round trip.
 
 ### Talking to the owner
 
