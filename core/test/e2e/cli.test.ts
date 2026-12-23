@@ -55,7 +55,7 @@ describe("cli basics", { skip }, () => {
       ["TaskReady", { task: "G1.A" }],
       ["TaskStarted", { task: "G1.A", run: "r1", agent: "agent-1", model: "m", budget_min: 30 }],
       ["PlanningMiss", { task: "G1.A", item: "I1" }],
-      ["RunEnded", { task: "G1.A", run: "r1", status: "done", commit: "abc", commits: ["abc"], verdict: "ok" }],
+      ["RunEnded", { task: "G1.A", run: "r1", status: "done", commit: "abc", commits: ["abc"], verdict: "pass" }],
       ["RunInterrupted", { task: "G1.A", call: "c1", run: "r1" }],
       ["RunArchived", { agents: ["agent-1"] }],
       ["HoldSet", { scope: "G1", end: "2099-01-01T00:00:00+00:00", cmd_ts: "2026-01-01T00:00:00+00:00" }],

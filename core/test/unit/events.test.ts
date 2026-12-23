@@ -246,3 +246,11 @@ test("seat rule 7: a seat task only starts and ends runs", () => {
   assert.equal(seatTaskCheck("TaskAdded", { task: SEAT_ID, goal: "G3" }, []), null);
   for (const k of ["deps", "produces", "cap_runs"]) assert.match(seatTaskCheck("TaskAdded", { task: SEAT_ID, goal: "G3", [k]: k === "cap_runs" ? 1 : k === "deps" ? [] : {} }, []) ?? "OK", new RegExp(`d\\.${k}`));
 });
+
+test("RunEnded verdict is an optional enum", () => {
+  const base = { task: "G1.A", run: "r1", status: "done" };
+  ok("backend", "RunEnded", base);
+  for (const v of ["pass", "pass_with_fixes", "fail", "na"]) ok("backend", "RunEnded", { ...base, verdict: v });
+  no("backend", "RunEnded", { ...base, verdict: "ok" }, /verdict/);
+  no("backend", "RunEnded", { ...base, verdict: "" }, /verdict/);
+});

@@ -105,7 +105,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `TaskFailed` | `task`, `why` | |
 | `TaskCancelled` | `task` | `cmd_ts` s |
 | `PlanningMiss` | `task` | `item` |
-| `RunEnded` | `task`, `run`, `status` (`done\|needs_owner\|needs_job\|blocked_by\|failed`) | `commit` s, `commits` [s], `verdict` s, `exit` int, `tests` `{passed, failed}` ints, `cost` n, `agent` s, `session` UUID, `api_ms` n, `tokens` `{in, out, cache_read, cache_write}`, `lines` `{added, removed}`, `cost_missing` b, `session_shared` b |
+| `RunEnded` | `task`, `run`, `status` (`done\|needs_owner\|needs_job\|blocked_by\|failed`) | `commit` s, `commits` [s], `verdict` (`pass\|pass_with_fixes\|fail\|na`; critic and judge runs), `exit` int, `tests` `{passed, failed}` ints, `cost` n, `agent` s, `session` UUID, `api_ms` n, `tokens` `{in, out, cache_read, cache_write}`, `lines` `{added, removed}`, `cost_missing` b, `session_shared` b |
 | `RunLost`, `RunError`, `RunStopped` | `task`, `run` | |
 | `RunInterrupted` | `task`, `call` s | `run` |
 | `SittingStepDone` | `sitting_step` s | `commit` s |

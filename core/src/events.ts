@@ -80,7 +80,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   TaskFailed: B({ task: "task", why: "s" }),
   TaskCancelled: B({ task: "task" }, { cmd_ts: "s" }),
   PlanningMiss: B({ task: "task" }, { item: "item" }),
-  RunEnded: B({ task: "task", run: "run", status: "e:done|needs_owner|needs_job|blocked_by|failed" }, { commit: "s", commits: "[s]", verdict: "s", exit: "int", tests: "tests", cost: "n", agent: "s", session: "uuid", api_ms: "n", tokens: "tokens", lines: "lines", cost_missing: "b", cost_partial: "b", session_shared: "b" }),
+  RunEnded: B({ task: "task", run: "run", status: "e:done|needs_owner|needs_job|blocked_by|failed" }, { commit: "s", commits: "[s]", verdict: "e:pass|pass_with_fixes|fail|na", exit: "int", tests: "tests", cost: "n", agent: "s", session: "uuid", api_ms: "n", tokens: "tokens", lines: "lines", cost_missing: "b", cost_partial: "b", session_shared: "b" }),
   RunLost: B({ task: "task", run: "run" }),
   RunError: B({ task: "task", run: "run" }),
   RunStopped: B({ task: "task", run: "run" }),
