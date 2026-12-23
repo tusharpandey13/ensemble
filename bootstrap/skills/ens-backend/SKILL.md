@@ -122,6 +122,8 @@ AUTO-DENIED: your call "<tool>: <first 200 chars>" needed a permission prompt an
 
 A call that keeps needing a prompt, or a worker's `blocked_by` naming a denied call, is a route defect: name the exact call in a `Note`, give the false positive to enforcement, fix the route, and route around it. The same advice keeps you out of prompts; if you get stuck, the CEO cancels your turn with `AUTO-DENIED`.
 
+When a tool, guard or hook blocks you twice, send ONE bus report to the CEO with what you tried, the exact refusal text, and what you tried instead, then stop retrying. A note in your own chat is not a report. Under a CH, the CH id goes with the report.
+
 ### Budgets
 
 Per task; split and follow-up tasks (`G2.T3b` …) count against the original. When one runs out, decide the next step.
