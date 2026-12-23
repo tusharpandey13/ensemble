@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { eventHelp, startCheck, seatTaskCheck, runDataRules, validateEvent, parseTs, buildLine, lineTooLong, quote, tooDeep, RUNNERS, SEAT } from "../../src/events.ts";
+import { eventHelp, startCheck, seatTaskCheck, runDataRules, validateEvent, validateLine, parseTs, buildLine, lineTooLong, quote, tooDeep, RUNNERS, SEAT } from "../../src/events.ts";
 
 const ok = (by: string, ev: string, d: unknown) => assert.equal(validateEvent(by, ev, d), null);
 const no = (by: string, ev: string, d: unknown, re: RegExp) => assert.match(validateEvent(by, ev, d) ?? "OK", re);
@@ -253,4 +253,10 @@ test("RunEnded verdict is an optional enum", () => {
   for (const v of ["pass", "pass_with_fixes", "fail", "na"]) ok("backend", "RunEnded", { ...base, verdict: v });
   no("backend", "RunEnded", { ...base, verdict: "ok" }, /verdict/);
   no("backend", "RunEnded", { ...base, verdict: "" }, /verdict/);
+});
+
+test("stored RunEnded lines accept any verdict (the enum is for append only)", () => {
+  const line = (verdict: unknown) => ({ ts: "2026-12-18T10:00:00+05:30", v: 1, by: "backend", ev: "RunEnded", d: { task: "G1.A", run: "r1", status: "done", verdict } });
+  for (const v of ["PASS-WITH-FIXES", "FAIL", "P2 hybrid: 54.5% wakes removed", "pass", ""]) assert.equal(validateLine(line(v)), null, String(v));
+  assert.match(validateLine({ ...line("x"), d: { task: "G1.A", run: "r1", verdict: "x" } }) ?? "OK", /status/);
 });

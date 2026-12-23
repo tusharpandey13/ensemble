@@ -68,7 +68,7 @@ Write `<ENS_DIR>/results/<task>-<run>.json` with the Write tool, then stop.
  "runbook": "updated: <sections> | not relevant: <why>"}
 ```
 
-Leave out fields that don't apply, except `verdict`: it is required when your task class is critic or judge (a judge may give `choice` instead; use `na` when no verdict applies). Your last chat message is `[agent]` followed by the same JSON. <!-- polish:allow SESSION_REF -->
+Leave out fields that don't apply, except `verdict`: it is required when your task class is critic or judge (a judge may give `choice` instead; use `na` when no verdict applies). The value is lowercase with underscores: write `pass_with_fixes`, never `PASS-WITH-FIXES`. Your last chat message is `[agent]` followed by the same JSON. <!-- polish:allow SESSION_REF -->
 
 ### As JUDGE
 If your start prompt says JUDGE, your brief holds facts and a menu of option ids. Choose exactly one option from the menu; if it is "retry with a changed brief", write the change; give a reason of two lines at most. Write `{"status":"done","choice":"<id>","brief_change":"...","why":"..."}` as your result. Stay inside the menu and ask for nothing more; if the menu lacks an option, say so in `why` and pick the one nearest the recommended.

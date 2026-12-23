@@ -105,7 +105,7 @@ To stop a worker (a hold, preemption): steer `COMMIT AND STOP`, give it 2 minute
 ```
 
 - `done`: run the done-checks yourself; done needs evidence. A check that can't run means the task waits (`needs_job` or an owner item), never passed. A commit with a hook skipped fails, a changed pin must quote a zero-failure test run, and a change to recovery-relevant state must update the runbook.
-- `verdict` (`pass|pass_with_fixes|fail|na`, set by critic and judge workers; a judge may give `choice` only): copy it into `RunEnded.verdict` when you append the run end; leave it out when the result has none.
+- `verdict` (`pass|pass_with_fixes|fail|na`, set by critic and judge workers; a judge may give `choice` only): always lowercase; map PASS-WITH-FIXES to `pass_with_fixes`; copy it into `RunEnded.verdict` when you append the run end; leave it out when the result has none.
 - `needs_owner`: queue its owner items; the task waits on them.
 - `needs_job`: heavy builds and evaluations never run in a worker. Submit to the host's job queue and wait on it; with none, take the cheapest safe route and record it, or queue one prepared tap if only the owner can start it (command, limits, what it blocks). Never park a job silently. `options` (a choice above the worker's level): decide within scope and budget, taking the worker's recommendation unless you know better.
 - `blocked_by`: add the dependency or wait on it. `subtasks`: accept within the goal's scope and budget.

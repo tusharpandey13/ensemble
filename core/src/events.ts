@@ -555,7 +555,10 @@ function priorityShape(name: string, d: Obj): string | null {
 export function validateLine(o: unknown, known?: LegacyLookup): string | null {
   if (!isObj(o)) return "line is not a JSON object";
   if (parseTs(o.ts) === null) return `ts: must be an ISO time with offset, got ${quote(o.ts)}`;
-  return validateEvent(o.by, o.ev, o.d, !("v" in o), "v" in o ? known : undefined); // legacy lines get no leniency: they stay flagged
+  let d = o.d;
+  // The verdict enum is for `ens append` only: stored lines may carry any verdict (older ledgers hold "PASS-WITH-FIXES", free text).
+  if (o.ev === "RunEnded" && isObj(d) && "verdict" in d) { const { verdict: _v, ...rest } = d; d = rest; }
+  return validateEvent(o.by, o.ev, d, !("v" in o), "v" in o ? known : undefined); // legacy lines get no leniency: they stay flagged
 }
 
 /** The serialised line `append` writes. Key order is fixed. */
