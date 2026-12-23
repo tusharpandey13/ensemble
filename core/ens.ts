@@ -18,7 +18,7 @@ import type { Agents } from "./src/wakes.ts";
 import { loadTree, neglectOverrides } from "./src/tree.ts";
 import type { Tree } from "./src/tree.ts";
 import { inGoalTree, ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
-import { AppendRefused, LedgerError, logRefusal, NothingToWrite, appendLine, readConfinedText, readLineageLog, readResultFile, saveLineageCursor, confined, hashConfined, initLedger, ignoreAnchor, anchorNote, readActiveText, readCostState, readFloors, nowIso, parseNow, prioMode, modelMode, cardsMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
+import { AppendRefused, LedgerError, logRefusal, NothingToWrite, appendLine, readConfinedText, readLineageLog, readResultFile, saveLineageCursor, confined, hashConfined, initLedger, ignoreAnchor, anchorNote, readActiveText, readCostState, readFloors, nowIso, parseNow, prioMode, modelMode, cardsMode, classRecordingMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
 import type { SeatHandoff as SeatHandoffArg } from "./src/lineage.ts";
 import { redactSecrets } from "./src/secrets.ts";
 import { CONTROL, SEAT_CAP, SEED_CAP, SEED_LEDGER_LINES, composeSeatSeed, composeSeed, hasStarted, lineageCross, lineageRows, lineageShow, openRequests, skillName, splitLineage, startedLine } from "./src/lineage.ts";
@@ -280,6 +280,13 @@ function main(argv: string[]): number {
           if (breach && mm === "enforce") return reject(breach);
           if (breach) process.stderr.write(`ens: warning: ${breach}${policyHint(mm)}\n`);
         }
+        const crm = classRecordingMode(cfg);
+        if (crm !== "off") {
+          const cmiss = missingRunFields(d, "class recording", true);
+          // model_policy already warned about the same fields for a plain agent run
+          if (cmiss && crm === "enforce") return reject(cmiss);
+          if (cmiss && (mm === "off" || missingRunFields(d) === null)) process.stderr.write(`ens: warning: ${cmiss} (the line is written; set "class_recording":"enforce" in ens.config.json to reject it)\n`);
+        }
       }
       const cross = crossCheck(pos[0], d, readLines(dir));
       if (cross) return reject(cross);
@@ -398,9 +405,12 @@ function main(argv: string[]): number {
         if (t === null) throw new Usage("--since needs an ISO time with offset, the time of the previous check");
         since = t;
       }
-      const { anomalies } = load(dir, rm, um, since, true);
+      const { anomalies, state: chk } = load(dir, rm, um, since, true);
       const an = anchorNote(dir);
       if (an) process.stderr.write(`ens: warning: ${an}\n`);
+      const agentRuns = Object.values(chk.runs).filter((r) => r.agent !== undefined);
+      const unclassed = agentRuns.filter((r) => !r.task_class || !r.model).length;
+      if (unclassed > 0) process.stderr.write(`ens: class recording: ${unclassed} of ${agentRuns.length} agent starts (${Math.round((100 * unclassed) / agentRuns.length)}%) name no class or no model\n`);
       if (opt.json) out(JSON.stringify(anomalies));
       else for (const a of anomalies) out(`${a.severity} ${a.code} ${a.subject} ${a.detail}`);
       return anomalies.some((a) => a.severity === "error") ? 1 : 0;

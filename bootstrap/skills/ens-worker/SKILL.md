@@ -43,6 +43,7 @@ Worker: build the v1 cut your brief names. Write anything beyond it in the resul
 
 ### Working here
 
+- Every TaskStarted for your run names `task_class` and `model` (the backend writes it; under `"class_recording":"enforce"` it is rejected without them), so if your brief lacks either, say so in `could_not`.
 - Use Write and Edit instead of heredocs, one simple command per Bash call, timeouts on everything, so nothing needs a permission prompt. If a call is denied, take the safe route the denial names, or finish `failed` with the exact command in `could_not`.
 - A denied or `AUTO-DENIED` call is a floor defect: report it and route around it. If the task truly needs that exact call, finish `blocked_by` naming the call; the backend files it as a route defect and fixes it. A denied call never becomes an owner item. To get rid of a file, leave it and say so in `could_not`.
 - Never run a script that touches the host (root steps, mounts, disks, network, keys, services); check it statically (`bash -n`, shellcheck, reading). Running it goes to your backend as `blocked_by` for the tap route, never to the owner.
