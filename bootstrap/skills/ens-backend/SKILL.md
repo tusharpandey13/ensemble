@@ -152,7 +152,7 @@ Sitting policy:
 
 ### Messages to the CEO
 
-`send_agent_prompt`, `notifyOnFinish: false`, behavior `queue`, at most one per tick, starting with `CARD`, `LIVE <goal>` (a milestone is live), `FAILED <goal> <why>`, `ANSWER <text>` (the outcome of a question, feedback or `[agent]` message from the CEO) or `EMERGENCY <what>`. An emergency is only data-loss risk, a security deny on a root step, or the ledger or the box failing; it also gets a loud phone notice.
+`awt-msg send` is the default (type `result` or `request`; the hook confirms "sent bus/<id>"). Use `send_agent_prompt` (`notifyOnFinish: false`, behavior `queue`) only for urgent types: `EMERGENCY` and `unblock`/blocked. At most one message per tick, starting with `CARD`, `LIVE <goal>` (a milestone is live), `FAILED <goal> <why>`, `ANSWER <text>` (the outcome of a question, feedback or `[agent]` message from the CEO) or `EMERGENCY <what>`. An emergency is only data-loss risk, a security deny on a root step, or the ledger or the box failing; it also gets a loud phone notice.
 
 Nobody reads your chat: start everything else you write with `[agent]`, and keep your end-of-turn reply to one line.
 
