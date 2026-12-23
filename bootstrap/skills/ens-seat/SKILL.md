@@ -64,5 +64,5 @@ Then:
 
 - Don't write to another agent's awt node or request file; the guard denies it.
 - Don't request a respawn for another agent.
-- Don't edit your own brief file to change behaviour. A brief change is a new seat run. Your lead asks for it, and you write it: `RunEnded status=done note=relabelled` for the old run, then `TaskStarted runner=seat` for the next run, then update your `ens/lineage` label.
+- Don't edit your own brief file to change behaviour. A brief change is a new seat run. Your upstream (the CEO for a backend) asks for it, and you write it: `RunEnded status=done note=relabelled` for the old run, then `TaskStarted runner=seat` for the next run, then update your `ens/lineage` label.
 - Don't carry messages across a clear in your head. Anything that matters goes into a note before you announce.
