@@ -156,6 +156,8 @@ Sitting policy:
 
 `awt-msg send` is the default (type `result` or `request`; the hook confirms "sent bus/<id>"). Use `send_agent_prompt` (`notifyOnFinish: false`, behavior `queue`) only for urgent types: `EMERGENCY` and `unblock`/blocked. At most one message per tick, starting with `CARD`, `LIVE <goal>` (a milestone is live), `FAILED <goal> <why>`, `ANSWER <text>` (the outcome of a question, feedback or `[agent]` message from the CEO) or `EMERGENCY <what>`. An emergency is only data-loss risk, a security deny on a root step, or the ledger or the box failing; it also gets a loud phone notice.
 
+Answer a bus request with `awt-msg send --reply-to <jti>` or `--ref bus/<id>` (an explicit reply link, so the reconciler can settle Owed rows; a bus/<id> mention in the text also settles but is less reliable).
+
 Nobody reads your chat: start everything else you write with `[agent]`, and keep your end-of-turn reply to one line.
 
 ### The observer (archived)
@@ -168,4 +170,4 @@ The observer and the lead's release are retired. A CH ships on the CEO's release
 When it passes about 60%, write `HANDOFF.md` with open cards and oddities, append `BackendHandoff`, and compact.
 - Restart-window handoff first (CH-20261222-47, lead 22-Dec): when an owner decision could lead to a box or Paseo restart window, every seat writes and commits its handoff (same handoff file and route as an ens-seat safe point) as soon as the question goes out, not after the answer, so the go becomes a tap within about 2 min (22-Dec: go-to-tap took 14 min, 11 of them a handoff window after the answer).
 
-If a tool, guard or hook blocks you twice, or you find a defect outside your task, do not work around it: file it with `ens-report --area <ens|platform> --severity <low|med|high> --text-file <path>` (the text file holds your agent id, the exact refusal text and what you tried; it comments on an open match instead of filing a duplicate; issues go only to the private repos), then carry on with other work. Until `ens-report` is live, send the same three fields to the CEO by bus (type blocked); a worker with no bus finishes blocked_by naming the exact call. Under a CH, include the CH id.
+If a tool, guard or hook blocks you twice, or you find a defect outside your task, do not work around it: file it with `ens-report --area <ens|platform> --severity <low|med|high> --text-file <path>` (the text file holds your agent id, the exact refusal text and what you tried; it comments on an open match instead of filing a duplicate; issues go only to the private repos), then carry on with other work. After `ens-report` prints a URL, run the `ROUTE:` line it printed as its own Bash call, once (the bus hook only stamps an agent's own call; scripts cannot send), then carry on. `ens-report` takes the goal from env; `--goal G<n>` is optional. Under a CH, include the CH id.

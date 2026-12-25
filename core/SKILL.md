@@ -48,6 +48,7 @@ Message rule (lead CmdRule ledger 4036, part of this default by 4037):
 - BANNED: "recorded", "noted", "DONE", "handoff committed", "waiting for X", echoes of what the receiver already knows, and status nobody asked for. State goes in your handoff file; others read it when they need it.
 - To the CEO, only three kinds: (1) a tap-route id for the owner's phone (shell lines only for identity, 2FA or presence; until the tap route is live, root or deploy install lines are still allowed, batched as in item 6); (2) a milestone LIVE or FAILED, in one line; (3) a blocker that needs the owner.
 - No checkpoint or DONE replies to anyone; workers report in the result file only.
+- Answer a bus request with `awt-msg send --reply-to <jti>` or `--ref bus/<id>` (an explicit reply link, so the reconciler can settle Owed rows; a bus/<id> mention in the text also settles but is less reliable).
 
 ## Model policy: Sonnet first
 
