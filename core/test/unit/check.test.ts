@@ -80,11 +80,11 @@ test("open-run uses budget_min, else run minutes", () => {
   assert.deepEqual(codes([run({}), backend], { runMinutes: 60 }), ["error open-run G1.A/r1"]);
 });
 
-test("pending-cmd, stale-backend", () => {
+test("pending-cmd; stale-backend is retired (an open run with a silent backend raises nothing)", () => {
   assert.deepEqual(codes([L(T(11, 51), "CmdGoal", { text: "x" }, "lead")]), []);
   assert.deepEqual(codes([L(T(11, 40), "CmdGoal", { text: "x" }, "lead")]), ["error pending-cmd CmdGoal@" + T(11, 40)]);
   const run = L(T(11), "TaskStarted", { task: "G1.A", run: "r1", agent: "w" });
-  assert.deepEqual(codes([run]), ["error stale-backend backend"]);
+  assert.deepEqual(codes([run]), []);
   assert.deepEqual(codes([run, L(T(11, 30), "BackendTick", { runs: 1, ready: 0, waiting_owner: 0 })]), []);
   assert.deepEqual(codes([run], { now: T(11, 30) }), []);
 });
@@ -185,11 +185,11 @@ test("P9: an open seat run for 10 h gives no open-run and no stale-backend", () 
   const c = codes(seatLines());
   assert.ok(!c.some((x) => x.includes("open-run")), c.join());
   assert.ok(!c.some((x) => x.includes("stale-backend")), c.join());
-  // the same run as an agent run is both
+  // the same run as an agent run is open-run (stale-backend is retired)
   const asAgent = [seatLines()[0], seatLines()[1], L(T(2), "TaskStarted", { task: "G1.SEAT", run: "r1", agent: SEAT_AGENT })];
   const a = codes(asAgent);
   assert.ok(a.some((x) => x.includes("open-run G1.SEAT/r1")), a.join());
-  assert.ok(a.some((x) => x.includes("stale-backend")), a.join());
+  assert.ok(!a.some((x) => x.includes("stale-backend")), a.join());
 });
 
 test("P9: a seat task is not a moving task: stalled-goal still fires; idle-with-work still fires for real work", () => {

@@ -34,7 +34,7 @@ const base = () => [
 ];
 
 describe("P9 seat runs: checks, board and wakes", { skip }, () => {
-  it("ens check: an open seat run for 10 h gives no open-run and no stale-backend", () => {
+  it("ens check: an open seat run for 10 h gives no open-run", () => {
     const d = raw(...base());
     const r = ens(d, ["check", "--json"]);
     assert.ok(!/open-run|stale-backend/.test(r.out), r.out);
