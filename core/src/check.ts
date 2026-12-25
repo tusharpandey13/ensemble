@@ -381,10 +381,8 @@ export function check(state: State, facts: Facts): Anomaly[] {
     for (const c of cycles(state)) add("error", "wait-cycle", c.join(","), `cycle of ${c.length} task${c.length === 1 ? "" : "s"}`);
   } catch (e) { add("error", "check-failed", "wait-cycle", String((e as Error)?.message ?? e).slice(0, 100)); }
 
-  let anyOpen = false;
   for (const r of Object.values(state.runs)) {
     if (!r.open || isSeat(r)) continue;
-    anyOpen = true;
     const limit = r.budget_min ?? runMin;
     const start = parseTs(r.ts);
     if (start !== null && nowMs - start > limit * MIN) {
@@ -394,12 +392,6 @@ export function check(state: State, facts: Facts): Anomaly[] {
   for (const c of state.commands) {
     const at = parseTs(c.ts);
     if (c.pending && at !== null && nowMs - at > 10 * MIN) add("error", "pending-cmd", `${c.ev}@${c.ts}`, `pending ${Math.floor((nowMs - at) / MIN)} min`);
-  }
-  if (anyOpen) {
-    const last = parseTs(state.backend.lastTs);
-    if (last === null || nowMs - last > 40 * MIN) {
-      add("error", "stale-backend", "backend", last === null ? "a run is open and the backend never wrote" : `a run is open and the backend's last line is ${Math.floor((nowMs - last) / MIN)} min old`);
-    }
   }
   const enforced = state.prio.used && facts.prioritizer === "enforce";
   stalledGoals(state, nowMs, enforced, add);

@@ -60,20 +60,9 @@ describe("A1 backend run lifecycle", { skip }, () => {
     assert.ok(!codes(check(d)).includes("open-run"), "r1 ended, r2 is young");
   });
 
-  it("stale-backend: a run is open and the backend's last line is older than 40 minutes", () => {
+  it("stale-backend is retired: an open run with a backend silent for 50 minutes raises nothing", () => {
     const stale = withLedger([task(100, "G1.A"), L(50, "TaskStarted", { task: "G1.A", run: "r1", agent: "agent-1", budget_min: 500 })]);
-    const r = check(stale);
-    assert.equal(r.code, 1);
-    assert.equal(find(r, "stale-backend").length, 1);
-    const fresh = withLedger([task(100, "G1.A"), L(39, "TaskStarted", { task: "G1.A", run: "r1", agent: "agent-1", budget_min: 500 })]);
-    assert.ok(!codes(check(fresh)).includes("stale-backend"));
-    const idle = withLedger([task(100, "G1.A"), L(90, "TaskStarted", { task: "G1.A", run: "r1", agent: "agent-1", budget_min: 500 }), L(85, "RunEnded", { task: "G1.A", run: "r1", status: "done" })]);
-    assert.ok(!codes(check(idle)).includes("stale-backend"), "no open run, no stale-backend");
-  });
-
-  it("a lead line is not a backend line for stale-backend", () => {
-    const d = withLedger([task(100, "G1.A"), L(60, "TaskStarted", { task: "G1.A", run: "r1", agent: "agent-1", budget_min: 500 }), LEAD(1, "CmdSet", { key: "k", value: 1, owner_words: "set k" })]);
-    assert.ok(codes(check(d)).includes("stale-backend"));
+    assert.ok(!codes(check(stale)).includes("stale-backend"));
   });
 
   it("old-item: sent more than 24 h ago and still open is a warning; answered is not", () => {

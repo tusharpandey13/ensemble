@@ -97,8 +97,8 @@ export function board(state: State, anomalies: Anomaly[], now: string, enforced 
 
   section("HELD", Object.values(state.holds).map((h) => `${md(h.scope)}${h.end ? ` · held until ${md(h.end)}` : " · held until released"}`));
 
-  // LATE: runs over budget, commands stuck, items unanswered for a day, backend silent.
-  const late = new Set(["open-run", "pending-cmd", "old-item", "stale-backend", "unsent-item", "idle-with-work", "budget-cap", "no-outcome", "top-share", "owner-order", "lowered-under-alarm", "owner-tap", "program-unreadable", "wake-rate"]);
+  // LATE: runs over budget, commands stuck, items unanswered for a day.
+  const late = new Set(["open-run", "pending-cmd", "old-item", "unsent-item", "idle-with-work", "budget-cap", "no-outcome", "top-share", "owner-order", "lowered-under-alarm", "owner-tap", "program-unreadable", "wake-rate"]);
   section("LATE", anomalies.filter((a) => late.has(a.code)).map((a) => `${md(a.code)} · ${md(a.subject)}`));
 
   const day = now.slice(0, 10);

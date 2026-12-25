@@ -79,7 +79,7 @@ A lineage is one task run that owns a Paseo agent: `<task>/<run>`, for example `
 
 ## Seats (P9)
 
-A standing coordinator is a seat: task `<goal>.SEAT`, run `<goal>.SEAT/r<n>`, `runner:"seat"`, a `brief` path inside `ENS_DIR`, written as `--by backend:<goal>`. Only one run of a seat task is open at a time: to change the brief or replace a lost agent, end the old run first (`RunEnded status=done note=relabelled`, or `RunLost`), then start `r<n+1>`. Seat runs never trigger `open-run`, `stale-backend` or `idle-with-work`; a `seat-lost` wake goes to `leader` when the agent is archived or in error. Seed one with `ens seed <goal>.SEAT/r<n> --instance <k> [--handoff <path>]`. Full rules: Seat runs (P9) in `core/SPEC.md`.
+A standing coordinator is a seat: task `<goal>.SEAT`, run `<goal>.SEAT/r<n>`, `runner:"seat"`, a `brief` path inside `ENS_DIR`, written as `--by backend:<goal>`. Only one run of a seat task is open at a time: to change the brief or replace a lost agent, end the old run first (`RunEnded status=done note=relabelled`, or `RunLost`), then start `r<n+1>`. Seat runs never trigger `open-run` or `idle-with-work`; a `seat-lost` wake goes to `leader` when the agent is archived or in error. Seed one with `ens seed <goal>.SEAT/r<n> --instance <k> [--handoff <path>]`. Full rules: Seat runs (P9) in `core/SPEC.md`.
 
 ## Events
 
