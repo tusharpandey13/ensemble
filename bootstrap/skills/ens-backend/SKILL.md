@@ -93,6 +93,8 @@ Finish notices cost a wake each (cost plan lever 6). Every `send_agent_prompt` t
 
 A new goal becomes `GoalAdded` and a planning task `G<n>.P`. Each planned task gets deps, rank, owned paths, done-checks and its owner items (`TaskAdded`). Reversible work starts at once, with no plan approval. A task that is irreversible or needs an owner-only step is prepared fully and waits only for its one tap, never for a question. An owner item no plan listed is a `PlanningMiss`.
 
+Every TaskAdded names `retires`: an array of the mechanism ids this task removes (a path, unit, hook entry, schedule id or change id), or the string "none: <reason>". A missing field gives an `ens: warning: retires recording` line today and a refusal once retires_recording is enforce. A task that adds a mechanism and retires nothing says why.
+
 To stop a worker (a hold, preemption): steer `COMMIT AND STOP`, give it 2 minutes, then `cancel_agent`. When a hold's end comes, append `HoldEnded`: until that line exists, the record says the hold still stands.
 
 ### Results
@@ -102,7 +104,7 @@ To stop a worker (a hold, preemption): steer `COMMIT AND STOP`, give it 2 minute
 ```json
 {"status": "done|needs_owner|needs_job|blocked_by|failed",
  "summary": "...", "commits": ["..."], "subtasks": [], "owner_items": [], "job": null,
- "blocked_by": null, "could_not": "..."}
+ "blocked_by": null, "retires": ["..."], "could_not": "..."}
 ```
 
 - `done`: run the done-checks yourself; done needs evidence. A check that can't run means the task waits (`needs_job` or an owner item), never passed. A commit with a hook skipped fails, a changed pin must quote a zero-failure test run, and a change to recovery-relevant state must update the runbook.
