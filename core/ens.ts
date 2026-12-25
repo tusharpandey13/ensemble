@@ -9,18 +9,22 @@ import type { Run, State } from "./src/reduce.ts";
 import { check, filesToStat, needsPins } from "./src/check.ts";
 import type { Facts } from "./src/check.ts";
 import { board } from "./src/board.ts";
+import { busEvents, parseSend } from "./src/bus.ts";
+import type { BusSend } from "./src/bus.ts";
 import { handoffSizes } from "./src/handoff.ts";
 import { status, statusText } from "./src/status.ts";
 import { focus, goalOfTask, rankText, score } from "./src/priority.ts";
 import { alarmSet, nextDeadline } from "./src/alarms.ts";
 import { AGENT_STATUSES, wakes } from "./src/wakes.ts";
 import type { Agents } from "./src/wakes.ts";
+import { seats } from "./src/wakes.ts";
 import { loadTree, neglectOverrides } from "./src/tree.ts";
 import type { Tree } from "./src/tree.ts";
 import { inGoalTree, ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
-import { AppendRefused, LedgerError, logRefusal, NothingToWrite, appendLine, readConfinedText, readLineageLog, readResultFile, saveLineageCursor, confined, hashConfined, initLedger, ignoreAnchor, anchorNote, readActiveText, readCostState, readFloors, nowIso, parseNow, prioMode, modelMode, cardsMode, classRecordingMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
+import { AppendRefused, LedgerError, logRefusal, NothingToWrite, appendLine, readConfinedText, readLineageLog, readResultFile, saveLineageCursor, confined, hashConfined, initLedger, ignoreAnchor, anchorNote, readActiveText, readCostState, readFloors, nowIso, parseNow, prioMode, modelMode, cardsMode, classRecordingMode, retiresRecordingMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
 import type { SeatHandoff as SeatHandoffArg } from "./src/lineage.ts";
 import { redactSecrets } from "./src/secrets.ts";
+import { runChange } from "./src/change.ts";
 import { CONTROL, SEAT_CAP, SEED_CAP, SEED_LEDGER_LINES, composeSeatSeed, composeSeed, hasStarted, lineageCross, lineageRows, lineageShow, openRequests, skillName, splitLineage, startedLine } from "./src/lineage.ts";
 import { REASON_MAX, missingRunFields, modelPolicyBreach, modelReport, reasonOk, modelReportText, policyHint } from "./src/models.ts";
 import { ARMS, AlreadySealed, MARKER, RE_PLANTED_ITEM, decide, fill, findSeal, insertion, parseActive, runOk, scopesActive, seals, sha256, startSealCheck, taskOk } from "./src/seal.ts";
@@ -32,6 +36,7 @@ const USAGE = `usage:
   ens init  (creates the empty ledger and its anchor; only when the ledger is missing)
   ens verify [--json] [--full] [--full-every <minutes>]   (checks the ledger against .ledger-anchor; exit 4 on a mismatch)
   ens state [--json]
+  ens seat [<role|goal>] [--json]   (who holds each goal's seat: [{goal,role,agent,run,status,source}]; read-only)
   ens check [--json] [--run-minutes N] [--unsent-minutes N] [--since <ISO time of the previous check>]
   ens board [--write]
   ens status [--json]   (one screen, at most 20 lines: goals, running runs, owner items, holds, check errors, last outcome; read-only)
@@ -46,10 +51,12 @@ const USAGE = `usage:
   ens respawn <task>/<run> [--traits <id>|none] --why TEXT | ens pause-clear <task>/<run> [--why TEXT] | ens resume-clear <task>/<run> [--unpark] | ens kill <task>/<run> --why TEXT
   ens seed <task>/<run> --instance <n> [--handoff <path>]   (the start prompt on stdout, at most 96 KiB; --handoff only for a seat run)
   ens ingest-lineage   (reads ens.config.json "lineage_log" into the ledger; prints {ingested, skipped, bad})
+  ens change alloc <to> | add <abs-json> | note <abs-file> | check   (CH records through the fixed changes.mjs; go lines refused)
+  ens ingest-bus <sends.jsonl>   (bus sends, one JSON per line {id,ts,from,to,type,text,re?,goal?,task?,due?}, into Owed / Settled events; prints {owed, settled, bad})
   ens append --help | ens append <Event> --help   (events, writers, fields)
   common: [--dir <path>]   (else $ENS_DIR; there is no fallback to the current directory)`;
 
-const COMMANDS = ["append", "seal-brief", "init", "verify", "state", "check", "board", "status", "report", "rank", "next-deadline", "wakes", "digest", "focus", "lineage", "respawn", "pause-clear", "resume-clear", "kill", "seed", "ingest-lineage"];
+const COMMANDS = ["append", "seal-brief", "init", "verify", "state", "check", "board", "status", "report", "rank", "next-deadline", "wakes", "digest", "focus", "lineage", "respawn", "pause-clear", "resume-clear", "kill", "seed", "ingest-lineage", "ingest-bus", "seat", "change"];
 
 class Usage extends Error {}
 
@@ -169,6 +176,7 @@ function main(argv: string[]): number {
     out(h);
     return 0;
   }
+  if (cmd === "change") return runChange(rest);
   const { pos, opt } = parse(rest, ["dir", "by", "file", "run-minutes", "unsent-minutes", "agent", "since", "class", "model", "brief", "skill", "planted", "arm", "agents", "agents-file", "full-every", "tokens", "wall-minutes", "turns", "defer-minutes", "action", "traits", "why", "instance", "now", "model-reason", "max", "handoff"], ["json", "write", "full", "unpark"]);
   if (!COMMANDS.includes(cmd)) throw new Usage(`unknown command ${quote(cmd)}`);
   const envDir = process.env.ENS_DIR;
@@ -227,7 +235,7 @@ function main(argv: string[]): number {
       const needCfg = waitFilePaths(d.on).some((p) => p.startsWith("/")) || waitPins(d.on).length > 0 || waitLedgers(d.on).length > 0 || forLedger.length > 0;
       const sessionRun = pos[0] === "RunEnded" && typeof d.session === "string";
       const hashedPaths = pos[0] === "TaskStarted" && (typeof d.skill === "string" || typeof d.brief === "string");
-      const cfg = needCfg || pos[0] === "OwnerItemQueued" || pos[0] === "TaskStarted" || pos[0] === "RunEnded" ? readConfig(dir) : null;
+      const cfg = needCfg || pos[0] === "OwnerItemQueued" || pos[0] === "TaskAdded" || pos[0] === "TaskStarted" || pos[0] === "RunEnded" ? readConfig(dir) : null;
       const mode = prioMode(cfg);
       if (mode !== "off") {
         const rules: string[] = [];
@@ -262,6 +270,14 @@ function main(argv: string[]): number {
         } catch (e) {
           if (e instanceof AppendRefused) return reject(e.message);
           throw e;
+        }
+      }
+      if (pos[0] === "TaskAdded") {
+        const rrm = retiresRecordingMode(cfg);
+        if (rrm !== "off" && d.retires === undefined) {
+          const msg = `retires recording: TaskAdded ${String(d.task)} has no "retires"; give an array of the mechanism ids it retires (path, unit, hook, schedule or change id), or "none: <reason>"`;
+          if (rrm === "enforce") return reject(msg);
+          process.stderr.write(`ens: warning: ${msg} (the line is written; set "retires_recording":"enforce" in ens.config.json to reject it)\n`);
         }
       }
       if (pos[0] === "TaskStarted") {
@@ -383,6 +399,16 @@ function main(argv: string[]): number {
     case "respawn": case "pause-clear": case "resume-clear": case "kill": return lineageControl(dir, cmd, pos, opt);
     case "seed": return seed(dir, pos, opt);
     case "ingest-lineage": return ingestLineage(dir);
+    case "ingest-bus": return ingestBus(dir, pos);
+    case "seat": {
+      if (pos.length > 1) throw new Usage("ens seat takes one role or goal, or none");
+      const which = pos[0] ?? null;
+      if (which !== null && !/^(G\d+|backend(:G\d+)?|leader(:[A-Za-z0-9._-]+)?|[A-Za-z][A-Za-z0-9._:-]{0,63})$/.test(which)) throw new Usage(`ens seat: ${quote(which)} is not a role or goal`);
+      requireLedger(dir);
+      const { state } = load(dir);
+      out(JSON.stringify(seats(state, which)));
+      return 0;
+    }
     case "state": {
       const { state } = load(dir);
       out(opt.json ? stateJson(state) : summary(state));
@@ -405,12 +431,23 @@ function main(argv: string[]): number {
         if (t === null) throw new Usage("--since needs an ISO time with offset, the time of the previous check");
         since = t;
       }
-      const { anomalies, state: chk } = load(dir, rm, um, since, true);
+      const { anomalies, state: chk, facts } = load(dir, rm, um, since, true);
       const an = anchorNote(dir);
       if (an) process.stderr.write(`ens: warning: ${an}\n`);
       const agentRuns = Object.values(chk.runs).filter((r) => r.agent !== undefined);
       const unclassed = agentRuns.filter((r) => !r.task_class || !r.model).length;
       if (unclassed > 0) process.stderr.write(`ens: class recording: ${unclassed} of ${agentRuns.length} agent starts (${Math.round((100 * unclassed) / agentRuns.length)}%) name no class or no model\n`);
+      const weekAgo = (parseNow(facts.now) ?? Date.now()) - 7 * 864e5;
+      let added = 0, retired = 0, none = 0, unstated = 0;
+      for (const t of Object.values(chk.tasks)) {
+        const at = t.addedTs ? parseNow(t.addedTs) : null;
+        if (at === null || at < weekAgo) continue;
+        added++;
+        if (Array.isArray(t.retires)) retired += t.retires.length;
+        else if (typeof t.retires === "string") none++;
+        else unstated++;
+      }
+      if (added > 0) process.stderr.write(`ens: retires, last 7 days: ${added} tasks added, ${retired} mechanism ids retired, ${none} "none", ${unstated} not stated; net ${added - retired - none}\n`);
       if (opt.json) out(JSON.stringify(anomalies));
       else for (const a of anomalies) out(`${a.severity} ${a.code} ${a.subject} ${a.detail}`);
       return anomalies.some((a) => a.severity === "error") ? 1 : 0;
@@ -1047,6 +1084,48 @@ function ingestLineage(dir: string): number {
   saveLineageCursor(dir, log.next);
   if (bad > 0) process.stderr.write(`ens: ingest-lineage: ${bad} malformed row${bad === 1 ? "" : "s"} skipped\n`);
   out(JSON.stringify({ ingested, skipped, bad }));
+  return 0;
+}
+
+/** ens ingest-bus <jsonl>: each request/go becomes Owed, each result/answer with a matching `re` becomes Settled, once (by bus id). */
+function ingestBus(dir: string, pos: string[]): number {
+  requireLedger(dir);
+  if (pos.length !== 1) throw new Usage("give one path: ens ingest-bus <sends.jsonl>");
+  let text: string;
+  try { text = fs.readFileSync(pos[0], "utf8"); } catch (e) { return reject(`cannot read ${quote(pos[0])}: ${(e as Error).message}`); }
+  const sends: BusSend[] = [];
+  let bad = 0;
+  for (const raw of text.split("\n")) {
+    if (raw.trim() === "") continue;
+    let row: unknown;
+    try { row = JSON.parse(raw); } catch { bad++; continue; }
+    const sd = parseSend(row);
+    if (sd) sends.push(sd); else bad++;
+  }
+  let owed = 0, settled = 0;
+  try {
+    appendLine(dir, (lines) => {
+      const evs = busEvents(sends, reduce(lines));
+      const built: string[] = [];
+      for (const e of evs) {
+        const err = validateEvent("backend", e.ev, e.d);
+        if (err) { bad++; continue; }
+        const line = buildLine(nowIso(), "backend", e.ev, e.d);
+        if (lineTooLong(line)) { bad++; continue; }
+        built.push(line);
+        if (e.ev === "Owed") owed++; else settled++;
+      }
+      if (built.length === 0) throw new NothingToWrite();
+      return built.join("\n");
+    }, () => {
+      const { state, facts, anomalies } = load(dir);
+      writeBoard(dir, board(state, anomalies, facts.now, facts.prioritizer === "enforce", facts.tree, facts.tauHours));
+    }, { create: false });
+  } catch (e) {
+    if (!(e instanceof NothingToWrite)) throw e;
+  }
+  if (bad > 0) process.stderr.write(`ens: ingest-bus: ${bad} row${bad === 1 ? "" : "s"} skipped\n`);
+  out(JSON.stringify({ owed, settled, bad }));
   return 0;
 }
 

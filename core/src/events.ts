@@ -71,7 +71,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   GoalDone: B({ goal: "goal" }),
   GoalFailed: B({ goal: "goal", why: "s" }),
   GoalCancelled: B({ goal: "goal" }, { cmd_ts: "s" }),
-  TaskAdded: B({ task: "task", goal: "goal" }, { deps: "[task]", owned_paths: "[s]", rank: "n", state: "s", title: "s", items: "[s]", plan: "s", produces: "produces", origin: "task", cap_runs: "int+" }),
+  TaskAdded: B({ task: "task", goal: "goal" }, { deps: "[task]", owned_paths: "[s]", rank: "n", state: "s", title: "s", items: "[s]", plan: "s", produces: "produces", origin: "task", cap_runs: "int+", retires: "retires" }),
   TaskReady: B({ task: "task" }),
   TaskStarted: B({ task: "task", run: "run", agent: "s+" }, { model: "s", budget_min: "n", produces: "produces", task_class: "e:" + TASK_CLASSES.join("|"), effort: "e:" + EFFORTS.join("|"), skill: "path", brief: "path", skill_hash: "sha", brief_hash: "sha", trait_set: "s", ch_id: "s", rule_version: "int", runner: "e:" + RUNNERS.join("|"), model_reason: "s" }),
   BriefSealed: B({ task: "s+", run: "run", model: "s", trait_set: "s", brief_hash: "sha" }, { ch_id: "s", rule_version: "int", skill_hash: "sha", planted: "s", store_unreadable: "b", model_reason: "s" }),
@@ -80,7 +80,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   TaskFailed: B({ task: "task", why: "s" }),
   TaskCancelled: B({ task: "task" }, { cmd_ts: "s" }),
   PlanningMiss: B({ task: "task" }, { item: "item" }),
-  RunEnded: B({ task: "task", run: "run", status: "e:done|needs_owner|needs_job|blocked_by|failed" }, { commit: "s", commits: "[s]", verdict: "s", exit: "int", tests: "tests", cost: "n", agent: "s", session: "uuid", api_ms: "n", tokens: "tokens", lines: "lines", cost_missing: "b", cost_partial: "b", session_shared: "b" }),
+  RunEnded: B({ task: "task", run: "run", status: "e:done|needs_owner|needs_job|blocked_by|failed" }, { commit: "s", commits: "[s]", verdict: "e:pass|pass_with_fixes|fail|na", exit: "int", tests: "tests", cost: "n", agent: "s", session: "uuid", api_ms: "n", tokens: "tokens", lines: "lines", cost_missing: "b", cost_partial: "b", session_shared: "b" }),
   RunLost: B({ task: "task", run: "run" }),
   RunError: B({ task: "task", run: "run" }),
   RunStopped: B({ task: "task", run: "run" }),
@@ -103,8 +103,10 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   OwnerItemWithdrawn: B({ item: "item" }),
   NoticeFailed: B({}, { card: "s", item: "item" }),
   JudgeAsked: B({ task: "task", menu: "[s]" }, { brief: "s" }),
-  JudgeChose: B({ task: "task", choice: "s" }),
+  JudgeChose: B({ task: "task", choice: "s" }, { followed: "b" }), // followed: did the backend take the choice
   RuleAdopted: B({ quoted: "s", cmd_ts: "s" }, { rule: "s", where: "s" }),
+  Owed: B({ msg: "s+", from: "s+", to: "s+", kind: "e:request|go", what: "s" }, { goal: "goal", task: "task", due: "at" }),
+  Settled: B({ msg: "s+", by: "s+", outcome: "e:result|answer|refused|withdrawn|superseded" }, { live: "b", failed: "b", match: "e:re|heuristic" }),
   BackendInit: B(),
   BackendHandoff: B(),
   BackendTick: B({ runs: "n", ready: "n", waiting_owner: "n" }),
@@ -318,6 +320,7 @@ function legacyOk(field: string, kind: "item" | "task", v: unknown): boolean {
 function checkType(field: string, type: string, v: unknown): string | null {
   const bad = (want: string) => `d.${field}: must be ${want}, got ${quote(v)}`;
   switch (type) {
+    case "retires": return (Array.isArray(v) && v.every((x) => typeof x === "string" && x.trim() !== "")) || (typeof v === "string" && /^none: \S/.test(v)) ? null : bad('an array of mechanism ids, or "none: <reason>"');
     case "s": return typeof v === "string" ? null : bad("a string");
     case "n": return typeof v === "number" && Number.isFinite(v) ? null : bad("a number");
     case "b": return typeof v === "boolean" ? null : bad("a boolean");
@@ -555,7 +558,10 @@ function priorityShape(name: string, d: Obj): string | null {
 export function validateLine(o: unknown, known?: LegacyLookup): string | null {
   if (!isObj(o)) return "line is not a JSON object";
   if (parseTs(o.ts) === null) return `ts: must be an ISO time with offset, got ${quote(o.ts)}`;
-  return validateEvent(o.by, o.ev, o.d, !("v" in o), "v" in o ? known : undefined); // legacy lines get no leniency: they stay flagged
+  let d = o.d;
+  // The verdict enum is for `ens append` only: stored lines may carry any verdict (older ledgers hold "PASS-WITH-FIXES", free text).
+  if (o.ev === "RunEnded" && isObj(d) && "verdict" in d) { const { verdict: _v, ...rest } = d; d = rest; }
+  return validateEvent(o.by, o.ev, d, !("v" in o), "v" in o ? known : undefined); // legacy lines get no leniency: they stay flagged
 }
 
 /** The serialised line `append` writes. Key order is fixed. */

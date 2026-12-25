@@ -65,6 +65,7 @@ Tests run with `node --test core/test/*/*.test.ts`. The whole suite finishes in 
 | `ens wakes [--json] [--now <time>] [--agents - \| --agents-file <path>]` | The open reasons to wake a role (see Wakes). Read-only: no lock, no write, no command run. While `ens verify` would fail it prints `mode` `hold` and no reasons. `--now`, or `ENS_NOW` when the flag is absent, sets the clock to epoch seconds or an ISO time with offset; a bad value is a usage error. | 0; 2 usage; 3 I/O |
 | `ens focus --agent <id>` | The turn header: at most 6 lines, for `leader` (the lead; alias `lead`), `backend` (the remainder backend) or `backend:<goal>`. Another id is a usage error (exit 2). | 0; 2 usage; 3 I/O |
 | `ens lineage set\|show\|requests`, `ens respawn`, `ens pause-clear`, `ens resume-clear`, `ens kill`, `ens seed`, `ens ingest-lineage` | The lineage verbs for clear-and-respawn; see Lineages (G12). | see Lineages |
+| `ens ingest-bus <sends.jsonl>` | Reads bus sends (one JSON per line: `id`, `ts`, `from`, `to`, `type`, `text`, optional `re`, `goal`, `task`, `due`) and appends `Owed` for each `request`/`go` and `Settled{match:"re"}` for a `result`/`answer` whose `re` names an open `Owed`. Once per bus id; writes nothing when nothing is new; prints `{owed, settled, bad}`. No heuristic matching (next iteration). The bus keeps no readable send store with from, to and type, so v1 takes a file path. | 0; 2 bad usage |
 | `ens board [--write]` | Render the board. `--write` replaces `$ENS_DIR/BOARD.md` atomically (temp file in the same folder, then rename). | 0; 3 I/O |
 
 **Payload sources.** `d` comes from exactly one of: the inline argument, `--file <path>` (UTF-8 JSON, one object, a trailing newline is fine), or stdin (only the explicit argument `-`, or `--file -`). `append <Event>` with no payload and no `-` is a usage error (exit 2) whatever stdin is, so a forgotten payload never waits on a pipe. An inline argument together with `--file` is rejected (exit 2). The input is read before the lock is taken. A file or stdin payload is at most 64 KiB (65536 bytes); more is rejected (exit 2) naming the limit. `--file` must be a plain file (`fstat` after a non-blocking open: a FIFO, device or directory is rejected, never a hang); a missing or unreadable file, invalid UTF-8 and invalid JSON are exit 2 (bad input, nothing written). The path is input, not a write target, so it may be anywhere the caller can read (it is not confined to `ENS_DIR`); a symlink is followed to its target. Validation, lock, stamping, board rebuild and exit codes are the same as for the inline form.
@@ -105,7 +106,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `TaskFailed` | `task`, `why` | |
 | `TaskCancelled` | `task` | `cmd_ts` s |
 | `PlanningMiss` | `task` | `item` |
-| `RunEnded` | `task`, `run`, `status` (`done\|needs_owner\|needs_job\|blocked_by\|failed`) | `commit` s, `commits` [s], `verdict` s, `exit` int, `tests` `{passed, failed}` ints, `cost` n, `agent` s, `session` UUID, `api_ms` n, `tokens` `{in, out, cache_read, cache_write}`, `lines` `{added, removed}`, `cost_missing` b, `session_shared` b |
+| `RunEnded` | `task`, `run`, `status` (`done\|needs_owner\|needs_job\|blocked_by\|failed`) | `commit` s, `commits` [s], `verdict` (`pass\|pass_with_fixes\|fail\|na`; critic and judge runs), `exit` int, `tests` `{passed, failed}` ints, `cost` n, `agent` s, `session` UUID, `api_ms` n, `tokens` `{in, out, cache_read, cache_write}`, `lines` `{added, removed}`, `cost_missing` b, `session_shared` b |
 | `RunLost`, `RunError`, `RunStopped` | `task`, `run` | |
 | `RunInterrupted` | `task`, `call` s | `run` |
 | `SittingStepDone` | `sitting_step` s | `commit` s |
@@ -113,7 +114,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `HoldSet` | `scope` s | `end` s, `cmd_ts` s (required when `end` is absent) |
 | `HoldEnded` | `scope` s | |
 | `PrioritySet` | `goal` | `cmd_ts` s, `rate` n 1-10, `profile` (`standard\|expedite\|fixed_date`), `date` ISO time, `sub_order` [goal] |
-| `MilestoneSet` | `goal`, `milestone` (`M<n>`), `outcome` s, `check` s | `cmd_ts` s, `est_min` int+ (estimate in minutes; the collector alarms at 2x), `owner` s+ (agent id) |
+| `MilestoneSet` | `goal`, `milestone` (`M<n>`), `outcome` s, `check` s | `cmd_ts` s |
 | `MilestoneReached` | `goal`, `milestone`, `evidence` s | `cmd_ts` s |
 | `GoalOwnerSet` | `goal`, `agent` (`backend`, `backend:<goal>` or `leader:<name>`), `why`, `cmd_ts` s | |
 | `PriorityReviewed` | `goal`, `outcome` (`next_step\|rate_changed\|shelved\|owner_item`), `why`, `cmd_ts` s | `what` s, `agent` (as above), `item` |
@@ -159,6 +160,8 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `CmdRule` (lead) | `quoted` s | |
 | `CmdFeedback` (lead) | `text` s | `about` s, `fix` b |
 | `CmdSet` (lead) | `key` s, `value` any, `owner_words` s, non-empty | |
+| `Owed` (backend) | `msg` s+ (`bus/<id>`), `from` s+, `to` s+, `kind` request\|go, `what` s (first 140 chars) | `goal`, `task`, `due` at |
+| `Settled` (backend) | `msg` s+ (the Owed one), `by` s+ (the reply `bus/<id>`), `outcome` result\|answer\|refused\|withdrawn\|superseded | `live` b, `failed` b, `match` re\|heuristic |
 
 ## Typed waits
 
@@ -198,6 +201,10 @@ Replay every parseable line in order. Lines that don't parse, or legacy lines th
 - **Backend:** `ts` of its last line (from `backend` or any `backend:<goal>`) and of its last `BackendTick`.
 - **Prioritizer (`state.prio`):** `sets` (each `PrioritySet` that carries a rate or profile, in order), `milestones` (per goal, in first-set order; a repeated `MilestoneSet` id replaces the earlier one and keeps its `reached`), `lastReached` (per goal, the `ts` of its latest `MilestoneReached`), `owners` (per goal, its latest `GoalOwnerSet`), `reviews`, and `used` (true once any prioritizer field or event is in the ledger). Goals also keep `opened` (the `GoalAdded` `ts`), `kind`, `serves` and `ownerRank`.
 
+## Owed and settled (bus traffic)
+
+`Owed` and `Settled` are written by `ens ingest-bus` at the backend's tick. Reduced state `owed` is a map keyed by `msg`; an `Owed` is open until a `Settled` names its `msg`. Views in `src/reduce.ts`: `Owes(state, agent)` (open rows where `to` = agent) and `Waiting(state, agent)` (open rows where `from` = agent). `owed-overdue` (see Anomalies) warns on an open row past its due.
+
 ## Anomalies (check)
 
 Budget: `check` on a live-size ledger (100 000 lines) stays under 2 s of CPU time (user+sys) on an unloaded run; wall time depends on machine load and is not part of the contract.
@@ -233,6 +240,7 @@ Budget: `check` on a live-size ledger (100 000 lines) stays under 2 s of CPU tim
 | `bad-line` | error (warn for legacy) | A line that doesn't parse or validate. Legacy: it has no `v`; a line that doesn't parse takes the legacy-ness of the nearest earlier parseable line (the first line counts as not legacy) |
 | `untyped-wait` | warn | A waiting task whose wait is a legacy string, or an `owner` wait with no item wait beside it |
 | `old-item` | warn | An item sent more than 24 hours ago and still open |
+| `owed-overdue` | warn | An open `Owed` past its `due` (default 4 h after the line's `ts`). Warn only; it names the owing agent (`to`) |
 | `time-backwards` | warn | A line's `ts` is earlier than the line before it by more than 5 minutes |
 
 ## Prioritizer

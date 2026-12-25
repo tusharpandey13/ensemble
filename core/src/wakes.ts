@@ -29,10 +29,10 @@ const GONE = ["idle", "error", "closed", "archived"];
 /** The first 12 hex of the sha256 of a line as stored: the same text gives the same key at any position or in any file. */
 const lineHash = (lines: string[], n: number | undefined): string => sha256(n !== undefined && n >= 1 ? lines[n - 1] ?? "" : "").slice(0, 12);
 
-type Target = { to: string; agent: string | null; fallback: boolean };
+export type Target = { to: string; agent: string | null; fallback: boolean; run: string | null; open: boolean };
 
 /** Who is woken for a goal: its latest GoalOwnerSet role; else the role `backend:<goal>`, with the agent of the goal's latest TaskStarted (fallback) when there is one. A reason with no goal is the role `backend`. */
-function targeter(state: State) {
+export function targeter(state: State) {
   const latest: { [goal: string]: { line: number; agent: string } } = Object.create(null);
   for (const r of Object.values(state.runs)) {
     if (r.line === undefined || typeof r.agent !== "string" || (r.runner !== undefined && r.runner !== "agent")) continue;
@@ -41,23 +41,38 @@ function targeter(state: State) {
   }
   const roleOf = (goal: string): string => state.prio.owners[goal]?.agent || `backend:${goal}`;
   // A role with an open seat run: its agent is the seat's (the latest such run).
-  const seats: { [role: string]: { line: number; agent: string } } = Object.create(null);
-  for (const r of Object.values(state.runs)) {
+  const seats: { [role: string]: { line: number; agent: string; run: string } } = Object.create(null);
+  for (const [key, r] of Object.entries(state.runs)) {
     if (!r.open || !isSeat(r) || r.line === undefined || typeof r.agent !== "string") continue;
     const g = goalOfTask(state, r.task);
     if (!g) continue;
     const role = roleOf(g);
-    if (!seats[role] || r.line > seats[role].line) seats[role] = { line: r.line, agent: r.agent };
+    if (!seats[role] || r.line > seats[role].line) seats[role] = { line: r.line, agent: r.agent, run: key };
   }
   return (goal: string | null): Target => {
     let tg: Target;
     if (goal) {
       const o = state.prio.owners[goal]?.agent;
-      tg = o ? { to: o, agent: null, fallback: false } : { to: `backend:${goal}`, agent: latest[goal]?.agent ?? null, fallback: latest[goal] !== undefined };
-    } else tg = { to: "backend", agent: null, fallback: false };
+      tg = o ? { to: o, agent: null, fallback: false, run: null, open: false } : { to: `backend:${goal}`, agent: latest[goal]?.agent ?? null, fallback: latest[goal] !== undefined, run: null, open: false };
+    } else tg = { to: "backend", agent: null, fallback: false, run: null, open: false };
     const seat = seats[tg.to];
-    return seat ? { to: tg.to, agent: seat.agent, fallback: false } : tg;
+    return seat ? { to: tg.to, agent: seat.agent, fallback: false, run: seat.run, open: true } : tg;
   };
+}
+
+export type SeatRow = { goal: string; role: string; agent: string | null; run: string | null; status: "open" | "none"; source: "seat" | "owner" | "fallback" };
+
+/** `ens seat`: one row per goal, read from the same targeter() the wakes use. `which` is a goal id or a role; null gives every goal. */
+export function seats(state: State, which: string | null): SeatRow[] {
+  const target = targeter(state);
+  const rows: SeatRow[] = [];
+  for (const goal of Object.keys(state.goals).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)))) {
+    if (!RE_GOAL.test(goal)) continue;
+    const t = target(goal);
+    if (which !== null && which !== goal && which !== t.to) continue;
+    rows.push({ goal, role: t.to, agent: t.agent, run: t.run, status: t.open ? "open" : "none", source: t.open ? "seat" : t.fallback ? "fallback" : "owner" });
+  }
+  return rows;
 }
 
 /** Where a command goes: its goal, else a scope naming a goal or a task, else a task id; null when it names none. */
@@ -139,7 +154,7 @@ export function wakes(lines: string[], state: State, facts: Facts, agents: Agent
   for (const c of state.commands) {
     if (!c.pending) continue;
     const g = cmdGoal(state, c.d);
-    const tg: Target = g ? target(g) : { to: "unrouted", agent: null, fallback: false };
+    const tg: Target = g ? target(g) : { to: "unrouted", agent: null, fallback: false, run: null, open: false };
     push("cmd", `${c.ev}@${c.ts}`, c.line, tg, c.ts, "error", null, `${c.ev} from ${c.ts} is pending; settle it with CmdDone or CmdRefused`);
   }
 

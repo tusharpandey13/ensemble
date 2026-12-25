@@ -1,7 +1,7 @@
 // check(state, facts) -> Anomaly[]. Pure: `facts` carries now and file stats.
 import { duplicateStarts } from "./lineage.ts";
 import { isObj, isUntypedWait, parseTs, waitParts, waitFilePaths, waitPins } from "./events.ts";
-import { isSeat } from "./reduce.ts";
+import { isSeat, owedDueMs } from "./reduce.ts";
 import type { State, Task } from "./reduce.ts";
 import { goalCycles } from "./priority.ts";
 import { alarmSet, wakesLastHour, WAKE_CAP_PER_HOUR, WAKE_DUE_MIN } from "./alarms.ts";
@@ -299,6 +299,39 @@ function budgetCaps(state: State, add: Add) {
   }
 }
 
+const JUDGE_CAP = 3; // judge-due stops once a family has this many JudgeChose
+
+/** judge-due (warn): a task family with 3 runs that did not end clean (not done, or verdict fail; review and critic runs skipped), or 2 runs ended `fail`, per JudgeChose so far (the next judge is due at 3 and 6 runs, or 2 and 4 fails). */
+function judgeDue(state: State, add: Add) {
+  const root = (id: string): string => {
+    const seen = new Set<string>();
+    let cur = id;
+    while (!seen.has(cur)) {
+      seen.add(cur);
+      const o = state.tasks[cur]?.origin;
+      if (!o || !state.tasks[o]) break;
+      cur = o;
+    }
+    return cur;
+  };
+  const fam: { [root: string]: { runs: number; fails: number; judged: number } } = Object.create(null);
+  const f = (id: string) => (fam[root(id)] ??= { runs: 0, fails: 0, judged: 0 });
+  const failsByTask: { [task: string]: number } = Object.create(null);
+  for (const r of Object.values(state.runs)) {
+    if (isSeat(r)) continue;
+    if (r.task_class === "review" || r.task_class === "critic") continue; // their rework is normal
+    if (r.status !== "done" || r.verdict === "fail") f(r.task).runs++; // only runs that did not end clean count
+    if (r.verdict === "fail") failsByTask[r.task] = (failsByTask[r.task] ?? 0) + 1;
+  }
+  for (const [t, n] of Object.entries(failsByTask)) f(t).fails += n;
+  for (const j of state.marks.judged) f(j.task).judged++;
+  for (const [id, x] of Object.entries(fam)) {
+    if (x.judged >= JUDGE_CAP) continue;
+    if (x.runs >= 3 * (x.judged + 1)) add("warn", "judge-due", id, `${x.runs} runs on this task family and ${x.judged} JudgeChose: ask a judge`);
+    else if (x.fails >= 2 * (x.judged + 1)) add("warn", "judge-due", id, `${x.fails} runs ended fail and ${x.judged} JudgeChose: ask a judge`);
+  }
+}
+
 /** Tree states, alarms and the wake-rate cap. */
 function prioChecks(state: State, facts: Facts, add: Add) {
   const nowMs = parseTs(facts.now) ?? 0;
@@ -378,6 +411,7 @@ export function check(state: State, facts: Facts): Anomaly[] {
   guard("unsent-item", () => unsentItems(state, nowMs, facts.unsentMinutes ?? 30, add));
   guard("idle-with-work", () => idleWithWork(state, nowMs, add));
   guard("budget-cap", () => budgetCaps(state, add));
+  guard("judge-due", () => judgeDue(state, add));
   if (state.prio.used && facts.prioritizer !== "off") guard("goal-cycle", () => { for (const c of goalCycles(state)) add(enforced ? "error" : "warn", "goal-cycle", c.join(" -> "), "goals serve or block each other in a cycle; no goal can rank through it. Break one serves, wait or dep"); });
   if ((state.prio.used && facts.prioritizer !== "off") || facts.tree) guard("prioritizer", () => prioChecks(state, facts, add));
   if (!facts.pins && needsPins(state)) add("error", "check-failed", "pin-wait", facts.pinsPath ? `a task waits on a pin but the pins file ${facts.pinsPath} is not a readable regular file` : "a task waits on a pin but ens.config.json has no readable pins file");
@@ -391,6 +425,10 @@ export function check(state: State, facts: Facts): Anomaly[] {
   for (const it of Object.values(state.items)) {
     const sent = parseTs(it.sentTs);
     if (it.state === "sent" && sent !== null && nowMs - sent > 24 * 60 * MIN) add("warn", "old-item", it.id, `sent ${Math.floor((nowMs - sent) / (60 * MIN))} h ago, still open`);
+  }
+  for (const o of Object.values(state.owed)) {
+    const due = owedDueMs(o);
+    if (o.open && due !== null && nowMs > due) add("warn", "owed-overdue", o.msg, `${o.to} owes ${o.from} an answer to a ${o.kind} ("${o.what.slice(0, 60)}"), ${Math.floor((nowMs - due) / MIN)} min past due`);
   }
   for (const b of state.backwards) add("warn", "time-backwards", `line:${b.line}`, `${b.ts} is earlier than the line before (${b.prev})`);
 

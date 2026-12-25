@@ -32,6 +32,7 @@ export type Task = {
   deps: string[]; owned_paths: string[]; items: string[];
   wait: unknown; waitTs: string | null; waitLine: number; ts: string;
   produces?: Obj; origin?: string; capRuns?: number;
+  retires?: string[] | string; addedTs?: string; // retires: the TaskAdded field, ids or "none: <reason>"
   legacy?: boolean; // the line that last set the task's state had no v
   runLine?: number; // line of the latest TaskStarted
   runner?: string; // runner of the latest TaskStarted
@@ -42,6 +43,7 @@ export type Run = {
   exit?: number; tests?: { passed: number; failed: number }; cost?: number;
   task_class?: string; model?: string; effort?: string; skill?: string; brief?: string; skill_hash?: string; brief_hash?: string; // from TaskStarted
   runner?: string; // TaskStarted: agent (default), owner, job, sitting, backend or seat
+  verdict?: string; // RunEnded: pass|pass_with_fixes|fail|na (critic or judge runs)
   note?: string; // RunEnded or RunLost: the free-text note (a seat relabel ends with note "relabelled")
   prevAgent?: string; // seat TaskStarted: the agent of the latest earlier run of the same task
   model_reason?: string; // TaskStarted: why a limited class runs on opus
@@ -57,8 +59,12 @@ export type Item = {
 export type Default = { ts: string; choice: string; why?: string; title?: string };
 export type Hold = { scope: string; end?: string; ts: string; line: number };
 export type Command = { ts: string; ev: string; d: Obj; pending: boolean; line: number };
+/** A bus request or go the receiver owes an answer to; open until a Settled names its msg. */
+export type Owed = { msg: string; from: string; to: string; kind: string; what: string; goal?: string; task?: string; due?: string; ts: string; line: number; open: boolean; settledBy?: string; outcome?: string; live?: boolean; failed?: boolean };
 export type State = {
   lines: number;
+  owed: Dict<Owed>; // keyed by bus msg id
+  settledBy: Dict<string>; // reply bus id -> the Owed msg it settled (or "" when it settled nothing in the ledger)
   goals: Dict<Goal>;
   tasks: Dict<Task>;
   runs: Dict<Run>;
@@ -89,7 +95,7 @@ const BACKWARDS_MS = 5 * 60 * 1000;
 
 export function emptyState(): State {
   return {
-    lines: 0, goals: dict(), tasks: dict(), runs: dict(), items: dict(), holds: dict(),
+    lines: 0, owed: dict(), settledBy: dict(), goals: dict(), tasks: dict(), runs: dict(), items: dict(), holds: dict(),
     commands: [], defaults: [], priority: null, prio: { sets: [], reachedAt: dict(), shelved: [], lowered: [], milestones: dict(), lastReached: dict(), noteReached: dict(), owners: dict(), reviews: [], used: false }, backend: { lastTs: null, lastTickTs: null },
     bad: [], bypass: [], lineages: dict(), backwards: [], tamper: [],
     marks: { taskDone: dict(), itemClosed: dict(), runEnd: dict(), sittingStepDone: dict(), judged: [], notes: [] },
@@ -283,7 +289,7 @@ export function reduce(lines: string[]): State {
         t.goal = str(d.goal); t.title = str(d.title); t.rank = num(d.rank);
         t.deps = strs(d.deps); t.owned_paths = strs(d.owned_paths); t.items = strs(d.items);
         if (isObj(d.produces)) t.produces = d.produces;
-        t.origin = str(d.origin); t.capRuns = num(d.cap_runs); t.legacy = curLegacy;
+        t.retires = Array.isArray(d.retires) ? strs(d.retires) : str(d.retires); t.addedTs = ts; t.origin = str(d.origin); t.capRuns = num(d.cap_runs); t.legacy = curLegacy;
         if (typeof d.state === "string" && TASK_STATES.includes(d.state) && d.state !== "waiting") t.state = d.state;
         return;
       }
@@ -305,6 +311,21 @@ export function reduce(lines: string[]): State {
         }
         return;
       }
+      case "Owed": {
+        if (typeof d.msg !== "string" || typeof d.from !== "string" || typeof d.to !== "string" || s.owed[d.msg]) return;
+        s.owed[d.msg] = { msg: d.msg, from: d.from, to: d.to, kind: str(d.kind) ?? "request", what: str(d.what) ?? "", goal: str(d.goal), task: str(d.task), due: str(d.due), ts, line: n, open: true };
+        return;
+      }
+      case "Settled": {
+        if (typeof d.msg !== "string") return;
+        if (typeof d.by === "string") s.settledBy[d.by] = d.msg;
+        const o = s.owed[d.msg];
+        if (!o || !o.open) return;
+        o.open = false; o.settledBy = str(d.by); o.outcome = str(d.outcome);
+        if (d.live === true) o.live = true;
+        if (d.failed === true) o.failed = true;
+        return;
+      }
       case "TaskWaiting": {
         const t = setTask(d.task, "waiting", ts);
         if (t) { t.wait = d.on; t.waitTs = ts; t.waitLine = n; }
@@ -322,7 +343,7 @@ export function reduce(lines: string[]): State {
         r.open = false; r.endTs = ts; r.endEv = ev; r.status = str(d.status);
         if (typeof d.note === "string") r.note = d.note;
         if (ev === "RunEnded") {
-          r.exit = num(d.exit); r.cost = num(d.cost);
+          r.exit = num(d.exit); r.cost = num(d.cost); r.verdict = str(d.verdict);
           r.session = str(d.session); r.api_ms = num(d.api_ms);
           if (isObj(d.tokens)) r.tokens = d.tokens;
           if (isObj(d.lines)) r.lines = d.lines;
@@ -413,3 +434,19 @@ export function isHeld(state: State, goal: string, nowMs: number): boolean {
   return false;
 }
 
+
+/** Open Owed rows where `agent` is the receiver: what it owes. */
+export function Owes(state: State, agent: string): Owed[] {
+  return Object.values(state.owed).filter((o) => o.open && o.to === agent);
+}
+/** What `agent` waits on: its open Owed rows as sender, and its waiting tasks' waits (a Task has no agent field, so the caller maps tasks). */
+export function Waiting(state: State, agent: string): Owed[] {
+  return Object.values(state.owed).filter((o) => o.open && o.from === agent);
+}
+/** Default due for an Owed row: its `due`, else 4 h after the line's ts (ms; null when neither parses). */
+export function owedDueMs(o: Owed): number | null {
+  const due = parseTs(o.due);
+  if (due !== null) return due;
+  const t = parseTs(o.ts);
+  return t === null ? null : t + 4 * 60 * 60_000;
+}
