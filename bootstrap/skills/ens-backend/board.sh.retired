@@ -18,6 +18,7 @@ jq -rs --argjson now "$now" --arg asof "$asof" --arg today "$today" '
   def runkey: "\(.d.task)/\(.d.run)";
 
   . as $L
+  | ([$braw | split("\n")[] | capture("briefs/(?<k>[^/]+)\\.md:Budget: (?<m>[0-9]+) min")? | {key: .k, value: (.m | tonumber)}] | from_entries) as $budgets
   | ([$L[] | select(.ev == "OwnerItemAnswered" or .ev == "OwnerItemWithdrawn") | item]) as $closed
   | ([$L[] | select(.ev == "OwnerItemQueued") | select(item as $i | $closed | index($i) | not)]) as $waiting
   | ([$L[] | select(.ev | IN("RunEnded","RunLost","RunError","RunStopped")) | runkey]) as $ended
@@ -45,6 +46,56 @@ jq -rs --argjson now "$now" --arg asof "$asof" --arg today "$today" '
     "",
     "TODAY",
     "  tasks done \([$day[] | select(.ev == "TaskDone")] | length) · goals done \([$day[] | select(.ev == "GoalDone")] | length)",
-    "  lost \([$day[] | select(.ev | IN("RunLost","RunError"))] | length) · stopped \([$day[] | select(.ev == "RunStopped")] | length)"
-' "$dir/ledger.jsonl" > "$dir/BOARD.md.new"
+    "  lost \([$day[] | select(.ev | IN("RunLost","RunError"))] | length) · stopped \([$day[] | select(.ev == "RunStopped")] | length)",
+    "",
+    "CHECKS",
+    # 1. Wait cycles. Graph: an open wait (TaskWaiting not followed by
+    # TaskDone/Cancelled/Ready/Started for that task) gives edges from the
+    # task to every task id (G<n>.<id>) and still-open item id (I<n>) found
+    # in its free-text `on`. An open item gets edges to task ids in its
+    # `blocks` text, except the task that already waits on it (that is its
+    # own block, not a wait). It CANNOT see: waits phrased without an id
+    # ("next paste", "the owner"), ids with other shapes (M4), waits on
+    # events or time, and the TaskAdded/blocked_by edges.
+    (def ids: scan("\\bG[0-9]+\\.[A-Za-z0-9]+\\b"), scan("\\bI[0-9]+\\b");
+     def has($a; $x): any($a[]; . == $x);
+     ([$L[] | select(.ev | IN("TaskWaiting","TaskDone","TaskCancelled","TaskReady","TaskStarted"))]
+        | group_by(.d.task) | map(last) | map(select(.ev == "TaskWaiting"))) as $ow
+     | ([$waiting[] | item]) as $openitems
+     | ($ow | map({key: .d.task, value: [(.d.on // "" | tostring) | ids | select(. as $x | (($x | test("^I") | not) or has($openitems; $x)))]}) | from_entries) as $tg
+     | ($waiting | map(item as $it | {key: $it, value: [(.d.blocks // "" | tostring) | ids | select(test("^G")) | select(. as $t | has($tg[$t] // []; $it) | not)]}) | from_entries) as $ig
+     | ($tg + $ig) as $g
+     | def reach($n): {seen: [], front: ($g[$n] // [])}
+         | until(.front == []; .seen as $s | (.front | unique - $s) as $new
+             | {seen: ($s + $new), front: ([$new[] | $g[.] // []] | add // [])})
+         | .seen;
+     ([$g | keys[] | . as $n | select(reach($n) | index($n)) | {n: $n, c: ([$n] + [reach($n)[] | select(. as $m | reach($m) | index($n))] | unique)}]
+        | map(.c) | unique) as $cyc
+     | "  wait cycles",
+       (if $cyc == [] then "    none" else ($cyc[] | "    " + (join(" ⇄ ") | cut(34))) end)),
+    # 2. Overruns: current run past 2x the Budget line of its brief
+    # (briefs/<task>-<run>.md, minutes only), and open items past 2x their
+    # `estimate` or `minutes` since the first OwnerItemSent.
+    "  overruns",
+    (([$running[] | . as $r | ($budgets[$r.key | sub("/"; "-")] // null) as $b
+        | select($b != null and $r.min > 2 * $b)
+        | "    \($r.key | cut(20)) \($r.min)m of \($b)m"]
+      + [$waiting[] | . as $q | ($q.d.estimate // $q.d.minutes) as $e
+        | ([$L[] | select(.ev == "OwnerItemSent" and item == ($q | item))] | first | .ts // null) as $s
+        | select($e != null and ($e | type) == "number" and $s != null and (($now - ($s | epoch)) / 60) > 2 * $e)
+        | "    \($q | item) open \((($now - ($s | epoch)) / 60) | floor)m of \($e)m"])
+     | if . == [] then "    none" else .[] end),
+    # 3. Stale owner items: open and sent over 2 h ago. EMERGENCY when the
+    # last NoticeFailed is newer than the last notice that worked (any
+    # Notice* event other than NoticeFailed; none ever = never worked).
+    "  stale items",
+    (([$L[] | select(.ev == "NoticeFailed") | .ts | epoch] | max // 0) as $nf
+     | ([$L[] | select(.ev | test("^Notice") and . != "NoticeFailed") | .ts | epoch] | max // 0) as $nok
+     | ($nf > $nok) as $broken
+     | [$waiting[] | . as $q
+        | ([$L[] | select(.ev == "OwnerItemSent" and item == ($q | item))] | first | .ts // null) as $s
+        | select($s != null and ($now - ($s | epoch)) > 7200)
+        | "    \(if $broken then "EMERGENCY " else "" end)\($q | item) \((($now - ($s | epoch)) / 3600) | floor)h"]
+     | if . == [] then "    none" else .[] end)
+' --rawfile braw <(grep -H '^Budget:' "$dir"/briefs/*.md 2>/dev/null || true) "$dir/ledger.jsonl" > "$dir/BOARD.md.new"
 mv "$dir/BOARD.md.new" "$dir/BOARD.md"
