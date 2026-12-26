@@ -52,13 +52,4 @@ describe("T7 fixes", { skip }, () => {
     const ans = must(d, "CmdAnswer", { item: "I1", choice: "A", owner_words: "A" }, "lead");
     assert.equal(append(d, "OwnerItemAnswered", { item: "I1", choice: "A", cmd_ts: ans.ts }).code, 0);
   });
-
-  it("F3: a queued item with a waiting task is quiet at 0 min", () => {
-    const d = tmp();
-    must(d, "GoalAdded", { goal: "G1" });
-    must(d, "TaskAdded", { task: "G1.A", goal: "G1" });
-    must(d, "OwnerItemQueued", { item: "I1", kind: "manual", class: "physical", title: "t", place: "p", minutes: 1 });
-    must(d, "TaskWaiting", { task: "G1.A", on: { item: "I1" } });
-    assert.ok(!codes(check(d)).includes("idle-with-work"));
-  });
 });

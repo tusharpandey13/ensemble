@@ -57,7 +57,6 @@ describe("H1 open-ended holds", { skip }, () => {
     // ENS_NOW moves the clock of `wakes` only; the other readers use the real clock, where the hold simply must count.
     const chk = ens(d, ["check"]);
     assert.ok(!chk.out.includes("expired-hold"), chk.out);
-    assert.ok(!chk.out.includes("stalled-goal"), chk.out);
     const w = JSON.parse(ens(d, ["wakes", "--json"], { env: { ENS_NOW: yearLater() } }).out);
     assert.ok(!w.wakes.some((x: { kind: string }) => x.kind === "deadline"), "no deadline wake a year later");
     assert.equal(w.next_deadline, null);

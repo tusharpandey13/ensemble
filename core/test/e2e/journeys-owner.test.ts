@@ -64,7 +64,7 @@ describe("owner journeys", { skip }, () => {
     must(d, "TaskReady", { task: "G1.A" });
     const after = check(d);
     assert.ok(!codes(after).includes("cleared-wait"));
-    assert.deepEqual(codes(after), ["idle-with-work"], "a ready task with no run is work nobody started");
+    assert.deepEqual(codes(after), []);
     assert.ok(statusesOf(stateJson(d), "I5").has("answered"));
   });
 

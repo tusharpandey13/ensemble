@@ -79,7 +79,7 @@ A lineage is one task run that owns a Paseo agent: `<task>/<run>`, for example `
 
 ## Seats (P9)
 
-A standing coordinator is a seat: task `<goal>.SEAT`, run `<goal>.SEAT/r<n>`, `runner:"seat"`, a `brief` path inside `ENS_DIR`, written as `--by backend:<goal>`. Only one run of a seat task is open at a time: to change the brief or replace a lost agent, end the old run first (`RunEnded status=done note=relabelled`, or `RunLost`), then start `r<n+1>`. Seat runs never trigger `open-run` or `idle-with-work`; a `seat-lost` wake goes to `leader` when the agent is archived or in error. Seed one with `ens seed <goal>.SEAT/r<n> --instance <k> [--handoff <path>]`. Full rules: Seat runs (P9) in `core/SPEC.md`.
+A standing coordinator is a seat: task `<goal>.SEAT`, run `<goal>.SEAT/r<n>`, `runner:"seat"`, a `brief` path inside `ENS_DIR`, written as `--by backend:<goal>`. Only one run of a seat task is open at a time: to change the brief or replace a lost agent, end the old run first (`RunEnded status=done note=relabelled`, or `RunLost`), then start `r<n+1>`. Seat runs never trigger `open-run`; a `seat-lost` wake goes to `leader` when the agent is archived or in error. Seed one with `ens seed <goal>.SEAT/r<n> --instance <k> [--handoff <path>]`. Full rules: Seat runs (P9) in `core/SPEC.md`.
 
 ## Events
 
@@ -123,13 +123,13 @@ To let `wait-cycle` see a pin or sitting-step wait, say who produces it: `TaskAd
 
 An owner's answer is `OwnerItemAnswered` with the `cmd_ts` of the `CmdAnswer` (or `CmdFeedback`) it came from, nothing else. A choice you took for the owner under a rule is a `Note` `kind` `decision`, never an answer. A hold you leave past its `end` stops protecting the goal: write `HoldEnded` (`check` warns `expired-hold`). An owner hold with no end time uses `owner_words` and no `end` (its `HoldSet` gives `cmd_ts` and no `end`); it lasts until `HoldEnded`.
 
-New errors from `check`: `unsent-item` (an item queued and not sent within 30 min: send it), `idle-with-work` (no run open while a goal has work: start it), `budget-cap` (a task family past its `cap_runs`: ask a judge, record `JudgeChose`). Optional fields for them: `origin` and `cap_runs` on `TaskAdded`.
+New errors from `check`: `unsent-item` (an item queued and not sent within 30 min: send it), `budget-cap` (a task family past its `cap_runs`: ask a judge, record `JudgeChose`). Optional fields for them: `origin` and `cap_runs` on `TaskAdded`.
 
 Decisions for the owner: only the backend, under a rule, as `Note {"kind":"decision","item":"I1","choice":"A","rule":"<RuleAdopted ts>"}`. A `RuleAdopted` needs `cmd_ts` and `quoted` copied exactly from the owner's `CmdRule`. The lead's `CmdAnswer` carries `owner_words`, the owner's own text. `RunEnded` may carry `exit` and `tests` `{passed,failed}`, from parsed logs, never from a free-text summary; its cost fields come from `session` (see Run data).
 
 When `check` reports `dead-wait`, the wait names a task, item or run that does not exist or had already closed before the wait line: it can never clear. Write a new `TaskWaiting` on a real target, or `TaskReady` if the condition already held.
 
-When `check` reports `stalled-goal`, an open goal has no running, ready or waiting task (and, unless the ledger enforces the prioritizer, no sent owner item; a program goal holds no tasks and is never reported): add or ready a task, queue a prepared owner tap, or close the goal.
+Idle goals with work and goals with nothing moving are no longer `check` findings; the reconciler (modes `idle_work` and `stalled`) wakes the seat or alarms the CEO.
 
 Every command but `init` exits 3 when there is no ledger yet; only `ens init` creates it.
 

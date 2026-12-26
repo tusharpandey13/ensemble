@@ -87,7 +87,7 @@ test("C3: string waits and unlinked owner waits are rejected; a linked owner wai
   const sent = L(T(9, 3), "OwnerItemSent", { item: "I3" });
   const w = [G(), add("G1.A"), item, sent, wait([{ owner: "rerun" }, { item: "I3" }])];
   assert.deepEqual(codes(w), []); // typed, quiet while the item is sent
-  assert.deepEqual(codes([...w, L(T(11), "OwnerItemAnswered", { item: "I3", cmd_ts: T(10, 50) })]), ["error cleared-wait G1.A", "error idle-with-work G1"]);
+  assert.deepEqual(codes([...w, L(T(11), "OwnerItemAnswered", { item: "I3", cmd_ts: T(10, 50) })]), ["error cleared-wait G1.A"]);
   // legacy lines: free text and a bare owner wait stay readable as untyped-wait
   const legacy = JSON.stringify({ ts: T(10), by: "backend", ev: "TaskWaiting", d: { task: "G1.A", on: "text" } });
   assert.ok(codes([G(), add("G1.A"), legacy]).includes("warn untyped-wait G1.A"));
@@ -99,35 +99,6 @@ test("C4 unsent-item", () => {
   assert.ok(codes([q(11, 20)]).includes("error unsent-item I1")); // 40 min
   assert.ok(!codes([q(11, 20), L(T(11, 30), "OwnerItemSent", { item: "I1" })]).includes("error unsent-item I1"));
   assert.ok(codes([q(11, 40)], { unsentMinutes: 10 }).includes("error unsent-item I1"));
-});
-
-test("C4 stalled-goal: only a sent item exempts the goal", () => {
-  const item = (ev: string) => L(T(10), ev, { item: "I1", ...(ev === "OwnerItemQueued" ? { kind: "manual", title: "t", place: "p", minutes: 1, goal: "G1" } : {}) });
-  assert.ok(codes([G(), item("OwnerItemQueued")], { now: T(10, 5) }).includes("error stalled-goal G1"));
-  assert.ok(!codes([G(), item("OwnerItemQueued"), item("OwnerItemSent")], { now: T(10, 5) }).includes("error stalled-goal G1"));
-});
-
-test("C4 idle-with-work", () => {
-  const idle = (lines: string[]) => codes(lines).filter((c) => c.includes("idle-with-work"));
-  assert.deepEqual(idle([G(), add("G1.A"), L(T(9, 2), "TaskReady", { task: "G1.A" })]), ["error idle-with-work G1"]);
-  // a run is open: not idle
-  assert.deepEqual(idle([G(), add("G1.A"), L(T(9, 2), "TaskStarted", { task: "G1.A", run: "r1", agent: "w" }), add("G1.B"), L(T(9, 3), "TaskReady", { task: "G1.B" })]), []);
-  // waiting on a sent item: quiet
-  const item = [L(T(9, 2), "OwnerItemQueued", { item: "I1", kind: "manual", title: "t", place: "p", minutes: 1 }), L(T(9, 3), "OwnerItemSent", { item: "I1" })];
-  assert.deepEqual(idle([G(), add("G1.A"), ...item, wait({ item: "I1" })]), []);
-  // waiting on a task that itself waits on a sent item: quiet
-  assert.deepEqual(idle([G(), add("G1.A"), add("G1.B"), ...item, wait({ item: "I1" }, "G1.A"), wait({ task: "G1.A" }, "G1.B")]), []);
-  // waiting on an item not yet sent: quiet here; unsent-item reports it once it is 30 min old
-  assert.deepEqual(idle([G(), add("G1.A"), item[0], wait({ item: "I1" })]), []);
-  // an unlinked legacy owner wait is not quiet (a legacy line: a warning)
-  const legacy = JSON.stringify({ ts: T(10), by: "backend", ev: "TaskWaiting", d: { task: "G1.A", on: { owner: "x" } } });
-  assert.deepEqual(idle([G(), add("G1.A"), legacy]), ["warn idle-with-work G1"]);
-  // a pin wait that has not cleared is quiet; a held goal is skipped
-  assert.deepEqual(idle([G(), add("G1.A"), wait({ pin: "StepOne" })]), []);
-  assert.deepEqual(idle([G(), add("G1.A"), L(T(9, 2), "TaskReady", { task: "G1.A" }), L(T(9, 3), "HoldSet", { scope: "G1", end: T(23) })]), []);
-  // added with deps all done is work; unmet deps is not
-  assert.deepEqual(idle([G(), add("G1.A"), add("G1.B", { deps: ["G1.A"] })]), ["error idle-with-work G1"]);
-  assert.deepEqual(idle([G(), add("G1.A", { state: "cancelled" }), L(T(9, 2), "TaskDone", { task: "G1.A", check: "x" }), add("G1.B", { deps: ["G1.A"] })]), ["error idle-with-work G1"]);
 });
 
 test("C4 budget-cap counts a family by origin and lets a JudgeChose lift it", () => {

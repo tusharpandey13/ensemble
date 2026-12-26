@@ -181,16 +181,6 @@ describe("clock and storms", () => {
   });
 });
 
-describe("stalled-goal once the prioritizer is in use", () => {
-  test("a sent owner item no longer excuses a goal with no work", () => {
-    const ls = [goal(0, "G1"), ...rate(0.1, "G1", 5), ...ms(0.2, "G1"), L(1, "OwnerItemQueued", { item: "I1", kind: "identity", title: "t", place: "p", minutes: 1, goal: "G1", class: "identity" }), L(1.1, "OwnerItemSent", { item: "I1" })];
-    assert.ok(check(reduce(ls), { now: at(2), prioritizer: "enforce" }).some((a) => a.code === "stalled-goal"));
-    assert.ok(!check(reduce(ls), { now: at(2) }).some((a) => a.code === "stalled-goal"), "the default (warn) keeps the old rule");
-    const legacy = [goal(0, "G1"), L(1, "OwnerItemQueued", { item: "I1", kind: "identity", title: "t", place: "p", minutes: 1, goal: "G1" }), L(1.1, "OwnerItemSent", { item: "I1" })];
-    assert.ok(!check(reduce(legacy), { now: at(2) }).some((a) => a.code === "stalled-goal"), "unchanged without the prioritizer");
-  });
-});
-
 describe("append rules (owner tap, default taken)", () => {
   /** What `append` applies to a new owner item: the event shape, then the ledger-setting rules (warn or enforce). */
   const appendRule = (d: Record<string, unknown>) => validateEvent("backend", "OwnerItemQueued", d) ?? ownerItemRules("OwnerItemQueued", d);

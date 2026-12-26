@@ -169,12 +169,6 @@ describe("F9 and F10 the tree", () => {
 });
 
 describe("design additions", () => {
-  test("stalled-goal skips a program goal", () => {
-    const st = reduce([goal(0, "G1", { kind: "program", ledger: "/w/sub" }), ...rate(0.1, "G1", 3)]);
-    assert.ok(!check(st, { now: at(5) }).some((a) => a.code === "stalled-goal"));
-    const plain = reduce([goal(0, "G2"), ...rate(0.1, "G2", 3)]);
-    assert.ok(check(plain, { now: at(5) }).some((a) => a.code === "stalled-goal" && a.subject === "G2"));
-  });
   test("the board lists goals in rank order with the score, a program goal scored from its sub-ledger", () => {
     const subLines = [goal(0, "G1"), L(1, "BackendTick", { runs: 0, ready: 0, waiting_owner: 0 })];
     const io: Io = { read: () => subLines, confined: () => true, real: (p) => p, tau: () => undefined, sleep: () => {} };

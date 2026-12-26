@@ -66,12 +66,6 @@ test("F3: a wait on a queued item is quiet at 0 min; unsent-item owns it after t
   assert.deepEqual(codes(w, { now: T(10, 30) }), ["error unsent-item I1"]);
 });
 
-test("F3: work that rests on legacy lines is a warning, on v lines an error", () => {
-  const legacy = [L(T(9), "GoalAdded", { goal: "G1" }, "backend", false), L(T(9, 1), "TaskAdded", { task: "G1.A", goal: "G1", state: "planned" }, "backend", false)];
-  assert.deepEqual(codes(legacy).filter((c) => c.includes("idle")), ["warn idle-with-work G1"]);
-  assert.deepEqual(codes([G, add]).filter((c) => c.includes("idle")), ["error idle-with-work G1"]);
-});
-
 test("F4: a legacy CmdDone settles every command with that cmd_ts, a v one settles one", () => {
   const cmds = [L(T(10), "CmdGoal", { text: "a" }, "lead"), L(T(10), "CmdGoal", { text: "b" }, "lead"), L(T(10), "CmdGoal", { text: "c" }, "lead")];
   const pending = (lines: string[]) => reduce(lines).commands.filter((c) => c.pending).length;
@@ -84,8 +78,5 @@ test("F5: a hold past its end stops suppressing checks and is reported", () => {
   const h = L(T(9, 2), "HoldSet", { scope: "all", end: T(10) });
   assert.deepEqual(codes([G, add, L(T(9, 2), "HoldSet", { scope: "all", end: T(13) })]), []);
   const c = codes([G, add, h]);
-  assert.ok(c.includes("error idle-with-work G1"), c.join());
   assert.ok(c.includes("warn expired-hold all"), c.join());
-  const done = codes([G, L(T(9, 1), "TaskAdded", { task: "G1.A", goal: "G1" }), L(T(9, 2), "TaskDone", { task: "G1.A", check: "x" }), h]);
-  assert.ok(done.includes("error stalled-goal G1"), done.join());
 });

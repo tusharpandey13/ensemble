@@ -409,7 +409,7 @@ describe("A6 legacy replay", { skip }, () => {
     const all = anomalies(r);
     assert.ok(all.filter((a) => a.code === "bad-line").every((a) => a.severity === "warn"), r.out);
     assert.ok(all.some((a) => a.code === "bad-line"), "the unparseable line is reported");
-    assert.ok(all.filter((a) => a.severity === "error").every((a) => a.code === "idle-with-work" || a.code === "unsent-item"), "only the new semantic checks may error: " + r.out);
+    assert.ok(all.filter((a) => a.severity === "error").every((a) => a.code === "unsent-item"), "only the new semantic checks may error: " + r.out);
   });
 
   it("state tolerates legacy id/ids/string on and keeps bad lines with their numbers", () => {
@@ -429,7 +429,7 @@ describe("A6 legacy replay", { skip }, () => {
     must(d, "TaskAdded", { task: "G3.A", goal: "G3", state: "ready" });
     const ok = check(d);
     assert.ok(!codes(ok).includes("bypass"));
-    assert.ok(anomalies(ok).filter((a) => a.severity === "error").every((a) => a.code === "idle-with-work" || a.code === "unsent-item"), ok.out);
+    assert.ok(anomalies(ok).filter((a) => a.severity === "error").every((a) => a.code === "unsent-item"), ok.out);
     // a writer that bypasses the tool: hand-written line without v
     fs.appendFileSync(path.join(d, "ledger.jsonl"), JSON.stringify({ ts: ago(0), by: "backend", ev: "Note", d: { kind: "sneaky" } }) + "\n");
     const r = check(d);

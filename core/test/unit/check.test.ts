@@ -117,23 +117,6 @@ test("scale: 100000 lines check quickly", () => {
   assert.ok(Date.now() - t0 < 2000, `took ${Date.now() - t0} ms`);
 });
 
-test("stalled-goal: open goal with nothing moving and no open owner item", () => {
-  const goal = L(T(10), "GoalAdded", { goal: "G1" });
-  const task = (state: string) => L(T(10, 1), "TaskAdded", { task: "G1.A", goal: "G1", state });
-  assert.deepEqual(codes([goal]), ["error stalled-goal G1"]);
-  assert.deepEqual(codes([goal, task("added")]), ["error stalled-goal G1", "error idle-with-work G1"]);
-  assert.deepEqual(codes([goal, task("running")]), []);
-  assert.deepEqual(codes([goal, task("ready")]), ["error idle-with-work G1"]); // moving on paper, but nothing runs
-  assert.deepEqual(codes([goal, task("added"), L(T(10, 1), "TaskAdded", { task: "G1.B", goal: "G1" }), wait({ task: "G1.B" }, T(10, 2))]).filter((c) => c.includes("stalled")), []);
-  const item = (d: object = {}) => L(T(10, 2), "OwnerItemQueued", { item: "I1", kind: "decision", title: "t", place: "p", minutes: 1, ...d });
-  const sent = L(T(10, 2), "OwnerItemSent", { item: "I1" });
-  assert.deepEqual(codes([goal, item({ goal: "G1" }), sent]), []);
-  assert.deepEqual(codes([goal, task("added"), item({ task: "G1.A" }), sent]).filter((c) => c.includes("stalled")), []);
-  assert.deepEqual(codes([goal, item({ goal: "G1" })]), ["error stalled-goal G1", "error unsent-item I1"]); // queued, never sent: nobody is told
-  assert.deepEqual(codes([goal, item({ goal: "G1" }), L(T(10, 3), "OwnerItemAnswered", { item: "I1", cmd_ts: T(10, 2) })]), ["error stalled-goal G1"]);
-  assert.deepEqual(codes([goal, L(T(10, 3), "GoalDone", { goal: "G1" })]), []);
-});
-
 test("F3: a wait on an unknown or already closed target is a dead-wait", () => {
   const add = (id: string) => L(T(9), "TaskAdded", { task: id, goal: "G1" });
   const done = L(T(9, 30), "TaskDone", { task: "G1.B", check: "x" });
@@ -164,15 +147,6 @@ test("F9: a file touched in the wait's own second does not clear it", () => {
   assert.deepEqual(codes(lines, { files: { "out.txt": since + 1000 } }), ["error cleared-wait G1.A"]);
 });
 
-test("F10: no stalled-goal under a hold on all or on that goal", () => {
-  const base = [L(T(9), "GoalAdded", { goal: "G1" }), L(T(9), "GoalAdded", { goal: "G2" }), L(T(9, 1), "TaskAdded", { task: "G1.A", goal: "G1" })];
-  const hold = (scope: string) => L(T(9, 2), "HoldSet", { scope, end: "2099-01-01T00:00:00+05:30" });
-  const stalled = (ls: string[]) => codes(ls).filter((c) => c.includes("stalled-goal"));
-  assert.deepEqual(stalled(base), ["error stalled-goal G1", "error stalled-goal G2"]);
-  assert.deepEqual(stalled([...base, hold("all")]), []);
-  assert.deepEqual(stalled([...base, hold("G1")]), ["error stalled-goal G2"]);
-});
-
 // P9: a seat run (runner "seat") is a standing coordinator, never goal work.
 const SEAT_AGENT = "55555555-5555-4555-8555-555555555555";
 const seatLines = (extra: object = {}) => [
@@ -190,19 +164,6 @@ test("P9: an open seat run for 10 h gives no open-run and no stale-backend", () 
   const a = codes(asAgent);
   assert.ok(a.some((x) => x.includes("open-run G1.SEAT/r1")), a.join());
   assert.ok(!a.some((x) => x.includes("stale-backend")), a.join());
-});
-
-test("P9: a seat task is not a moving task: stalled-goal still fires; idle-with-work still fires for real work", () => {
-  assert.ok(codes(seatLines()).includes("error stalled-goal G1"), "the seat alone does not move the goal"); // needs the reducer's Task.runner
-  const withWork = [...seatLines(), L(T(3), "TaskAdded", { task: "G1.A", goal: "G1" }), L(T(3, 1), "TaskReady", { task: "G1.A" })];
-  const c = codes(withWork);
-  assert.ok(c.includes("error idle-with-work G1"), "an open seat run does not hide idle-with-work");
-  assert.ok(!c.includes("error stalled-goal G1"));
-});
-
-test("P9: a seat task is never work for idle-with-work", () => {
-  const ended = [...seatLines(), L(T(3), "RunEnded", { task: "G1.SEAT", run: "r1", status: "done" })];
-  assert.ok(!codes(ended).includes("error idle-with-work G1"));
 });
 
 test("P9: seat runs do not count against budget-cap", () => {
