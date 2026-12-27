@@ -15,7 +15,7 @@ The role skills (leader, backend, worker, seat) describe how agents use the ledg
 ```sh
 git clone <this repository> ensemble
 cd ensemble
-bootstrap/install.sh --target ~/.claude/skills  # polish:allow *
+bootstrap/install.sh --target ~/.claude/skills
 ```
 
 `--target DIR` is the skills directory. It defaults to `$HOME/.claude/skills`. The script copies the four role skills (`ens-backend`, `ens-lead`, `ens-seat`, `ens-worker`) and the CLI into `DIR/ens-core/`. `bootstrap/install.sh --check --target DIR` reports drift between an install and this repository.
@@ -23,7 +23,7 @@ bootstrap/install.sh --target ~/.claude/skills  # polish:allow *
 Put the `ens` launcher on your PATH:
 
 ```sh
-export PATH="$HOME/.claude/skills/ens-core:$PATH"  # polish:allow *
+export PATH="$HOME/.claude/skills/ens-core:$PATH"
 ens --version
 ```
 
@@ -64,7 +64,6 @@ The skills in `bootstrap/skills/` are written for Claude Code agents launched an
 ## What is not included
 
 - The `awt` tool, the message bus, the job queue and the owner notification channel the skills mention. Bring your own, or skip those steps.
-- `ens-report` and `ens-owner`, helper scripts from the original setup.
 - A package or npm release. Install from a clone.
 - A hosted service. Everything is files on your machine.
 
