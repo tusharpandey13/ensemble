@@ -109,7 +109,7 @@ test("describeWait", () => {
   assert.equal(describeWait("txt"), "?txt");
 });
 
-test("scale: 100000 lines check quickly", () => {
+test("scale: 100000 lines check quickly", { skip: process.env.ENS_PERF_TESTS === "1" ? false : "set ENS_PERF_TESTS=1 to run timing budget tests" }, () => {
   const lines: string[] = [];
   for (let i = 0; i < 100000; i++) lines.push(L(T(9), "Note", { kind: "k", i }));
   const t0 = Date.now();

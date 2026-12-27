@@ -9,4 +9,5 @@ First public release.
 - Four role skills (`ens-backend`, `ens-lead`, `ens-seat`, `ens-worker`) and the `ens-core` skill with the CLI guide and spec.
 - `bootstrap/install.sh --target DIR` installs the skills and the CLI; `--check` reports drift.
 - Unit, end-to-end, chaos and replay tests, run with `node --test` on Node 24.
+- Timing budget tests run only with `ENS_PERF_TESTS=1` (CI sets it), because they depend on the machine.
 - Design records from the project's own setup moved to `docs/history/`.

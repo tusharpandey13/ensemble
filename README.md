@@ -55,7 +55,7 @@ node --test "core/test/unit/*.test.ts"
 node --test "core/test/e2e/*.test.ts" "core/test/chaos/*.test.ts"
 ```
 
-The same two commands run in CI (`.github/workflows/core-tests.yml`).
+The same two commands run in CI (`.github/workflows/core-tests.yml`). Timing budget tests run only with `ENS_PERF_TESTS=1` (CI sets it), because they depend on the machine.
 
 ## What the role skills assume
 

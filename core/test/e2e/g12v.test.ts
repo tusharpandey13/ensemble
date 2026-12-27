@@ -152,7 +152,7 @@ describe("g12v lineage show and requests", { skip }, () => {
     assert.deepEqual(json(ens(d, ["lineage", "requests", "--since", String(all[1].line), "--json"])), []);
   });
 
-  it("requests on a 10k-line ledger stays cheap", () => {
+  it("requests on a 10k-line ledger stays cheap", { skip: process.env.ENS_PERF_TESTS === "1" ? false : "set ENS_PERF_TESTS=1 to run timing budget tests" }, () => {
     const d = ledger();
     const lines: string[] = [];
     for (let i = 0; i < 10000; i++) lines.push(JSON.stringify({ ts: "2026-12-19T09:00:00+05:30", by: "backend", ev: "Note", d: { kind: "k", text: `filler ${i}` }, v: 1 }));

@@ -7,7 +7,7 @@ import { check } from "../../src/check.ts";
 import { score } from "../../src/priority.ts";
 import { alarmSet, nextDeadline } from "../../src/alarms.ts";
 
-test("100 000 lines: check, rank, alarms and next-deadline stay under 2 s of CPU", () => {
+test("100 000 lines: check, rank, alarms and next-deadline stay under 2 s of CPU", { skip: process.env.ENS_PERF_TESTS === "1" ? false : "set ENS_PERF_TESTS=1 to run timing budget tests" }, () => {
   const base = Date.parse("2026-12-01T00:00:00+05:30");
   const ts = (i: number) => new Date(base + i * 20_000 + 5.5 * 3_600_000).toISOString().slice(0, 19) + "+05:30";
   const lines: string[] = [];

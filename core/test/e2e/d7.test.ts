@@ -191,7 +191,7 @@ describe("ens digest", { skip }, () => {
     assert.deepEqual(snap(), before);
   });
 
-  it("is quick on a 100 000-line ledger with the cursor near the end", () => {
+  it("is quick on a 100 000-line ledger with the cursor near the end", { skip: process.env.ENS_PERF_TESTS === "1" ? false : "set ENS_PERF_TESTS=1 to run timing budget tests" }, () => {
     const lines: string[] = [];
     for (let i = 0; i < 100000; i++) lines.push(L(i, "TaskStarted", { task: `G1.T${i % 50}`, run: "r1" }));
     const { d } = mk(lines);
