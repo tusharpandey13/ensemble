@@ -1,6 +1,5 @@
 // Replay harness core: read a ledger, walk it forward, run `ens wakes --json` on each prefix, record what opened and closed.
 // Read-only on its inputs. No clock reads: every run gets an injected ENS_NOW, and the report carries no wall-clock time.
-// Spec: .private/ens-core/WAKE-GATE-SPEC.md r2, section 5 "Replay gate".
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

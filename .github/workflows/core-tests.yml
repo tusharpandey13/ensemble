@@ -5,7 +5,7 @@ name: ens core tests
 
 on:
   push:
-    branches: ["core/**"]
+    branches: ["core/**", "rel/**"]
     paths: ["core/**", ".github/workflows/core-tests.yml"]
   pull_request:
     paths: ["core/**", ".github/workflows/core-tests.yml"]

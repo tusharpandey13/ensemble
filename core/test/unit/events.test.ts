@@ -118,12 +118,12 @@ test("F11: hold end is an ISO time with offset", () => {
 });
 
 test("CR1: CmdRelease accepts ch (CH id list) and end", () => {
-  ok("lead", "CmdRelease", { scope: "all", ch: ["CH-20261222-4"] });
-  ok("lead", "CmdRelease", { scope: "all", ch: ["CH-20261222-4", "CH-20261222-14"] });
+  ok("lead", "CmdRelease", { scope: "all", ch: ["CH-20990101-4"] });
+  ok("lead", "CmdRelease", { scope: "all", ch: ["CH-20990101-4", "CH-20990101-14"] });
   ok("lead", "CmdRelease", { scope: "all", end: "2099-01-01T00:00:00+05:30" });
-  ok("lead", "CmdRelease", { scope: "all", ch: ["CH-20261222-4"], end: "2099-01-01T00:00:00+05:30" });
+  ok("lead", "CmdRelease", { scope: "all", ch: ["CH-20990101-4"], end: "2099-01-01T00:00:00+05:30" });
   no("lead", "CmdRelease", { scope: "all", ch: [] }, /d\.ch/);
-  no("lead", "CmdRelease", { scope: "all", ch: "CH-20261222-4" }, /d\.ch/);
+  no("lead", "CmdRelease", { scope: "all", ch: "CH-20990101-4" }, /d\.ch/);
   no("lead", "CmdRelease", { scope: "all", ch: ["CH-2026-4"] }, /d\.ch/);
   no("lead", "CmdRelease", { scope: "all", ch: ["ch-20261222-4"] }, /d\.ch/);
   no("lead", "CmdRelease", { scope: "all", ch: [4] }, /d\.ch/);

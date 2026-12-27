@@ -44,7 +44,7 @@ describe("ens digest", { skip }, () => {
   it("lists new lines after a cursor with exact events, ids (a CH id inside a note), lines and next", () => {
     const more = [
       L(4, "TaskStarted", { task: "G1.B", run: "r1", status: "running" }),
-      L(5, "OwnerItemQueued", { item: "I7", goal: "G2", title: "Pick one", note: "see CH-20261221-3 and CH-20261221-3 again" }),
+      L(5, "OwnerItemQueued", { item: "I7", goal: "G2", title: "Pick one", note: "see CH-20990101-3 and CH-20990101-3 again" }),
       L(6, "TaskStarted", { task: "G1.A", run: "r2" }),
     ];
     const all = [...BASE, ...more];
@@ -56,12 +56,12 @@ describe("ens digest", { skip }, () => {
     assert.equal(r.new, 3);
     assert.equal(r.cursor_reset, false);
     assert.deepEqual(r.events, { TaskStarted: 2, OwnerItemQueued: 1 });
-    assert.deepEqual(r.ids, { goals: ["G2"], tasks: ["G1.B", "G1.A"], items: ["I7"], ch: ["CH-20261221-3"] });
+    assert.deepEqual(r.ids, { goals: ["G2"], tasks: ["G1.B", "G1.A"], items: ["I7"], ch: ["CH-20990101-3"] });
     assert.equal(r.bad, 0);
     assert.equal(r.truncated, false);
     assert.deepEqual(r.lines.map((l: any) => [l.n, l.ev, l.by]), [[4, "TaskStarted", "backend"], [5, "OwnerItemQueued", "backend"], [6, "TaskStarted", "backend"]]);
     assert.equal(r.lines[0].summary, "TaskStarted G1.B/r1 status=running");
-    assert.match(r.lines[1].summary, /^OwnerItemQueued G2 item=I7 title="Pick one" note="see CH-20261221-3/);
+    assert.match(r.lines[1].summary, /^OwnerItemQueued G2 item=I7 title="Pick one" note="see CH-20990101-3/);
     assert.deepEqual(r.next, { line: 6, sha: sha(all[5]) });
     const t = dig(d, ["--since", "3"]).out;
     assert.match(t, /3 new line\(s\), 4-6/);

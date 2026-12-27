@@ -71,7 +71,7 @@ describe("g1r refusal log", { skip }, () => {
 
   it("a relative ENS_REFUSED_LOG is ignored", () => {
     const d = tmp("g1r");
-    const r = ens(d, ["board"], { noDir: true, cwd: d, env: { ENS_REFUSED_LOG: "rel.log", HOME: path.join(d, "nohome") } });
+    const r = ens(d, ["board"], { noDir: true, cwd: d, env: { ENS_REFUSED_LOG: "rel.log", HOME: path.join(d, "nohome"), XDG_STATE_HOME: path.join(d, "state") } });
     assert.equal(r.code, 3);
     assert.equal(fs.existsSync(path.join(d, "rel.log")), false);
   });

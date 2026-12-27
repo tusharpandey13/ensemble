@@ -1,6 +1,6 @@
 # Ensemble design
 
-**v0.8 for review, 17-Dec-2026.** Nothing gets built until you approve it. The mechanism, its properties, port contracts, tests and build lanes are in [MACHINE.md](history/MACHINE.md).
+**Design record as of v0.1.** The mechanism, its properties, port contracts, tests and build lanes are in [MACHINE.md](history/MACHINE.md).
 
 ## In one page
 

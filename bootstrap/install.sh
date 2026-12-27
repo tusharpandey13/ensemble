@@ -13,7 +13,7 @@ while [ $# -gt 0 ]; do
     --target)
       [ $# -ge 2 ] || { echo "install.sh: --target needs a directory" >&2; exit 2; }
       target="$2"; shift ;;
-    -h|--help) sed -n '2,6p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,5p' "$0"; exit 0 ;;
     *) echo "install.sh: unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -30,10 +30,10 @@ rc=0
 for d in "$src"/ens-*/; do
   name="$(basename "$d")"
   if [ "$check" = 1 ]; then
-    diff -r "$d" "$target/$name" || rc=1
+    diff -r -x '*.retired' "$d" "$target/$name" || rc=1
   else
     mkdir -p "$target/$name"
-    cp -R "$d". "$target/$name/"
+    (cd "$d" && tar -cf - --exclude='*.retired' .) | (cd "$target/$name" && tar -xf -)
   fi
 done
 

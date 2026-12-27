@@ -18,7 +18,7 @@ cd ensemble
 bootstrap/install.sh --target ~/.claude/skills
 ```
 
-`--target DIR` is the skills directory. It defaults to `$HOME/.claude/skills`. The script copies the four role skills (`ens-backend`, `ens-lead`, `ens-seat`, `ens-worker`) and the CLI into `DIR/ens-core/`. `bootstrap/install.sh --check --target DIR` reports drift between an install and this repository.
+`--target DIR` is the skills directory. It defaults to `$HOME/.claude/skills`. The script copies the four role skills (`ens-backend`, `ens-lead`, `ens-seat`, `ens-worker`) and the CLI into `DIR/ens-core/`. `bootstrap/install.sh --check --target DIR` reports drift between an install and this repository. A reinstall overwrites existing `ens-*` skills in the target, and files in the target that this repository no longer has show up as drift in `--check`.
 
 Put the `ens` launcher on your PATH:
 
@@ -48,7 +48,7 @@ The CLI reference is `core/SKILL.md`. The full ledger, event and check specifica
 
 ## Tests
 
-From the repository root:
+The tests need a full git clone (one test reads an old commit), not a tarball or a shallow clone. From the repository root:
 
 ```sh
 node --test "core/test/unit/*.test.ts"
