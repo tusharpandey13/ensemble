@@ -31,6 +31,8 @@ function childEnv(dir: string, o: Opts): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
   delete env.ENS_DIR;
   if (!o.noDir) env.ENS_DIR = dir;
+  // Keep refusals out of the real state dir; tests that want the default unset this.
+  env.ENS_REFUSED_LOG = path.join(dir, "..", `${path.basename(dir)}-refused.log`);
   for (const [k, v] of Object.entries(o.env ?? {})) {
     if (v === undefined) delete env[k];
     else env[k] = v;

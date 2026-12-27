@@ -850,15 +850,23 @@ export class NothingToWrite extends Error {}
 
 const REFUSAL_LINE_MAX = 200;
 
-/** The one write outside ENS_DIR: when there is no usable ENS_DIR, append one JSON line (at most 200 characters) to the refusal log. Never creates a directory; every error is ignored. */
+/** The one write outside ENS_DIR: when there is no usable ENS_DIR, append one JSON line (at most 200 characters) to the refusal log (ENS_REFUSED_LOG, else $XDG_STATE_HOME/ens/refused.log, else ~/.local/state/ens/refused.log). Never writes into ENS_DIR; every error is ignored. */
 export function logRefusal(why: "unset" | "no-ledger", argv: string[]): void {
   try {
     const envLog = process.env.ENS_REFUSED_LOG;
     let file: string | null = null;
     if (envLog && path.isAbsolute(envLog)) file = envLog;
     const raw = process.env.ENS_DIR;
-    if (!file && raw && path.isAbsolute(raw) && fs.statSync(raw).isDirectory()) file = path.join(raw, ".refused.log");
-    if (!file) return;
+    if (!file) {
+      // Default: the user's state dir, never ENS_DIR.
+      const xdg = process.env.XDG_STATE_HOME;
+      const home = process.env.HOME;
+      const base = xdg && path.isAbsolute(xdg) ? xdg : home && path.isAbsolute(home) ? path.join(home, ".local", "state") : null;
+      if (!base) return;
+      const dir = path.join(base, "ens");
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      file = path.join(dir, "refused.log");
+    }
     // The verb, plus the event name for append: never a payload, a path or any other argument.
     const verb = argv[0] !== undefined && /^[a-z][a-z-]{0,31}$/.test(argv[0]) ? argv[0] : null;
     const cmd = verb === null ? null : verb === "append" && argv[1] !== undefined && /^[A-Z][A-Za-z]{0,63}$/.test(argv[1]) ? `${verb} ${argv[1]}` : verb;
