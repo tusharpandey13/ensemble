@@ -37,7 +37,7 @@ Tests run with `node --test core/test/*/*.test.ts`. The whole suite finishes in 
 ## Ledger line
 
 ```json
-{"ts":"2026-12-18T10:59:37+05:30","by":"backend","ev":"TaskStarted","d":{...},"v":1}
+{"ts":"2026-12-18T10:59:37+00:00","by":"backend","ev":"TaskStarted","d":{...},"v":1}
 ```
 
 - `ts`: local time with offset, seconds precision, from the tool's clock. Never from the caller.
@@ -315,9 +315,9 @@ An owner tap for a sub-program is queued in the top ledger (`OwnerItemQueued` wi
 `ens wakes` lists every open reason to wake a role. It is a pure view of the ledger: it runs no command, calls no network and writes nothing, and `append` is not affected by it. A separate delivery program sends the messages. It decides what to send once, by `key`, and the ledger is the queue: a reason that is still in the output is still open.
 
 ```json
-{"mode":"shadow","ledger":"/abs/ENS_DIR","lines":3311,"now":"2026-12-19T03:30:00+05:30","next_deadline":"2026-12-19T09:30:00+05:30",
+{"mode":"shadow","ledger":"/abs/ENS_DIR","lines":3311,"now":"2026-12-19T03:30:00+00:00","next_deadline":"2026-12-19T04:00:00+00:00",
  "wakes":[{"key":"cleared-wait:G1.T7:3f9a0c21b7e4","kind":"cleared-wait","to":"backend:G1","agent":null,"fallback":false,
-           "subject":"G1.T7","since":"2026-12-18T22:12:43+05:30","severity":"error","parked":null,"reason":"..."}]}
+           "subject":"G1.T7","since":"2026-12-18T22:12:43+00:00","severity":"error","parked":null,"reason":"..."}]}
 ```
 
 **Inputs.** The ledger, the clock, the sub-ledgers and item ledgers that `check` already reads, the pins file and the files that file waits name. Optionally the status of the ids that own open runs, as JSON `{"<agent id>":"running"|"idle"|"error"|"closed"|"archived"}` on stdin (`--agents -`) or in a file (`--agents-file <path>`). The caller supplies it, as it supplies facts to `check`; without it no `run-finished` reason opens. A bad file or status is a usage error (exit 2).
@@ -360,7 +360,7 @@ Warnings, bad lines and legacy lines are never reasons, and a wait on free text 
 ```json
 {"ledger":"/abs/ENS_DIR/ledger.jsonl","from":481,"to":486,"new":6,"cursor_reset":false,
  "events":{"TaskStarted":2,"OwnerItemQueued":1},
- "ids":{"goals":["G1"],"tasks":["G1.A"],"items":["I7"],"ch":["CH-20261221-3"]},
+ "ids":{"goals":["G1"],"tasks":["G1.A"],"items":["I7"],"ch":["CH-20260101-1"]},
  "bad":1,"lines":[{"n":481,"ts":"...","by":"backend","ev":"TaskStarted","summary":"TaskStarted G1.A/r2"}],
  "truncated":false,"next":{"line":486,"sha":"<sha256 hex of line 486>"}}
 ```
@@ -376,7 +376,7 @@ Text mode (no `--json`) prints the same facts in a few lines, ends with `next: {
 
 ## Board
 
-GitHub-flavoured Markdown, the same text on the terminal (`ens board`) and in `BOARD.md`, so it renders on GitHub on a phone. The first line is plain text, `As of <dd-Mon HH:MM>` (not a heading). Then one `##` heading per section, a blank line, and one list item (`- `) per row; nothing else, so no line can merge into a paragraph or underline text into a heading. A section with no rows is kept and holds the single item `none`. Free text is flattened to one line, Markdown characters are backslash-escaped, and a row is cut at 140 characters with `…`. No tables. Every number carries a word. Sections in order:
+GitHub-flavoured Markdown, the same text on the terminal (`ens board`) and in `BOARD.md`, so it renders on GitHub on a small screen. The first line is plain text, `As of <dd-Mon HH:MM>` (not a heading). Then one `##` heading per section, a blank line, and one list item (`- `) per row; nothing else, so no line can merge into a paragraph or underline text into a heading. A section with no rows is kept and holds the single item `none`. Free text is flattened to one line, Markdown characters are backslash-escaped, and a row is cut at 140 characters with `…`. No tables. Every number carries a word. Sections in order:
 
 - `CHECK`: `clean`, or `<n> errors` and the first three error lines.
 - `GOALS`: one item per open goal, best first, in the order `ens rank` gives: `**<goal text>** (<id>) · score <r_eff> · <n> h since last milestone|since added · owner <agent>[ · program]`. The name is the `text` from `GoalAdded`, cut at the first `: ` when that comes within 60 characters (the title before the description), the id alone when there is no text. The score is `r_eff` to one decimal, a program goal scored from its sub-ledger's neglect (the sub-ledgers `append` already reads: at most one bounded read each), `score none (held)` for a held goal, which follows the ranked ones. Hours run from the latest `MilestoneReached` or `Note {"kind":"milestone-reached","goal":...}`, else from `GoalAdded`. The owner is the latest `GoalOwnerSet` agent, else `backend`. Read-only.
@@ -452,7 +452,7 @@ Lines of the ledger have gone missing without anyone deleting them. The guard ma
 
 ## Lineages (G12)
 
-For clear-and-respawn (interface r3, platform commit d1229b37). `ens` stays a ledger tool: it never runs a command, calls Paseo or the network, and writes only inside `ENS_DIR`. Every control is a ledger event and `ens` serves read-only views of them; pcic acts and `ens` records. Spec decisions:
+For clear-and-respawn (interface r3). `ens` stays a ledger tool: it never runs a command, calls Paseo or the network, and writes only inside `ENS_DIR`. Every control is a ledger event and `ens` serves read-only views of them; pcic acts and `ens` records. Spec decisions:
 
 - **Ids.** `lineage` is `<task>/<run>` (for example `G12.D/r3`) and must match a `TaskStarted` in the ledger (rejected, exit 2, otherwise). `instance` is `<lineage>#<n>`.
 - **Who.** The control events are written by `backend` or `lead` (`--by lead`). The lineage's own agent must never request its own respawn, pause or kill: `ens` cannot tell who calls, so this is a rule for callers, not a check.
@@ -484,8 +484,8 @@ The verbs take `--by lead\|backend\|backend:<goal>` like `append` (default `back
 **`lineage requests --json`**: an array, oldest first, empty when none.
 
 ```json
-[{"line":41,"ts":"2026-12-19T09:00:00+05:30","kind":"respawn","lineage":"G12.D/r3","traits":"none","why":"context is full"},
- {"line":44,"ts":"2026-12-19T09:05:00+05:30","kind":"kill","lineage":"G12.D/r3","why":"task cancelled"}]
+[{"line":41,"ts":"2026-12-19T09:00:00+00:00","kind":"respawn","lineage":"G12.D/r3","traits":"none","why":"context is full"},
+ {"line":44,"ts":"2026-12-19T09:05:00+00:00","kind":"kill","lineage":"G12.D/r3","why":"task cancelled"}]
 ```
 
 `line` is the 1-based ledger line of the request; `traits` is present only when the request gave it. A respawn request is open until an `InstanceEnded` for the lineage with `reason` `respawn` on a later line; a kill is open until one with `reason` `killed`. `--since N` keeps requests on a line after N, so pcic passes the highest `line` it has handled.

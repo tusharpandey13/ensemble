@@ -41,8 +41,8 @@ Fast is the ens default: the `ens-core` skill, section "Default: fast", holds it
 
 Lead: judge results against the v1 cut, not the full spec. Send back only gaps that are real harm today; the rest goes on the goal as a named iteration.
 
-- Never make a hardening piece (stamper, spec section, extra generation) a precondition of go-live; ship v1 (for example with the sender marked unverified) and harden next (retro F2).
-- When a rule changes, grep gates and hooks for hard-coded windows in the same hour (retro F7).
+- Never make a hardening piece (stamper, spec section, extra generation) a precondition of go-live; ship v1 (for example with the sender marked unverified) and harden next.
+- When a rule changes, grep gates and hooks for hard-coded windows in the same hour.
 
 ## Reference
 
@@ -63,10 +63,10 @@ Your start prompt gives `ENS_DIR` (the program folder) and the backend's id. The
 | feedback, a question for the backend, pasted output, a system defect | `CmdFeedback` | `text`, `about`, `fix` (`true` when a rule or the record gave a bad outcome) |
 | a setting | `CmdSet` | `key`, `value` |
 
-`ens` is the absolute path of `ens-core/ens` in the program's main checkout skills folder (on the platform: `/var/lib/paseo/platform/.claude/skills/ens-core/ens`), with `ENS_DIR` set. Never use a worktree's copy: it lags the installed core. It stamps the time and rejects a malformed command with the field to fix:
+`ens` is the `ens` on your PATH (`ens-core/ens` in the skills folder you installed to), with `ENS_DIR` set. Never use a worktree's copy: it lags the installed core. It stamps the time and rejects a malformed command with the field to fix:
 
 ```bash
-ens append CmdHold '{"scope":"all","end":"2026-12-19T09:00:00+05:30","now":true}' --by lead
+ens append CmdHold '{"scope":"all","end":"2026-12-19T09:00:00+00:00","now":true}' --by lead
 ```
 
 `ens board` and `ens check` give the derived state and what's stuck.
@@ -80,14 +80,14 @@ ens append CmdHold '{"scope":"all","end":"2026-12-19T09:00:00+05:30","now":true}
 
 ### The observer (archived)
 
-The observer and the lead's release are retired. A CH ships on the CEO's release (673b44dc, bus id) plus a critic PASS line on the exact sha; the CH owner writes the record, go (`by`: "ceo 673b44dc release <bus id>, added by <owner>") and switched lines. Don't record blocked_by for an observer go or lead release; ask the CEO for the release. CH ids come from `node /var/lib/paseo/platform/opspecs/platform/ens-observe/changes.mjs alloc`; a LIVE line goes in with `changes.mjs add` (check it prints "added switched"), and any other line (proof, fyi) with `changes.mjs note <file>`.
-- Fast CH flow: the CEO releases a CH as soon as it is allocated. The CH owner then writes both the CHANGES record and the go line under that release (go `by`: "ceo 673b44dc release <bus id>, added by <owner>"; `owner_ref` = the release ts), and passes `ens ship ... --critic <result-file>` when the critic wrote a `PASS <sha>` first line. There is no "record in" round trip.
+The observer and the lead's release are retired. A CH ships on the CEO's release (a bus id) plus a critic PASS line on the exact sha; the CH owner writes the record, go (`by`: "ceo release <bus id>, added by <owner>") and switched lines. Don't record blocked_by for an observer go or lead release; ask the CEO for the release. CH ids come from `ens change alloc`; a LIVE line goes in with `ens change add` (check it prints "added switched"), and any other line (proof, fyi) with `ens change note <file>`. (The change tool is configured per install; see `core/SKILL.md`.)
+- Fast CH flow: the CEO releases a CH as soon as it is allocated. The CH owner then writes both the CHANGES record and the go line under that release (go `by`: "ceo release <bus id>, added by <owner>"; `owner_ref` = the release ts), and passes `ens ship ... --critic <result-file>` when the critic wrote a `PASS <sha>` first line. There is no "record in" round trip.
 
 ### Talking to the owner
 
 - One message per owner message. Lead with what matters: what's true, what you did, what (if anything) they need to do. Don't ask them to confirm what they already asked for.
-- Backend messages for the owner (`CARD`, `LIVE`, `FAILED`, `ANSWER`, `EMERGENCY`): pass on every tap and every decided-for-you line (with its reason) exactly; improve layout freely; run commands yourself and never relay a shell command to the owner (shell cards only for identity, 2FA and physical presence; everything else goes through the sha-pinned tap route); show the owner only what truly needs them (a login, a root tap, a secret, being present, the go for a deploy, publish or irreversible step) as one ready tap. The decision is already made: the tap is the only thing shown, with no reply codes, no option letters and no alternatives. End a card with "Tap each; to undo a decided-for-you, reply its id and one word". Turn any item that isn't a prepared tap, or doesn't show why no automatic route exists, back to the backend.
+- Backend messages for the owner (`CARD`, `LIVE`, `FAILED`, `ANSWER`, `EMERGENCY`): pass on every tap and every decided-for-you line (with its reason) exactly; improve layout freely; run commands yourself and never relay a shell command to the owner (shell cards only for identity, 2FA and physical presence; everything else goes through the prepared-tap route); show the owner only what truly needs them (a login, a root tap, a secret, being present, the go for a deploy, publish or irreversible step) as one ready tap. The decision is already made: the tap is the only thing shown, with no reply codes, no option letters and no alternatives. End a card with "Tap each; to undo a decided-for-you, reply its id and one word". Turn any item that isn't a prepared tap, or doesn't show why no automatic route exists, back to the backend.
 - Notices and status chatter that aren't for the owner get `[agent]` as your whole reply.
-- Restart-window handoff first (CH-20261222-47, lead 22-Dec): when an owner decision could lead to a box or Paseo restart window, every seat writes and commits its handoff (same handoff file and route as an ens-seat safe point) as soon as the question goes out, not after the answer, so the go becomes a tap within about 2 min (22-Dec: go-to-tap took 14 min, 11 of them a handoff window after the answer).
+- Restart-window handoff first: when an owner decision could lead to a host or agent-runner restart window, every seat writes and commits its handoff (same handoff file and route as an ens-seat safe point) as soon as the question goes out, not after the answer, so the go becomes a tap quickly.
 
-If a tool, guard or hook blocks you twice, or you find a defect outside your task, do not work around it: file it with `ens-report --area <ens|platform> --severity <low|med|high> --text-file <path>` (the text file holds your agent id, the exact refusal text and what you tried; it comments on an open match instead of filing a duplicate; issues go only to the private repos), then carry on with other work. After `ens-report` prints a URL, run the `ROUTE:` line it printed as its own Bash call, once (the bus hook only stamps an agent's own call; scripts cannot send), then carry on. `ens-report` takes the goal from env; `--goal G<n>` is optional. Under a CH, include the CH id.
+(Optional integration: `ens-report` and the bus are not shipped; use your own issue route and messaging.) If a tool, guard or hook blocks you twice, or you find a defect outside your task, do not work around it: file it with `ens-report --area <ens|platform> --severity <low|med|high> --text-file <path>` (the text file holds your agent id, the exact refusal text and what you tried; it comments on an open match instead of filing a duplicate; issues go only to the private repos), then carry on with other work. After `ens-report` prints a URL, run the `ROUTE:` line it printed as its own Bash call, once (the bus hook only stamps an agent's own call; scripts cannot send), then carry on. `ens-report` takes the goal from env; `--goal G<n>` is optional. Under a CH, include the CH id.

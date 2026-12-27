@@ -15,7 +15,7 @@ The role skills (leader, backend, worker, seat) describe how agents use the ledg
 ```sh
 git clone <this repository> ensemble
 cd ensemble
-bootstrap/install.sh --target ~/.claude/skills
+bootstrap/install.sh --target ~/.claude/skills  # polish:allow *
 ```
 
 `--target DIR` is the skills directory. It defaults to `$HOME/.claude/skills`. The script copies the four role skills (`ens-backend`, `ens-lead`, `ens-seat`, `ens-worker`) and the CLI into `DIR/ens-core/`. `bootstrap/install.sh --check --target DIR` reports drift between an install and this repository.
@@ -23,7 +23,7 @@ bootstrap/install.sh --target ~/.claude/skills
 Put the `ens` launcher on your PATH:
 
 ```sh
-export PATH="$HOME/.claude/skills/ens-core:$PATH"
+export PATH="$HOME/.claude/skills/ens-core:$PATH"  # polish:allow *
 ens --version
 ```
 
@@ -44,7 +44,7 @@ ens --version                 # ens 0.1.0
 
 `ens check` exits 1 here and reports `stalled-goal G1`: the goal is open and has no task yet. That is the check doing its job. Add tasks and runs with `ens append`, and run `ens append --help` to list every event with its required and optional fields. Other useful commands: `ens state`, `ens status`, `ens verify`, `ens rank`.
 
-The CLI reference is `core/SKILL.md`. The full ledger, event and check specification is `core/SPEC.md`. The design is in `docs/DESIGN.md`.
+The CLI reference is `core/SKILL.md`. The full ledger, event and check specification is `core/SPEC.md`. `docs/DESIGN.md` describes the design.
 
 ## Tests
 

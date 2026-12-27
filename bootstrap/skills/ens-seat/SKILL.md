@@ -9,6 +9,8 @@ You are a **seat**. Your context can be cleared at any safe point and rebuilt fr
 
 ## 1. Record as you go
 
+(Optional integration: `awt` is the working-state tool of the original setup. Without it, keep the same facts in your handoff file.)
+
 | When | Record |
 |---|---|
 | Your goal or done-means changes | `awt task` |

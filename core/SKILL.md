@@ -28,7 +28,7 @@ description: Write the ensemble ledger and read derived views with the `ens` com
 
 Never put `ts` or a leading clock time ("10:30 ...") in `d`, `why`, `note`, `text` or `what`: the tool stamps times.
 
-## Default: fast (owner, 22-Dec; ledger 4009-4109)
+## Default: fast
 
 This is how ens works by default, not an incident mode. Super quick iterations, always unblocked, parallel and pipelined.
 
@@ -36,8 +36,8 @@ This is how ens works by default, not an incident mode. Super quick iterations, 
 2. **No process waits.** Slots run back to back, and independent changes share a slot. There are no ship windows, shadow periods, staged rollouts, reload spacing or day-long watches by default. Go to full with a ready kill switch and an after-proof. Changes land without waiting on a nix build. Spawns are paced only by the memory gate (at most 2 workers, after a memory read).
 3. **Install gate.** The gate is passing tests, an after-proof, and a ready revert or kill switch. Cheap automated pre-checks that save an owner tap stay; gates that hold a release for edge cases go. A post-live check that fails reverts only on real harm (for example, agents cannot talk); otherwise its miss is the next iteration.
 4. **Every change gets a critic, run alongside build and install.** Sonnet by default; Opus for the security floor, secrets, root, auth and the stamper. Floor, secrets, root and auth: start the Opus critic at build start, and it must finish before LIVE. Everything else installs with its critic running in parallel; a FAIL means fix next, or revert on real harm. A failed critic returns a fix list, and the re-review covers only the delta.
-5. **"Slow" triggers a breakdown.** When the owner says slow or shows frustration, or a milestone runs past 2x its estimate, a breakdown follows within 30 minutes in the shape of `opspecs/platform/ens/retro/RETRO-2026-12-22.md`: timeline, wait per step, cause, class fix. Reversible fixes are applied at once, and the owner gets a GitHub link.
-6. **The owner runs no commands.** Never hand the owner a shell command. Owner shell cards are only for identity, 2FA and physical presence. Everything else goes through the sha-pinned tap route (G3 is building it); until it is live, batch owner commands into at most one card per hour.
+5. **"Slow" triggers a breakdown.** When the owner says slow or shows frustration, or a milestone runs past 2x its estimate, a breakdown follows within 30 minutes (your retro template): timeline, wait per step, cause, class fix. Reversible fixes are applied at once, and the owner gets a GitHub link.
+6. **The owner runs no commands.** Never hand the owner a shell command. Owner shell cards are only for identity, 2FA and physical presence. Everything else goes through the prepared-tap route; until it is live, batch owner commands into at most one card per hour.
 7. **Cost first.** A diagnosed cost leak is fixed the same day. Use the cheapest model that can do the job. `notifyOnFinish` false, report only to your parent, no status asks, one batched message per milestone, and the bus once it's live.
 8. **Unchanged:** the ground rules, the security floor and hooks, owner taps for root, deploys and secrets, and never bypassing a check. A blocking rule gets a one-line change plus its tap.
 
@@ -46,9 +46,9 @@ Where an older line in any ens skill or in the observer-era docs sets a wait, wi
 Message rule (lead CmdRule ledger 4036, part of this default by 4037):
 - Message another agent ONLY if the receiver must ACT on it: do a step, give a tap or go, or change its plan.
 - BANNED: "recorded", "noted", "DONE", "handoff committed", "waiting for X", echoes of what the receiver already knows, and status nobody asked for. State goes in your handoff file; others read it when they need it.
-- To the CEO, only three kinds: (1) a tap-route id for the owner's phone (shell lines only for identity, 2FA or presence; until the tap route is live, root or deploy install lines are still allowed, batched as in item 6); (2) a milestone LIVE or FAILED, in one line; (3) a blocker that needs the owner.
+- To the CEO, only three kinds: (1) a tap-route id for the owner's device (shell lines only for identity, 2FA or presence; until the tap route is live, root or deploy install lines are still allowed, batched as in item 6); (2) a milestone LIVE or FAILED, in one line; (3) a blocker that needs the owner.
 - No checkpoint or DONE replies to anyone; workers report in the result file only.
-- Answer a bus request with `awt-msg send --reply-to <jti>` or `--ref bus/<id>` (an explicit reply link, so the reconciler can settle Owed rows; a bus/<id> mention in the text also settles but is less reliable).
+- (Optional integration: the bus is not shipped.) Answer a bus request with `awt-msg send --reply-to <jti>` or `--ref bus/<id>` (an explicit reply link, so the reconciler can settle Owed rows; a bus/<id> mention in the text also settles but is less reliable).
 
 ## Model policy: Sonnet first
 
@@ -98,7 +98,7 @@ A goal's score rises the longer it goes without an outcome. Nobody writes a scor
 - Review: the lead's `CmdReview` `{"goal","outcome":"next_step|rate_changed|shelved|owner_item","why"}` is settled by your `PriorityReviewed`; `next_step` needs `what` (and `agent`), `owner_item` needs `item`.
 - `check` reports `goal-cycle` when goals serve or block each other in a loop. `ens.config.json` may set `"tau_hours"` (default 12) and `"prioritizer"`: `"warn"` (the default: the new owner-item rules print a warning and the line is written), `"enforce"` (they reject) or `"off"` (no new rules, no alarms). Adopt in order: fix what warn prints, run a day with no warnings, then set `enforce`.
 - Alarms (`check`, severity `alarm`, listed first, never part of the exit code; `; wake due: <who>` appears only for a wake in the last hour or after your `--since`; once a ledger uses the prioritizer): `no-outcome` (a goal has had no `MilestoneReached` for 12 h, 6 h for the top goal; the detail names its wait chain), `top-share` (the top goal got under half of the last 12 h of task starts while it had startable work), `owner-order` (the ranking contradicts the owner's order with no inheritance to explain it), `lowered-under-alarm` (a rate lowered, or a goal held, cancelled or closed without its final milestone, while its alarm was open; an order from the owner is exempt: put the owner's words in `owner_words` on the `CmdHold`, `CmdCancel` or `CmdPriority` that you relay, and the alarm never opens for it), `owner-tap` (an owner item that is unprepared, stale, or the only open work of a goal), `program-unreadable`, `program-empty`, `ledger-cycle`, `ledger-depth`, and `wake-rate` (more than 3 wakes an hour for one goal). Inheritance is a maximum: a goal that others wait on, or an internal goal that serves several, ties its biggest dependant and never outranks it. Leave `item` out of `OwnerItemQueued` and use the id `ens` prints; a reused id is refused. Answer an alarm with the lead's `CmdReview`; a milestone or a review restarts its window. `ens next-deadline` prints the earliest time an alarm can open or wake again: arm a wake for it.
-- An owner item is only for what only the owner can give: `OwnerItemQueued` needs `class` (`identity`, `root_host`, `secret`, `physical`, `money`, `message_to_people` or `deploy_publish_irreversible`) and is prepared with `place` or `command`, `check` and `minutes`; `kind` `decision` is rejected. Owner shell cards are only for identity, 2FA and physical presence: an item with a `command` and neither kind nor class `identity` or `physical` is warned (rejected under `"owner_cards":"enforce"` in ens.config.json); give `tap` (the id of the sha-pinned tap route) instead of `command`. A preference takes the recommended default: `Note {"kind":"decision","basis":"recommended","choice":"B","why":"..."}` (no `item`, no `rule`); `Note {"kind":"default-taken",...}` is accepted too. Both show under DECIDED FOR YOU.
+- An owner item is only for what only the owner can give: `OwnerItemQueued` needs `class` (`identity`, `root_host`, `secret`, `physical`, `money`, `message_to_people` or `deploy_publish_irreversible`) and is prepared with `place` or `command`, `check` and `minutes`; `kind` `decision` is rejected. Owner shell cards are only for identity, 2FA and physical presence: an item with a `command` and neither kind nor class `identity` or `physical` is warned (rejected under `"owner_cards":"enforce"` in ens.config.json); give `tap` (the id of the prepared-tap route) instead of `command`. A preference takes the recommended default: `Note {"kind":"decision","basis":"recommended","choice":"B","why":"..."}` (no `item`, no `rule`); `Note {"kind":"default-taken",...}` is accepted too. Both show under DECIDED FOR YOU.
 - Programs of programs: a `program` goal reads its sub-ledger read-only (`ens rank` shows its top goal; its neglect is the largest among the sub-ledger's open, unheld goals). A sub-backend queues an owner tap in the top ledger with `for {"ledger","goal","task"}` and `goal` the program goal, and its task waits `{"item":"I3","ledger":"<top ENS_DIR>"}`.
 
 ## Typed waits
@@ -110,7 +110,7 @@ A goal's score rises the longer it goes without an outcome. Nobody writes a scor
 | `{"task":"G3.T2"}` | a later `TaskDone` for it |
 | `{"item":"I23"}` | a later `OwnerItemAnswered` or `OwnerItemWithdrawn` |
 | `{"run":"G3.T2/r1"}` | a later `RunEnded`, `RunLost`, `RunError` or `RunStopped` |
-| `{"at":"2026-12-18T10:59:37+05:30"}` | now is at or past the time |
+| `{"at":"2026-12-18T10:59:37+00:00"}` | now is at or past the time |
 | `{"file":"out/done.txt"}` | the file (inside ENS_DIR) changed in a later whole second than the wait line |
 | `{"note":{"kind":"k"}}` | a later `Note` with those same fields |
 | `{"pin":"STEP"}` / `{"pin":"STEP","was":"<sha256>"}` | the pins file has a row for STEP (whose hash differs from `was`) |
@@ -165,6 +165,6 @@ ENS_DIR=/abs/path/to/ledger-dir ens append CmdPriority '{"goal":"G3","rate":8,"w
 ENS_DIR=/abs/path/to/ledger-dir ens append PrioritySet '{"goal":"G3","rate":8,"why":"asked first, three times","cmd_ts":"<ts of that CmdPriority>"}'
 ENS_DIR=/abs/path/to/ledger-dir ens append MilestoneReached '{"goal":"G3","milestone":"M1","evidence":"drill passed, run r4"}' --by backend:G3
 ENS_DIR=/abs/path/to/ledger-dir ens focus --agent backend:G3
-ENS_DIR=/abs/path/to/ledger-dir ens append CmdHold '{"scope":"G3","end":"2026-12-19T09:00:00+05:30","now":true}' --by lead
+ENS_DIR=/abs/path/to/ledger-dir ens append CmdHold '{"scope":"G3","end":"2026-12-19T09:00:00+00:00","now":true}' --by lead
 ENS_DIR=/abs/path/to/ledger-dir ens check --json
 ```

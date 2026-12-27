@@ -1,6 +1,6 @@
 # Ensemble design
 
-**v0.8 for review, 17-Dec-2026.** Nothing gets built until you approve it. The mechanism, its properties, port contracts, tests and build lanes are in [MACHINE.md](MACHINE.md).
+**v0.8 for review, 17-Dec-2026.** Nothing gets built until you approve it. The mechanism, its properties, port contracts, tests and build lanes are in [MACHINE.md](history/MACHINE.md).
 
 ## In one page
 
@@ -21,7 +21,7 @@ Ensemble runs AI agents on long, complex work for one owner on one small server.
 1. One verifiable state machine: a pure Rust `step(state, event) → (state, effects)`, an outbox, Stateright on the real function. The TypeScript adapter and plugin hold no state.
 2. **Your chat is the leader.** It is the only agent you talk to, and it decides at the very high level: which goals, their values, who owns each, and, only when necessary, shelving or reordering one, with the reason recorded. It judges results, not how they were reached. Medium and low decisions belong to backends and workers, except what only you can give (identity, secrets, money, physical presence, root, deploy or publish, messages to people, genuine preferences). The leader delegates aggressively, never relays status or errors, and never works inline. It reads the whole record and every agent's status to find what is true, and it builds the one card you get. Its writes are your commands, carrying your words verbatim, its decisions at its own level, and its investigation notes. No worker traffic reaches it. A rule you set takes effect at once and comes back on the next card for you to correct; there is no confirmation round. A leader may own other leaders: its reports are backends (one priority each) or sub-leaders (a whole program with its own backends). To its parent, a sub-leader is like a backend, judged on outcomes. Owner-only items flow up the chain, and only the top leader talks to you.
 3. The kernel log is the only truth, with its own backup. A private state repo is a read-only view. GitHub is a one-way projection; your comments there are input.
-4. You're involved only for identity, blocking decisions, secrets and, as a last resort, manual steps. At most two sittings a day of 15-20 minutes. σ stays. Before a program announces sittings or plans steps that need tests, a test notice has reached your phone and agents have a sanctioned way to run test suites and heavy jobs; without that, machine work lands on you.
+4. You're involved only for identity, blocking decisions, secrets and, as a last resort, manual steps. At most two sittings a day of 15-20 minutes. σ stays. Before a program announces sittings or plans steps that need tests, a test notice has reached your device and agents have a sanctioned way to run test suites and heavy jobs; without that, machine work lands on you.
 5. Planning, reviewing and deciding sit behind one interface. Warm or fresh agents: decided by measurement.
 6. Workers are Paseo agents, one per task attempt, isolated by the OS.
 7. You see the exact list of host changes before any root step.
@@ -77,7 +77,7 @@ Done when: switch ok, gate test
 passes, server boots it (assumed)
 4 steps · ~1 h 20 m agent time
 Target 1 h 08 m (σ 0.85)
-From you: 1 phone tap, ~3 min
+From you: 1 tap, ~3 min
 Started. #12 and #13 keep going.
 Say: show plan · hold #14 · #14 first
 ```
@@ -88,7 +88,7 @@ STOPPED by you at 10:40: #13
 Say "go" to resume it.
 
 WAITING ON YOU · 2
-Next sitting 18:00 · ~6 min · phone
+Next sitting 18:00 · ~6 min
 1 #14 reboot tap · 3 min · root
 2 #12 old backups: delete keys?
   suggested: keep · blocks T7
@@ -110,7 +110,7 @@ Say: ? · stop · #N first · at laptop
 
 **A sitting**
 ```
-Sitting 18:00-18:15 · phone · ~7 min
+Sitting 18:00-18:15 · ~7 min
 Answer together: "1B 2 later 3 go"
 
 1 #12 Old backups hold server keys
@@ -184,7 +184,7 @@ The stages below are content sets: what the finished kernel holds, grouped by th
 - judgment as a fresh agent per request; <!-- polish:allow SESSION_REF,CONVERSATION -->
 - GitHub projection on a test repo with the existing token: goal issue body as the board, a PR per change, comment intake with reactions;
 - merge policy `auto` only;
-- decisions batched into fixed-time sittings, with an ntfy "sitting ready" notice;
+- decisions batched into fixed-time sittings, with a "sitting ready" notice;
 - synthetic load tests with fake agents.
 
 **Out:**
@@ -218,4 +218,4 @@ It starts after you approve the exact host-change list. It adds:
 - arm-ahead, if the approval app supports it;
 - the busy day above, for real.
 
-Each stage's parallel lanes and their interfaces are in [MACHINE.md](MACHINE.md) §15, and what v1 leaves out is in §16.
+Each stage's parallel lanes and their interfaces are in [MACHINE.md](history/MACHINE.md) §15, and what v1 leaves out is in §16.

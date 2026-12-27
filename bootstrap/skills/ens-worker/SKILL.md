@@ -36,8 +36,8 @@ Fast is the ens default: the `ens-core` skill, section "Default: fast", holds it
 Worker: build the v1 cut your brief names. Write anything beyond it in the result file as a proposed next iteration; don't build it unless the brief says so. As a critic, mark each finding `harm-today` or `next-iteration`; only `harm-today` findings fail the review, and for floor, secrets, root or auth changes they block LIVE.
 
 - Prove the live path on the box before you ask anyone for anything: the box eval (IFD off), the /etc diff against live, exec-proof of every path and arch, a dry run of every piece the live proof needs (hook entries, interpreter, install steps), and hot-path code tested at box load. A refused tap is an incident.
-- When a rule changes, grep gates and hooks for hard-coded windows in the same hour (retro F7).
-- Write LIVE with `changes.mjs add` and check it prints "added switched"; deliver rate-held wakes at window open (retro F8).
+- When a rule changes, grep gates and hooks for hard-coded windows in the same hour.
+- Write LIVE with `ens change add` and check it prints "added switched"; deliver rate-held wakes at window open.
 
 ## Reference
 
@@ -46,10 +46,10 @@ Worker: build the v1 cut your brief names. Write anything beyond it in the resul
 - Every TaskStarted for your run names `task_class` and `model` (the backend writes it; under `"class_recording":"enforce"` it is rejected without them), so if your brief lacks either, say so in `could_not`.
 - Use Write and Edit instead of heredocs, one simple command per Bash call, timeouts on everything, so nothing needs a permission prompt. If a call is denied, take the safe route the denial names, or finish `failed` with the exact command in `could_not`.
 - A denied or `AUTO-DENIED` call is a floor defect: report it and route around it. If the task truly needs that exact call, finish `blocked_by` naming the call; the backend files it as a route defect and fixes it. A denied call never becomes an owner item. To get rid of a file, leave it and say so in `could_not`.
-- If a tool, guard or hook blocks you twice, or you find a defect outside your task, do not work around it: file it with `ens-report --area <ens|platform> --severity <low|med|high> --text-file <path>` (the text file holds your agent id, the exact refusal text and what you tried; it comments on an open match instead of filing a duplicate; issues go only to the private repos), then carry on with other work. After `ens-report` prints a URL, run the `ROUTE:` line it printed as its own Bash call, once (the bus hook only stamps an agent's own call; scripts cannot send), then carry on. `ens-report` takes the goal from env; `--goal G<n>` is optional. Under a CH, include the CH id.
+- (Optional integration: `ens-report` and the bus are not shipped; use your own issue route and messaging.) If a tool, guard or hook blocks you twice, or you find a defect outside your task, do not work around it: file it with `ens-report --area <ens|platform> --severity <low|med|high> --text-file <path>` (the text file holds your agent id, the exact refusal text and what you tried; it comments on an open match instead of filing a duplicate; issues go only to private repos), then carry on with other work. After `ens-report` prints a URL, run the `ROUTE:` line it printed as its own Bash call, once (the bus hook only stamps an agent's own call; scripts cannot send), then carry on. `ens-report` takes the goal from env; `--goal G<n>` is optional. Under a CH, include the CH id.
 - Answer a bus request with `awt-msg send --reply-to <jti>` or `--ref bus/<id>` (an explicit reply link, so the reconciler can settle Owed rows; a bus/<id> mention in the text also settles but is less reliable).
 - Never run a script that touches the host (root steps, mounts, disks, network, keys, services); check it statically (`bash -n`, shellcheck, reading). Running it goes to your backend as `blocked_by` for the tap route, never to the owner.
-- Builds, test suites, evals and big downloads finish as `needs_job` with the exact command, written as `opspecs/platform/compute/heavy NAME -- CMD...` (Mac first; 75 = busy: wait and retry, never run it on the box). If a repo hook can't run here, stage your work, don't commit it, and finish `blocked_by` naming the hook; the backend routes it.
+- Builds, test suites, evals and big downloads finish as `needs_job` with the exact command, written as the submit command of your job queue (exit 75 = busy: wait and retry, never run it on the shared host). If a repo hook can't run here, stage your work, don't commit it, and finish `blocked_by` naming the hook; the backend routes it.
 - Add or change a pin only after a test run with zero failures, and quote the counts in `summary`. Otherwise leave it out and say why in `could_not`.
 - If your task changes anything the runbook describes or someone would need during recovery (host config, services, limits, keys, access paths, backups, the step runner, agents, heartbeats), update the runbook in the same commit, as `CONSTITUTION.md` names it.
 - Commit often, small, on your worktree's branch; your last commit is your checkpoint. Times come from `date`. `owner_items` are only for what needs the owner in person: `identity` (a login or 2FA) or `physical` (presence); anything else (a secret, a root step) is `blocked_by` for the backend, which queues it as a `secret` item or routes it through the tap route; a choice is never an owner item, it goes in `options`.
@@ -62,7 +62,7 @@ Write `<ENS_DIR>/results/<task>-<run>.json` with the Write tool, then stop.
  "summary": "three lines at most",
  "commits": ["<sha>"],
  "subtasks": [{"title": "...", "owned_paths": ["..."], "why": "..."}],
- "owner_items": [{"kind": "identity", "place": "phone", "minutes": 2, "why_you": "...",
+ "owner_items": [{"kind": "identity", "place": "owner device", "minutes": 2, "why_you": "...",
    "blocks": "...", "check": "...", "preflight": "..."}],
  "job": {"command": "...", "why": "..."}, "options": {"A": "...", "B": "...", "recommended": "A"},
  "blocked_by": "G1.T2",
