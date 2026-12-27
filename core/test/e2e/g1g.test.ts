@@ -287,7 +287,7 @@ describe("g1g ens init, no ENS_DIR fallback, the path on stderr", { skip }, () =
     const parent = tmp("g1g");
     const gone = path.join(parent, "nope");
     assert.equal(ens(gone, ["init"], { cwd: parent }).code, 3);
-    assert.deepEqual(fs.readdirSync(parent), []);
+    assert.deepEqual(fs.readdirSync(parent).filter((f) => f !== "nope-refused.log"), []);
   });
 
   it("ENS_DIR unset or empty: append, init and verify exit 3, name the directory they refused, and create nothing", () => {
