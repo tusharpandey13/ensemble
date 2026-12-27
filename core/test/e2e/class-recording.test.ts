@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { append, ens, readLedger, skip, tmp } from "../helpers.ts";
 
-const AGENT = "3747165f-8d53-4cf1-ae20-1db42760ea4b";
+const AGENT = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 function setup(mode?: string) {
   const dir = tmp("classrec");
   if (mode !== undefined) fs.writeFileSync(path.join(dir, "ens.config.json"), JSON.stringify({ class_recording: mode }));

@@ -1,6 +1,6 @@
 {
   "ledger": "platform",
-  "source": "WAKE-GATE-SPEC.md r2 section 5.1 (must catch, re-scored for parking). Times are IST (+05:30). The window is the range in which the reason's `since` must fall; the replay also accepts a key of the same subject that was open at the incident time.",
+  "source": "WAKE-GATE-SPEC.md r2 section 5.1 (must catch, re-scored for parking). Times carry explicit UTC offsets. The window is the range in which the reason's `since` must fall; the replay also accepts a key of the same subject that was open at the incident time.",
   "incidents": [
     { "id": 1, "title": "G3.T2 cleared when TESTrun was pinned (picked up 64 min later)", "kind": "known-miss", "subjects": ["G3.T2"], "at": "2026-12-18T10:06:00+05:30", "spanMin": 90, "line": 759, "why": "free-text wait: a wait on free text is not a reason (spec 2.3, 'Not a reason')" },
     { "id": 2, "title": "S1 <-> G3.J1 wait cycle (picked up about 20 h later)", "kind": "known-miss", "subjects": ["S1", "G3.J1"], "at": "2026-12-18T10:00:00+05:30", "spanMin": 1500, "line": 760, "why": "`stuck` reasons are Later (spec 9): the legacy lines have no `produces` link" },

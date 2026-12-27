@@ -1,5 +1,5 @@
 Use the ens-seat skill.
-Rules: see /Users/t/src/ensemble/PRINCIPLES.md
+Rules: see /path/to/PRINCIPLES.md
 
 # Seat brief: backend of G3
 

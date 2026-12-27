@@ -1,5 +1,5 @@
 // P9 chaos: seat runs. Races on the one-open-seat-run rule, hostile brief and handoff files, and a zombie agent.
-// Written against /Users/t/src/ensemble/.private/ens-core/P9-DESIGN.md §5 (items 1-4); black box, CLI only.
+// Black box, CLI only.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";

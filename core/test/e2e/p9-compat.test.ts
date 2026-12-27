@@ -1,5 +1,5 @@
 // P9 compatibility: a ledger that holds seat runs, read by the pre-P9 binary (commit 1c3c698).
-// Design §3 of /Users/t/src/ensemble/.private/ens-core/P9-DESIGN.md: the old reducer reports exactly one
+// Design §3 of the seat design: the old reducer reports exactly one
 // `bad-line` per seat TaskStarted line, applies the event anyway, and no read exits 3.
 // The old sources come out of git into a temp dir; nothing from core/src is imported here.
 import { describe, it } from "node:test";

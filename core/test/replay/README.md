@@ -1,6 +1,6 @@
 # Wake gate replay harness
 
-Evidence for `ens wakes` against `.private/ens-core/WAKE-GATE-SPEC.md` r2, section 5 "Replay gate". Brief: `.private/ens-core/briefs/WG2-r1.md`.
+Evidence for `ens wakes` against the wake-gate spec, section 5 "Replay gate".
 
 ## Files
 
@@ -19,26 +19,26 @@ Evidence for `ens wakes` against `.private/ens-core/WAKE-GATE-SPEC.md` r2, secti
 ## Determinism and read-only
 
 - Inputs are only read. Prefixes go to fresh temp directories, which are removed at the end.
-- The clock is injected: `ens wakes --now <epoch seconds>` (the shim only for the one append), and `TZ=Asia/Kolkata`. The only timer read is `bench.ts`'s, which measures wall time.
+- The clock is injected: `ens wakes --now <epoch seconds>` (the shim only for the one append), and a fixed `TZ`. The only timer read is `bench.ts`'s, which measures wall time.
 - Worker statuses are synthesized from each run's end line: the agent shows `idle` 30 s before it. Agents with a run still open in the prefix are `running` otherwise.
 
-## Running (the Mac, corral route)
+## Running
 
-Only these go to the Mac: an extracted copy of `core/` (from `git archive`, no `.git`), this folder, and copies of the two ledgers. Never anything else from the platform repo.
+Run these on a machine with Node 24, ideally through your job queue, since the full walk is slow. Stage an extracted copy of `core/` (from `git archive`, no `.git`), this folder, and copies of the two ledgers you want to replay in one directory (`$STAGE`):
 
 ```
-STAGE=/var/lib/paseo/work/ens-core-replay-put      # a trusted root; mac-job --put takes one directory
-git -C /Users/t/src/ensemble archive <commit> core | tar -x -C $STAGE
+git archive <commit> core | tar -x -C $STAGE
 cp -r core/test/replay $STAGE/replay
-cp <platform ledger.jsonl> $STAGE/ledgers/platform.jsonl ; cp <design ledger.jsonl> $STAGE/ledgers/design.jsonl
+cp <platform ledger file> $STAGE/ledgers/platform.jsonl ; cp <design ledger file> $STAGE/ledgers/design.jsonl
 
-mac-job --route corral --kind suite --put $STAGE injected -- node replay/injected.ts --core core
-mac-job --route corral --kind suite --put $STAGE rep-platform -- node replay/replay.ts --core core --ledger ledgers/platform.jsonl --name platform --incidents replay/incidents.json
-mac-job --route corral --kind suite --put $STAGE rep-design -- node replay/replay.ts --core core --ledger ledgers/design.jsonl --name design
-mac-job --route corral --kind suite --put $STAGE bench -- node replay/bench.ts --core core
+cd $STAGE
+node replay/injected.ts --core core
+node replay/replay.ts --core core --ledger ledgers/platform.jsonl --name platform --incidents replay/incidents.json
+node replay/replay.ts --core core --ledger ledgers/design.jsonl --name design
+node replay/bench.ts --core core
 ```
 
-Corral has node 24 (`~/corral/toolchain/node`); no nix is needed. stdout is JSON lines: `{"t":"key"}` per reason, then one `{"t":"result"}`.
+stdout is JSON lines: `{"t":"key"}` per reason, then one `{"t":"result"}`.
 
 ## What the numbers mean
 
