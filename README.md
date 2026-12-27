@@ -1,3 +1,79 @@
-# ensemble
+# ensemble (ens)
 
-Agent orchestration project. Work in progress.
+`ens` is an append-only ledger, a command-line tool and a set of agent skills for coordinating coding agents. The ledger records goals, tasks, runs, owner items and decisions as JSON lines. `ens` is the only writer. It validates every event, appends under a lock, and keeps an anchor file so tampering is detected. State, checks and a status board are all derived from the ledger.
+
+The role skills (leader, backend, worker, seat) describe how agents use the ledger. They are plain Markdown for Claude Code, so you can read them without running anything.
+
+## Requirements
+
+- Node 24 or newer. `ens` runs TypeScript directly through type stripping. There is no build step and no npm dependency.
+- bash
+- git
+
+## Install
+
+```sh
+git clone <this repository> ensemble
+cd ensemble
+bootstrap/install.sh --target ~/.claude/skills
+```
+
+`--target DIR` is the skills directory. It defaults to `$HOME/.claude/skills`. The script copies the four role skills (`ens-backend`, `ens-lead`, `ens-seat`, `ens-worker`) and the CLI into `DIR/ens-core/`. `bootstrap/install.sh --check --target DIR` reports drift between an install and this repository.
+
+Put the `ens` launcher on your PATH:
+
+```sh
+export PATH="$HOME/.claude/skills/ens-core:$PATH"
+ens --version
+```
+
+## First ledger
+
+A ledger lives in one directory, named by `ENS_DIR` (or `--dir`). With neither set, every command exits 3 and writes nothing.
+
+```sh
+export ENS_DIR="$HOME/my-ledger"
+mkdir -p "$ENS_DIR"
+
+ens init                      # creates ledger.jsonl and its anchor
+ens append GoalAdded '{"goal":"G1","text":"Try ens","kind":"owner"}'
+ens check                     # flags problems in the ledger
+ens board --write             # writes BOARD.md in $ENS_DIR
+ens --version                 # ens 0.1.0
+```
+
+`ens check` exits 1 here and reports `stalled-goal G1`: the goal is open and has no task yet. That is the check doing its job. Add tasks and runs with `ens append`, and run `ens append --help` to list every event with its required and optional fields. Other useful commands: `ens state`, `ens status`, `ens verify`, `ens rank`.
+
+The CLI reference is `core/SKILL.md`. The full ledger, event and check specification is `core/SPEC.md`. The design is in `docs/DESIGN.md`.
+
+## Tests
+
+From the repository root:
+
+```sh
+node --test "core/test/unit/*.test.ts"
+node --test "core/test/e2e/*.test.ts" "core/test/chaos/*.test.ts"
+```
+
+The same two commands run in CI (`.github/workflows/core-tests.yml`).
+
+## What the role skills assume
+
+The skills in `bootstrap/skills/` are written for Claude Code agents launched and supervised by Paseo: one agent per task run, a backend agent that owns a goal, and a leader that talks to the owner. This is optional. The ledger and the `ens` CLI work without Paseo, and the skills are a starting point you can adapt. Steps that use `awt`, a message bus or a job queue are marked optional integrations in the skills.
+
+## What is not included
+
+- The `awt` tool, the message bus, the job queue and the owner notification channel the skills mention. Bring your own, or skip those steps.
+- `ens-report` and `ens-owner`, helper scripts from the original setup.
+- A package or npm release. Install from a clone.
+- A hosted service. Everything is files on your machine.
+
+## Docs
+
+- `docs/DESIGN.md`: design and goals
+- `docs/RUBRIC.md`: review rubric
+- `docs/history/`: design records from the project's own setup (background only)
+
+## License
+
+MIT. See `LICENSE`.
