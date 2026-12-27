@@ -1,17 +1,30 @@
 #!/usr/bin/env bash
-# Install bootstrap/skills/ens-* into a skills directory, or check for drift.
-# Usage: install.sh [--check] [TARGET_DIR]
-#   default TARGET_DIR: /var/lib/paseo/platform/.claude/skills
-#   --check: diff -r each repo skill against TARGET_DIR; exit 1 on drift.
+# Install ens-core (the ens CLI) and the four ens role skills into a skills directory, or check for drift.
+# Usage: install.sh [--check] [--target DIR]
+#   --target DIR: the skills directory (default: $HOME/.claude/skills)
+#   --check: diff each installed piece against this repo; exit 1 on drift.
 set -eu
 
 check=0
-if [ "${1:-}" = "--check" ]; then
-  check=1
+target="${HOME:-}/.claude/skills"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --check) check=1 ;;
+    --target)
+      [ $# -ge 2 ] || { echo "install.sh: --target needs a directory" >&2; exit 2; }
+      target="$2"; shift ;;
+    -h|--help) sed -n '2,6p' "$0"; exit 0 ;;
+    *) echo "install.sh: unknown argument: $1" >&2; exit 2 ;;
+  esac
   shift
-fi
-target="${1:-/var/lib/paseo/platform/.claude/skills}"
-src="$(cd "$(dirname "$0")" && pwd)/skills"
+done
+[ -n "$target" ] || { echo "install.sh: no target (set HOME or pass --target DIR)" >&2; exit 2; }
+
+here="$(cd "$(dirname "$0")" && pwd)"
+repo="$(dirname "$here")"
+src="$here/skills"
+core="$repo/core"
+core_files="ens ens.ts src hooks SKILL.md SPEC.md"
 
 rc=0
 for d in "$src"/ens-*/; do
@@ -23,4 +36,26 @@ for d in "$src"/ens-*/; do
     cp -R "$d". "$target/$name/"
   fi
 done
+
+dest="$target/ens-core"
+if [ "$check" = 1 ]; then
+  for f in $core_files; do
+    diff -r "$core/$f" "$dest/$f" || rc=1
+  done
+  diff "$repo/VERSION" "$dest/VERSION" || rc=1
+else
+  mkdir -p "$dest"
+  for f in $core_files; do
+    if [ -d "$core/$f" ]; then
+      mkdir -p "$dest/$f"
+      cp -R "$core/$f/." "$dest/$f/"
+    else
+      cp "$core/$f" "$dest/$f"
+    fi
+  done
+  cp "$repo/VERSION" "$dest/VERSION"
+  echo "Installed ens $(cat "$repo/VERSION") and the ens-* skills into $target"
+  echo "Put ens on your PATH:"
+  echo "  export PATH=\"$dest:\$PATH\""
+fi
 exit "$rc"

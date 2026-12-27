@@ -2,6 +2,7 @@
 import { INGESTED, RE_UUID, TASK_CLASSES, itemIdsSeen, nextItemId, buildLine, crossCheck, endCheck, runDataRules, CODE_ONLY, eventHelp, legacyIds, startCheck, isObj, tooDeep, lineTooLong, parseTs, quote, validateEvent, ownerItemRules, ownerCardRule, waitFilePaths, waitLedgers, waitPins } from "./src/events.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { digest, digestText, summarize } from "./src/digest.ts";
 import type { Cursor } from "./src/digest.ts";
 import { isSeat, reduce } from "./src/reduce.ts";
@@ -166,8 +167,18 @@ function readAgents(opt: { [k: string]: string | true }): Agents | null {
   return out;
 }
 
+/** The release version, from the VERSION file next to the real path of this file (checkout: one level up; installed copy: beside it). */
+function version(): string {
+  const here = path.dirname(fs.realpathSync(fileURLToPath(import.meta.url)));
+  for (const f of [path.join(here, "VERSION"), path.join(here, "..", "VERSION")]) {
+    try { return fs.readFileSync(f, "utf8").trim(); } catch { /* try the next */ }
+  }
+  return "unknown";
+}
+
 function main(argv: string[]): number {
   const [cmd, ...rest] = argv;
+  if (cmd === "--version" || cmd === "-V") { out(`ens ${version()}`); return 0; }
   if (!cmd || cmd === "--help" || cmd === "-h") { out(USAGE); return cmd ? 0 : 2; }
   if (cmd === "append" && rest.some((a) => a === "--help" || a === "-h")) {
     const name = rest.find((a) => !a.startsWith("-"));

@@ -40,7 +40,7 @@ describe("g1r refusal log", { skip }, () => {
     assert.equal(j.agent, null);
   });
 
-  it("with no ENS_REFUSED_LOG and no $HOME/.paseo, nothing is created and nothing is printed extra", () => {
+  it("with no ENS_REFUSED_LOG and no ENS_DIR, nothing is created and nothing is printed extra", () => {
     const d = tmp("g1r");
     const home = path.join(d, "home");
     fs.mkdirSync(home);
@@ -50,13 +50,16 @@ describe("g1r refusal log", { skip }, () => {
     assert.equal(r.err.split("\n").filter((x) => x.startsWith("ens:")).length, 1);
   });
 
-  it("an existing $HOME/.paseo gets ens-refused.log", () => {
+  it("with no ENS_REFUSED_LOG, an existing ENS_DIR without a ledger gets .refused.log", () => {
     const d = tmp("g1r");
+    const empty = path.join(d, "empty");
+    fs.mkdirSync(empty);
     const home = path.join(d, "home");
     fs.mkdirSync(path.join(home, ".paseo"), { recursive: true });
-    const r = ens(d, ["board"], { noDir: true, cwd: d, env: { HOME: home, ENS_REFUSED_LOG: undefined } });
+    const r = ens(empty, ["board"], { noInit: true, cwd: d, env: { HOME: home, ENS_REFUSED_LOG: undefined } });
     assert.equal(r.code, 3);
-    assert.equal(lines(path.join(home, ".paseo", "ens-refused.log")).length, 1);
+    assert.equal(lines(path.join(empty, ".refused.log")).length, 1);
+    assert.deepEqual(fs.readdirSync(path.join(home, ".paseo")), []);
   });
 
   it("a relative ENS_REFUSED_LOG is ignored", () => {

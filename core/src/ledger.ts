@@ -856,12 +856,9 @@ export function logRefusal(why: "unset" | "no-ledger", argv: string[]): void {
     const envLog = process.env.ENS_REFUSED_LOG;
     let file: string | null = null;
     if (envLog && path.isAbsolute(envLog)) file = envLog;
-    else if (process.env.HOME) {
-      const d = path.join(process.env.HOME, ".paseo");
-      if (fs.statSync(d).isDirectory()) file = path.join(d, "ens-refused.log");
-    }
-    if (!file) return;
     const raw = process.env.ENS_DIR;
+    if (!file && raw && path.isAbsolute(raw) && fs.statSync(raw).isDirectory()) file = path.join(raw, ".refused.log");
+    if (!file) return;
     // The verb, plus the event name for append: never a payload, a path or any other argument.
     const verb = argv[0] !== undefined && /^[a-z][a-z-]{0,31}$/.test(argv[0]) ? argv[0] : null;
     const cmd = verb === null ? null : verb === "append" && argv[1] !== undefined && /^[A-Z][A-Za-z]{0,63}$/.test(argv[1]) ? `${verb} ${argv[1]}` : verb;
