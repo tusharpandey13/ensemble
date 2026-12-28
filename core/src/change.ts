@@ -73,39 +73,47 @@ export function goRefusal(text: string): string | null {
   return null;
 }
 
-/** A go line is accepted only for a release that exists in the release ledger: a CmdRelease written by `lead` whose `ch` holds the line's id and whose ts equals the line's owner_ref, not ended and not refused. Returns the refusal, or null. */
-export function goReleaseRefusal(text: string, ledgerFile: string, now: number = Date.now()): string | null {
+/** A go line is accepted only for a release that exists in the release ledger: a CmdRelease written by `lead` whose `ch` holds the line's id, whose ts equals the line's owner_ref and is not after now, whose owner_words is non-empty and equals the line's owner_words, not ended and not refused. `by` is never taken from the input: the accepted line carries one ens sets from the verified release. Returns `{ line }` (the text to record) or `{ why }` (the refusal). */
+export function goRelease(text: string, ledgerFile: string, now: number = Date.now()): { line: string } | { why: string } {
   let rec: unknown;
-  try { rec = JSON.parse(text); } catch { return "go record is not valid JSON (one object)"; }
-  if (typeof rec !== "object" || rec === null || Array.isArray(rec)) return "go record must be one JSON object";
+  try { rec = JSON.parse(text); } catch { return { why: "go record is not valid JSON (one object)" }; }
+  if (typeof rec !== "object" || rec === null || Array.isArray(rec)) return { why: "go record must be one JSON object" };
   const o = rec as Record<string, unknown>;
-  if (o.kind !== "go") return `kind must be "go", got ${JSON.stringify(o.kind)}`;
-  if (typeof o.id !== "string" || !CH_RE.test(o.id)) return `id must be a CH id, got ${JSON.stringify(o.id)}`;
-  if (typeof o.by !== "string" || !/release/i.test(o.by)) return `by must name the coordinator's release (for example "<coordinator> release <ref>"), got ${JSON.stringify(o.by)}`;
-  if (typeof o.owner_ref !== "string" || !o.owner_ref) return "owner_ref must be the release's ts";
+  if (o.kind !== "go") return { why: `kind must be "go", got ${JSON.stringify(o.kind)}` };
+  if (typeof o.id !== "string" || !CH_RE.test(o.id)) return { why: `id must be a CH id, got ${JSON.stringify(o.id)}` };
+  if (typeof o.owner_ref !== "string" || !o.owner_ref) return { why: "owner_ref must be the release's ts" };
+  if (typeof o.owner_words !== "string" || !o.owner_words) return { why: "owner_words must be the release's owner_words" };
   let ledger: string;
-  try { ledger = fs.readFileSync(ledgerFile, "utf8"); } catch { return `cannot read the release ledger ${ledgerFile}`; }
+  try { ledger = fs.readFileSync(ledgerFile, "utf8"); } catch { return { why: `cannot read the release ledger ${ledgerFile}` }; }
   let sameCh = false;
-  let found: { end?: unknown } | null = null;
+  let found: { end?: unknown; words?: unknown } | null = null;
   let refused = false;
   for (const l of ledger.split("\n")) {
-    const isRel = l.includes('"CmdRelease"'), isRef = l.includes('"CmdRefused"');
-    if (!(isRel && l.includes(o.id)) && !(isRef && l.includes(o.owner_ref))) continue;
-    let e: { ts?: unknown; by?: unknown; ev?: unknown; d?: { ch?: unknown; end?: unknown; cmd_ts?: unknown } };
+    if (!l.trim()) continue;
+    let e: { ts?: unknown; by?: unknown; ev?: unknown; d?: { ch?: unknown; end?: unknown; cmd_ts?: unknown; owner_words?: unknown } };
     try { e = JSON.parse(l); } catch { continue; }
     if (e.ev === "CmdRefused" && e.d?.cmd_ts === o.owner_ref) { refused = true; continue; }
     if (e.ev !== "CmdRelease" || e.by !== "lead" || !Array.isArray(e.d?.ch) || !e.d.ch.includes(o.id)) continue;
     sameCh = true;
-    if (e.ts === o.owner_ref) found = { end: e.d?.end };
+    if (e.ts === o.owner_ref) found = { end: e.d?.end, words: e.d?.owner_words };
   }
-  if (found && refused) return `release ${JSON.stringify(o.owner_ref)} for ${o.id} was refused (a CmdRefused names it)`;
+  if (found && refused) return { why: `release ${JSON.stringify(o.owner_ref)} for ${o.id} was refused (a CmdRefused names it)` };
   if (found) {
-    if (found.end != null && !(Date.parse(String(found.end)) > now)) return `release for ${o.id} ended at ${JSON.stringify(found.end)}`;
-    return null;
+    if (!(Date.parse(o.owner_ref) <= now)) return { why: `release ${JSON.stringify(o.owner_ref)} for ${o.id} is dated after now` };
+    if (found.end != null && !(Date.parse(String(found.end)) > now)) return { why: `release for ${o.id} ended at ${JSON.stringify(found.end)}` };
+    if (typeof found.words !== "string" || !found.words) return { why: `release ${JSON.stringify(o.owner_ref)} for ${o.id} has no owner_words` };
+    if (o.owner_words !== found.words || ("owner_verbatim" in o && o.owner_verbatim !== found.words)) return { why: `owner_words does not equal the owner_words of release ${JSON.stringify(o.owner_ref)}` };
+    return { line: JSON.stringify({ ...o, by: `lead release ${o.owner_ref}` }) };
   }
-  return sameCh
+  return { why: sameCh
     ? `owner_ref ${JSON.stringify(o.owner_ref)} does not equal the ts of any lead CmdRelease for ${o.id}`
-    : `no CmdRelease for ${o.id} in the release ledger (by: ${JSON.stringify(o.by)})`;
+    : `no CmdRelease for ${o.id} in the release ledger` };
+}
+
+/** The refusal for a go line, or null (see goRelease). */
+export function goReleaseRefusal(text: string, ledgerFile: string, now: number = Date.now()): string | null {
+  const r = goRelease(text, ledgerFile, now);
+  return "why" in r ? r.why : null;
 }
 
 export type Plan = { argv: string[]; input?: string };
@@ -130,9 +138,9 @@ export function plan(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: 
       const input = fs.readFileSync(p, "utf8"); // read once (N1): what is checked is what is fed
       if (sub === "go") {
         if (ledger === null) throw new ChangeRefused(notConfigured("release_ledger", "--release-ledger"));
-        const why = goReleaseRefusal(input, ledger);
-        if (why) throw new ChangeRefused(why);
-        return { argv: [mjs, "add", "-"], input };
+        const r = goRelease(input, ledger);
+        if ("why" in r) throw new ChangeRefused(r.why);
+        return { argv: [mjs, "add", "-"], input: r.line };
       }
       if (sub === "add") {
         const why = goRefusal(input);

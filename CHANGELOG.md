@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `ens change go <abs-json>` records a go line only for a release found in the release ledger (`release_ledger` in `ens.install.json`); `add` still refuses go lines. Without a ledger path it exits 3.
+- `ens change go` hardening: `by` in the input is ignored and set to `lead release <owner_ref>` from the verified release; a `CmdRefused` is matched by parsing the ledger line, not by a text search; the release must not be dated after now and its `owner_words` must be non-empty and equal the go line's `owner_words`. A go line now needs `owner_words`.
 - `ens change ship merge|revert ...` checks its arguments and the changes record, then runs the install's `ship_tool` and passes its stdout and exit code through. New install keys `ship_tool` and `changes_file`; new `install.sh` flags `--ship-tool` and `--changes-file`. The tool's exit codes are documented in the spec.
 - `checks_off` in `ens.config.json` names checks that `ens check`, `ens board` and `ens status` skip; an unknown name is an error.
 - `GoalOwnerSet` and `CmdGoalOwner` take optional `agent_id` (uuid) and `note`; `state.prio.owners[goal].agent_id` is the typed id, else the first full uuid in `note`.
