@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `ens change go <abs-json>` records a go line only for a release found in the release ledger (`release_ledger` in `ens.install.json`); `add` still refuses go lines. Without a ledger path it exits 3.
+- `ens change ship merge|revert ...` checks its arguments and the changes record, then runs the install's `ship_tool` and passes its stdout and exit code through. New install keys `ship_tool` and `changes_file`; new `install.sh` flags `--ship-tool` and `--changes-file`. The tool's exit codes are documented in the spec.
+- `checks_off` in `ens.config.json` names checks that `ens check`, `ens board` and `ens status` skip; an unknown name is an error.
 - `GoalOwnerSet` and `CmdGoalOwner` take optional `agent_id` (uuid) and `note`; `state.prio.owners[goal].agent_id` is the typed id, else the first full uuid in `note`.
 - `ens change` reads its tool, roots and release ledger path only from `ens.install.json` next to `ens.ts` (written by `install.sh --changes-tool/--changes-root/--release-ledger`). `ENS_CHANGES_TOOL` and `ENS_CHANGES_ROOTS` from the caller are ignored.
 - Tests that depend on the local timezone run with `TZ=UTC`, so the suite passes in any timezone.

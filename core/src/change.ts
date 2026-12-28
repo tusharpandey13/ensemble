@@ -3,21 +3,24 @@ import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-/** `ens change alloc <to> | add <json> | note <file> | check`: a fixed, argv-only front for changes.mjs (B202, B203). */
-/** The tool path, the allowed roots and the release ledger come from `ens.install.json` beside ens.ts, written by the install. The caller's environment never sets them (N4, N5). */
+/** `ens change alloc <to> | add <json> | note <file> | go <json> | ship merge|revert ... | check`: a fixed, argv-only front for changes.mjs (B202, B203). */
+/** The tool path, the allowed roots, the release ledger, the ship tool and the changes file come from `ens.install.json` beside ens.ts, written by the install. The caller's environment never sets them (N4, N5). */
 export const INSTALL_CONFIG = fileURLToPath(new URL("../ens.install.json", import.meta.url));
-export type InstallConfig = { tool: string | null; roots: string[]; releaseLedger: string | null };
+export type InstallConfig = { tool: string | null; roots: string[]; releaseLedger: string | null; shipTool: string | null; changesFile: string | null };
 export function installConfig(file: string = INSTALL_CONFIG): InstallConfig {
   let j: Record<string, unknown> = {};
   try { const x = JSON.parse(fs.readFileSync(file, "utf8")); if (x && typeof x === "object" && !Array.isArray(x)) j = x; } catch { /* absent or unreadable: not configured */ }
   const abs = (v: unknown): string | null => (typeof v === "string" && path.isAbsolute(v) ? v : null);
-  return { tool: abs(j.changes_tool), roots: Array.isArray(j.changes_roots) ? j.changes_roots.filter((x): x is string => typeof x === "string" && path.isAbsolute(x)) : [], releaseLedger: abs(j.release_ledger) };
+  return { tool: abs(j.changes_tool), roots: Array.isArray(j.changes_roots) ? j.changes_roots.filter((x): x is string => typeof x === "string" && path.isAbsolute(x)) : [], releaseLedger: abs(j.release_ledger), shipTool: abs(j.ship_tool), changesFile: abs(j.changes_file) };
 }
 export const changesTool = (cfg: InstallConfig = installConfig()): string | null => cfg.tool;
 export const changesRoots = (cfg: InstallConfig = installConfig()): string[] => cfg.roots;
+export const notConfigured = (key: string, flag: string, verb = "ens change") => `${verb}: not configured on this install (no ${key} in ens.install.json next to ens.ts; run install.sh ${flag} <path>)`;
 export const NOT_CONFIGURED = "ens change: not configured on this install (no changes_tool in ens.install.json next to ens.ts; run install.sh --changes-tool <path>)";
 // Agent scratchpad: /tmp/claude-<uid>/<project>/<session>/scratchpad
 const SCRATCH = /^\/tmp\/claude-\d+\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/scratchpad$/;
+const CH_RE = /^CH-\d{8}-\d+$/;
+const SHA_RE = /^[0-9a-f]{40}$/;
 const TO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const GO_FIELDS = ["owner_ref", "owner_verbatim", "owner_words", "window", "owner_window", "go"];
 /** The only kinds a backend writes with `add` (N3). go, declined, reviewed, reverted, and stage "shipped" are refused. */
@@ -26,8 +29,10 @@ const ADD_KINDS = ["record", "switched", "status"];
 const SCRUB = ["ENS_CHANGES", "ENS_LEDGER", "ENS_ALLOCATED", "ENS_INBOX", "ENS_SHIP_WINDOW", "ENS_FINDINGS", "ENS_METRICS", "ENS_CHANGE_MJS", "ENS_CHANGES_TOOL", "ENS_CHANGES_ROOTS", "NODE_OPTIONS"];
 
 export class ChangeRefused extends Error {}
+/** The changes record has no record or go line the route needs: exit 3, as the ship tool does. */
+class ChangeNoRoute extends ChangeRefused {}
 
-export const CHANGE_USAGE = "usage: ens change alloc <to> | add <abs-json-path> | note <abs-file-path> | check";
+export const CHANGE_USAGE = "usage: ens change alloc <to> | add <abs-json-path> | note <abs-file-path> | go <abs-json-path> | ship merge CH-ID BRANCH SHA [--test CMD] | ship revert CH-ID SHA [--test CMD] | check";
 
 const real = (p: string): string | null => { try { return fs.realpathSync(p); } catch { return null; } };
 
@@ -59,7 +64,7 @@ export function goRefusal(text: string): string | null {
   for (const r of recs.flat()) {
     if (typeof r !== "object" || r === null || Array.isArray(r)) return "record must be a JSON object";
     const o = r as Record<string, unknown>;
-    if (o.kind === "go" || o.type === "go") return "go lines are not written through ens change (go lines go through the worker/ship route)";
+    if (o.kind === "go" || o.type === "go") return "go lines are not written through ens change add (a go line goes through ens change go, which checks the coordinator's release)";
     const f = GO_FIELDS.find((k) => k in o);
     if (f) return `record carries '${f}'; go/owner fields are not written through ens change`;
     if (typeof o.kind !== "string" || !ADD_KINDS.includes(o.kind)) return `kind ${JSON.stringify(o.kind)} is not written through ens change add (allowed: ${ADD_KINDS.join(", ")})`;
@@ -68,14 +73,49 @@ export function goRefusal(text: string): string | null {
   return null;
 }
 
+/** A go line is accepted only for a release that exists in the release ledger: a CmdRelease written by `lead` whose `ch` holds the line's id and whose ts equals the line's owner_ref, not ended and not refused. Returns the refusal, or null. */
+export function goReleaseRefusal(text: string, ledgerFile: string, now: number = Date.now()): string | null {
+  let rec: unknown;
+  try { rec = JSON.parse(text); } catch { return "go record is not valid JSON (one object)"; }
+  if (typeof rec !== "object" || rec === null || Array.isArray(rec)) return "go record must be one JSON object";
+  const o = rec as Record<string, unknown>;
+  if (o.kind !== "go") return `kind must be "go", got ${JSON.stringify(o.kind)}`;
+  if (typeof o.id !== "string" || !CH_RE.test(o.id)) return `id must be a CH id, got ${JSON.stringify(o.id)}`;
+  if (typeof o.by !== "string" || !/release/i.test(o.by)) return `by must name the coordinator's release (for example "<coordinator> release <ref>"), got ${JSON.stringify(o.by)}`;
+  if (typeof o.owner_ref !== "string" || !o.owner_ref) return "owner_ref must be the release's ts";
+  let ledger: string;
+  try { ledger = fs.readFileSync(ledgerFile, "utf8"); } catch { return `cannot read the release ledger ${ledgerFile}`; }
+  let sameCh = false;
+  let found: { end?: unknown } | null = null;
+  let refused = false;
+  for (const l of ledger.split("\n")) {
+    const isRel = l.includes('"CmdRelease"'), isRef = l.includes('"CmdRefused"');
+    if (!(isRel && l.includes(o.id)) && !(isRef && l.includes(o.owner_ref))) continue;
+    let e: { ts?: unknown; by?: unknown; ev?: unknown; d?: { ch?: unknown; end?: unknown; cmd_ts?: unknown } };
+    try { e = JSON.parse(l); } catch { continue; }
+    if (e.ev === "CmdRefused" && e.d?.cmd_ts === o.owner_ref) { refused = true; continue; }
+    if (e.ev !== "CmdRelease" || e.by !== "lead" || !Array.isArray(e.d?.ch) || !e.d.ch.includes(o.id)) continue;
+    sameCh = true;
+    if (e.ts === o.owner_ref) found = { end: e.d?.end };
+  }
+  if (found && refused) return `release ${JSON.stringify(o.owner_ref)} for ${o.id} was refused (a CmdRefused names it)`;
+  if (found) {
+    if (found.end != null && !(Date.parse(String(found.end)) > now)) return `release for ${o.id} ended at ${JSON.stringify(found.end)}`;
+    return null;
+  }
+  return sameCh
+    ? `owner_ref ${JSON.stringify(o.owner_ref)} does not equal the ts of any lead CmdRelease for ${o.id}`
+    : `no CmdRelease for ${o.id} in the release ledger (by: ${JSON.stringify(o.by)})`;
+}
+
 export type Plan = { argv: string[]; input?: string };
 
 /** The exact argv for node (plus stdin text for add/note), or a refusal. */
-export function planChange(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string, roots?: string[]): string[] {
-  return plan(args, env, mjs, roots).argv;
+export function planChange(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string, roots?: string[], ledger: string | null = null): string[] {
+  return plan(args, env, mjs, roots, ledger).argv;
 }
 
-export function plan(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string, roots?: string[]): Plan {
+export function plan(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string, roots?: string[], ledger: string | null = null): Plan {
   const [sub, ...rest] = args;
   switch (sub) {
     case "alloc":
@@ -84,10 +124,16 @@ export function plan(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: 
     case "check":
       if (rest.length !== 0) throw new ChangeRefused("check takes no arguments");
       return { argv: [mjs, "check"] };
-    case "add": case "note": {
+    case "add": case "note": case "go": {
       if (rest.length !== 1) throw new ChangeRefused(`${sub} takes one absolute file path`);
       const p = checkPath(rest[0], env, roots);
       const input = fs.readFileSync(p, "utf8"); // read once (N1): what is checked is what is fed
+      if (sub === "go") {
+        if (ledger === null) throw new ChangeRefused(notConfigured("release_ledger", "--release-ledger"));
+        const why = goReleaseRefusal(input, ledger);
+        if (why) throw new ChangeRefused(why);
+        return { argv: [mjs, "add", "-"], input };
+      }
       if (sub === "add") {
         const why = goRefusal(input);
         if (why) throw new ChangeRefused(why);
@@ -99,6 +145,52 @@ export function plan(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: 
   }
 }
 
+export type ShipPlan = { argv: string[] };
+
+/** The arguments for the ship tool, or a refusal. The changes record must hold a record line for CH-ID and, for merge, a go line for CH-ID whose sha equals SHA. `changesFile` is a test parameter. */
+export function planShip(args: string[], changesFile: string): ShipPlan {
+  const [verb, ...rest] = args;
+  if (verb !== "merge" && verb !== "revert") throw new ChangeRefused(`ship takes merge or revert; ${CHANGE_USAGE}`);
+  const nPos = verb === "merge" ? 3 : 2;
+  const pos = rest.slice(0, nPos), opt = rest.slice(nPos);
+  if (pos.length !== nPos || !(opt.length === 0 || (opt.length === 2 && opt[0] === "--test"))) throw new ChangeRefused(`usage: ens change ship ${verb === "merge" ? "merge CH-ID BRANCH SHA" : "revert CH-ID SHA"} [--test CMD]`);
+  const [ch, branch] = [pos[0], verb === "merge" ? pos[1] : null];
+  const sha = pos[nPos - 1];
+  if (!CH_RE.test(ch)) throw new ChangeRefused(`CH-ID must look like CH-YYYYMMDD-N, got ${JSON.stringify(ch)}`);
+  if (branch !== null && !/^[A-Za-z0-9][A-Za-z0-9._\/-]{0,127}$/.test(branch)) throw new ChangeRefused(`BRANCH must be a plain branch name, got ${JSON.stringify(branch)}`);
+  if (!SHA_RE.test(sha)) throw new ChangeRefused(`SHA must be 40 lowercase hex characters, got ${JSON.stringify(sha)}`);
+  if (opt.length === 2 && (opt[1] === "" || opt[1].includes("\0"))) throw new ChangeRefused("--test needs a command");
+  let text: string;
+  try { text = fs.readFileSync(changesFile, "utf8"); } catch { throw new ChangeNoRoute(`cannot read the changes record ${changesFile}`); }
+  let hasRecord = false, hasGo = false;
+  for (const l of text.split("\n")) {
+    if (!l.includes(ch)) continue;
+    let o: Record<string, unknown>;
+    try { o = JSON.parse(l); } catch { continue; }
+    if (o.id !== ch) continue;
+    if (o.kind === "record") hasRecord = true;
+    if (o.kind === "go" && o.sha === sha) hasGo = true;
+  }
+  if (!hasRecord) throw new ChangeNoRoute(`no record line for ${ch} in the changes record`);
+  if (verb === "merge" && !hasGo) throw new ChangeNoRoute(`no go line for ${ch} with sha ${sha} in the changes record`);
+  return { argv: [verb, ...pos, ...opt] };
+}
+
+/** Ship a change: check the args and the go route, run the install's ship tool with exactly those args, pass its stdout through, return its exit code. */
+export function runShip(args: string[], env: NodeJS.ProcessEnv = process.env, cfg: InstallConfig = installConfig()): number {
+  if (cfg.shipTool === null) { process.stderr.write(`${notConfigured("ship_tool", "--ship-tool", "ens change ship")}\n`); return 3; }
+  if (cfg.changesFile === null) { process.stderr.write(`${notConfigured("changes_file", "--changes-file", "ens change ship")}\n`); return 3; }
+  let p: ShipPlan;
+  try { p = planShip(args, cfg.changesFile); } catch (e) {
+    if (e instanceof ChangeNoRoute) { process.stderr.write(`ens: change ship: ${e.message}\n`); return 3; }
+    if (e instanceof ChangeRefused) { process.stderr.write(`ens: change ship: ${e.message}\n`); return 2; }
+    throw e;
+  }
+  const r = spawnSync(cfg.shipTool, p.argv, { stdio: ["ignore", "inherit", "inherit"], env: childEnv(env), shell: false });
+  if (r.error) { process.stderr.write(`ens: change ship: cannot run the ship tool: ${r.error.message}\n`); return 1; }
+  return r.status ?? 1;
+}
+
 /** The caller's env without the variables that steer changes.mjs (N5). `extra` is a test parameter. */
 export function childEnv(env: NodeJS.ProcessEnv, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const e: NodeJS.ProcessEnv = { ...env };
@@ -107,10 +199,12 @@ export function childEnv(env: NodeJS.ProcessEnv, extra: Record<string, string> =
 }
 
 /** Run it: node + argv array, no shell; stdout/stderr pass through; returns the exit code. `mjs`, `extraEnv` and `roots` are test parameters; roots default to the install config's. */
-export function runChange(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string | null = changesTool(), extraEnv: Record<string, string> = {}, roots?: string[]): number {
+export function runChange(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string | null = changesTool(), extraEnv: Record<string, string> = {}, roots?: string[], ledger: string | null = installConfig().releaseLedger): number {
+  if (args[0] === "ship") return runShip(args.slice(1), env);
+  if (args[0] === "go" && ledger === null) { process.stderr.write(`${notConfigured("release_ledger", "--release-ledger")}\n`); return 3; }
   if (mjs === null) { process.stderr.write(`${NOT_CONFIGURED}\n`); return 3; }
   let p: Plan;
-  try { p = plan(args, env, mjs, roots ?? changesRoots()); } catch (e) {
+  try { p = plan(args, env, mjs, roots ?? changesRoots(), ledger); } catch (e) {
     if (e instanceof ChangeRefused) { process.stderr.write(`ens: change: ${e.message}\n`); return 2; }
     throw e;
   }

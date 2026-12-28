@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import { createHash } from "node:crypto";
 import * as path from "node:path";
 import { parsePins } from "./pins.ts";
+import { CHECK_NAMES } from "./check-names.ts";
 import { buildLine, parseTs } from "./events.ts";
 import * as guard from "./guard.ts";
 import { anchorWarning, ensureAnchorIgnored } from "./gitignore.ts";
@@ -85,7 +86,7 @@ export function readLines(dir: string): string[] {
 }
 
 export type PrioMode = "off" | "warn" | "enforce";
-export type Config = { wake?: "off" | "shadow" | "deliver"; pins?: string; roots: string[]; transcripts: string[]; tau_hours?: number; prioritizer?: PrioMode; model_policy?: PrioMode; owner_cards?: PrioMode; class_recording?: PrioMode; retires_recording?: PrioMode; floors?: string; lineage_log?: string; results_dir?: string; seed_rules_ref?: string };
+export type Config = { wake?: "off" | "shadow" | "deliver"; pins?: string; roots: string[]; transcripts: string[]; tau_hours?: number; prioritizer?: PrioMode; model_policy?: PrioMode; owner_cards?: PrioMode; class_recording?: PrioMode; retires_recording?: PrioMode; floors?: string; lineage_log?: string; results_dir?: string; seed_rules_ref?: string; checks_off?: string[] };
 /** The prioritizer setting of a ledger: "warn" when the config or the key is missing. */
 export const prioMode = (cfg: Config | null | undefined): PrioMode => cfg?.prioritizer ?? "warn";
 /** The model_policy setting: "warn" when the config or the key is missing. */
@@ -107,7 +108,7 @@ export function readConfig(dir: string): Config | null {
   let o: unknown;
   try { o = JSON.parse(fs.readFileSync(p, "utf8")); } catch { throw new LedgerError("ens.config.json is not valid JSON"); }
   if (typeof o !== "object" || o === null || Array.isArray(o)) throw new LedgerError('ens.config.json must be an object like {"pins":"/abs/PINS.md","roots":["/abs/dir"]}');
-  for (const k of Object.keys(o)) if (k !== "wake" && k !== "pins" && k !== "roots" && k !== "tau_hours" && k !== "prioritizer" && k !== "model_policy" && k !== "owner_cards" && k !== "class_recording" && k !== "retires_recording" && k !== "transcripts" && k !== "floors" && k !== "lineage_log" && k !== "results_dir" && k !== "seed_rules_ref") throw new LedgerError(`ens.config.json: unknown key ${JSON.stringify(k.slice(0, 40))}; allowed: wake, pins, roots, transcripts, tau_hours, prioritizer, model_policy, owner_cards, class_recording, retires_recording, floors, lineage_log, results_dir, seed_rules_ref`);
+  for (const k of Object.keys(o)) if (k !== "wake" && k !== "pins" && k !== "roots" && k !== "tau_hours" && k !== "prioritizer" && k !== "model_policy" && k !== "owner_cards" && k !== "class_recording" && k !== "retires_recording" && k !== "transcripts" && k !== "floors" && k !== "lineage_log" && k !== "results_dir" && k !== "seed_rules_ref" && k !== "checks_off") throw new LedgerError(`ens.config.json: unknown key ${JSON.stringify(k.slice(0, 40))}; allowed: wake, pins, roots, transcripts, tau_hours, prioritizer, model_policy, owner_cards, class_recording, retires_recording, floors, lineage_log, results_dir, seed_rules_ref, checks_off`);
   const cfg: Config = { roots: [], transcripts: [] };
   if (Object.hasOwn(o, "pins")) {
     const v = (o as any).pins;
@@ -124,6 +125,12 @@ export function readConfig(dir: string): Config | null {
     const v = (o as any)[k];
     if (typeof v !== "string" || !path.isAbsolute(v) || v.includes("\0")) throw new LedgerError(`ens.config.json: ${k} must be an absolute path`);
     cfg[k] = v;
+  }
+  if (Object.hasOwn(o, "checks_off")) {
+    const v = (o as any).checks_off;
+    if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) throw new LedgerError("ens.config.json: checks_off must be an array of check names");
+    for (const x of v as string[]) if (!CHECK_NAMES.includes(x)) throw new LedgerError(`ens.config.json: checks_off names an unknown check ${JSON.stringify(x.slice(0, 40))}; known: ${CHECK_NAMES.join(", ")}`);
+    cfg.checks_off = v as string[];
   }
   if (Object.hasOwn(o, "seed_rules_ref")) {
     const v = (o as any).seed_rules_ref;

@@ -20,7 +20,7 @@ bootstrap/install.sh --target ~/.claude/skills
 
 `--target DIR` is the skills directory. It defaults to `$HOME/.claude/skills`. The script copies the four role skills (`ens-backend`, `ens-lead`, `ens-seat`, `ens-worker`) and the CLI into `DIR/ens-core/`. `bootstrap/install.sh --check --target DIR` reports drift between an install and this repository. A reinstall overwrites existing `ens-*` skills in the target, and files in the target that this repository no longer has show up as drift in `--check`.
 
-`ens change` (change records through a tool you choose) is off until the install names the tool: add `--changes-tool /abs/path/tool.mjs`, one or more `--changes-root /abs/dir`, and optionally `--release-ledger /abs/path`. They are written to `DIR/ens-core/ens.install.json`. The caller's environment cannot set them. Without them `ens change` exits 3.
+`ens change` (change records through a tool you choose) is off until the install names the tool: add `--changes-tool /abs/path/tool.mjs`, one or more `--changes-root /abs/dir`, and optionally `--release-ledger /abs/path` (for `ens change go`), `--ship-tool /abs/path` and `--changes-file /abs/path` (for `ens change ship`). They are written to `DIR/ens-core/ens.install.json`. The caller's environment cannot set them. Without them the matching `ens change` verbs exit 3.
 
 Put the `ens` launcher on your PATH:
 

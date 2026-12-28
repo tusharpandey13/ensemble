@@ -52,7 +52,8 @@ const USAGE = `usage:
   ens respawn <task>/<run> [--traits <id>|none] --why TEXT | ens pause-clear <task>/<run> [--why TEXT] | ens resume-clear <task>/<run> [--unpark] | ens kill <task>/<run> --why TEXT
   ens seed <task>/<run> --instance <n> [--handoff <path>]   (the start prompt on stdout, at most 96 KiB; --handoff only for a seat run)
   ens ingest-lineage   (reads ens.config.json "lineage_log" into the ledger; prints {ingested, skipped, bad})
-  ens change alloc <to> | add <abs-json> | note <abs-file> | check   (CH records through the fixed changes.mjs; go lines refused)
+  ens change alloc <to> | add <abs-json> | note <abs-file> | go <abs-json> | check   (CH records through the install's changes tool; add refuses go lines, go checks the coordinator's release)
+  ens change ship merge CH-ID BRANCH SHA [--test CMD] | ship revert CH-ID SHA [--test CMD]   (runs the install's ship tool after checking the changes record)
   ens ingest-bus <sends.jsonl>   (bus sends, one JSON per line {id,ts,from,to,type,text,re?,goal?,task?,due?}, into Owed / Settled events; prints {owed, settled, bad})
   ens append --help | ens append <Event> --help   (events, writers, fields)
   common: [--dir <path>]   (else $ENS_DIR; there is no fallback to the current directory)`;
@@ -138,7 +139,9 @@ function load(dir: string, runMinutes?: number, unsentMinutes?: number, since?: 
   for (const p of paths) files[p] = statFile(dir, p, cfg);
   let handoffs: { [p: string]: number } = {};
   try { handoffs = handoffSizes(dir, (cfg ?? readConfig(dir))?.roots ?? []); } catch { handoffs = handoffSizes(dir, []); }
-  const facts: Facts = { handoffs, now: nowMs === undefined ? nowIso() : nowIso(new Date(nowMs)), runMinutes, unsentMinutes, files, pins: needsPins(state) ? readPinsFile(cfg) : null, pinsPath: cfg?.pins, tauHours: cfg?.tau_hours, prioritizer: modeOf(dir, cfg), since, ...otherLedgers(dir, state, cfg, retry) };
+  let checksOff: string[] = [];
+  try { checksOff = (cfg ?? readConfig(dir))?.checks_off ?? []; } catch (e) { if (e instanceof LedgerError && /checks_off/.test(e.message)) throw e; } // a bad checks_off fails closed; other config errors are not this path's to raise
+  const facts: Facts = { checksOff, handoffs, now: nowMs === undefined ? nowIso() : nowIso(new Date(nowMs)), runMinutes, unsentMinutes, files, pins: needsPins(state) ? readPinsFile(cfg) : null, pinsPath: cfg?.pins, tauHours: cfg?.tau_hours, prioritizer: modeOf(dir, cfg), since, ...otherLedgers(dir, state, cfg, retry) };
   return { lines, state, facts, anomalies: check(state, facts) };
 }
 

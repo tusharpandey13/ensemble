@@ -78,19 +78,20 @@ describe("ens change configured by the install", { skip }, () => {
   });
 });
 
+const NONE = { tool: null, roots: [], releaseLedger: null, shipTool: null, changesFile: null };
 describe("installConfig", () => {
-  it("reads the three keys and drops non-absolute values", () => {
+  it("reads the five keys and drops non-absolute values", () => {
     const d = tmp("chg");
     const f = path.join(d, "ens.install.json");
-    fs.writeFileSync(f, JSON.stringify({ changes_tool: "/opt/t.mjs", changes_roots: ["/a", "rel", 3, "/b"], release_ledger: "/l/ledger" }));
-    assert.deepEqual(installConfig(f), { tool: "/opt/t.mjs", roots: ["/a", "/b"], releaseLedger: "/l/ledger" });
+    fs.writeFileSync(f, JSON.stringify({ changes_tool: "/opt/t.mjs", changes_roots: ["/a", "rel", 3, "/b"], release_ledger: "/l/ledger", ship_tool: "/opt/ship", changes_file: "/c/CHANGES" }));
+    assert.deepEqual(installConfig(f), { tool: "/opt/t.mjs", roots: ["/a", "/b"], releaseLedger: "/l/ledger", shipTool: "/opt/ship", changesFile: "/c/CHANGES" });
     fs.writeFileSync(f, JSON.stringify({ changes_tool: "t.mjs" }));
-    assert.deepEqual(installConfig(f), { tool: null, roots: [], releaseLedger: null });
+    assert.deepEqual(installConfig(f), NONE);
   });
   it("absent or unreadable file: nothing configured", () => {
     const d = tmp("chg");
-    assert.deepEqual(installConfig(path.join(d, "none.json")), { tool: null, roots: [], releaseLedger: null });
+    assert.deepEqual(installConfig(path.join(d, "none.json")), NONE);
     fs.writeFileSync(path.join(d, "bad.json"), "{not json");
-    assert.deepEqual(installConfig(path.join(d, "bad.json")), { tool: null, roots: [], releaseLedger: null });
+    assert.deepEqual(installConfig(path.join(d, "bad.json")), NONE);
   });
 });
