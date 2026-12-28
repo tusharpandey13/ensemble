@@ -580,7 +580,7 @@ A seat is a standing coordinator (for example a goal's backend) that runs for da
 | 10 | shipped, with a check returning non-zero |
 | 11 | the sha is not on the origin branch |
 
-`install.sh` writes the file when given `--changes-tool FILE`, `--changes-root DIR` (repeatable) or `--release-ledger FILE`; a reinstall without those flags leaves it alone. Non-absolute entries are dropped. With no `changes_tool`, `ens change` prints `ens change: not configured on this install ...` on stderr and exits 3.
+`install.sh` writes the file when given `--changes-tool FILE`, `--changes-root DIR` (repeatable) or `--release-ledger FILE`; a reinstall without those flags leaves it alone. `install.sh --overlay DIR` is independent of this file: the overlay is copied on top of the public files and listed in `ens-core/OVERLAY`; `ens.install.json` is never part of an overlay. Non-absolute entries are dropped. With no `changes_tool`, `ens change` prints `ens change: not configured on this install ...` on stderr and exits 3.
 
 ## Security
 

@@ -6,9 +6,9 @@ name: ens core tests
 on:
   push:
     branches: ["core/**", "rel/**"]
-    paths: ["core/**", ".github/workflows/core-tests.yml"]
+    paths: ["core/**", "bootstrap/**", ".github/workflows/core-tests.yml"]
   pull_request:
-    paths: ["core/**", ".github/workflows/core-tests.yml"]
+    paths: ["core/**", "bootstrap/**", ".github/workflows/core-tests.yml"]
   workflow_dispatch:
 
 permissions:

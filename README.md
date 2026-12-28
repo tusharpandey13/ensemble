@@ -20,6 +20,17 @@ bootstrap/install.sh --target ~/.claude/skills
 
 `--target DIR` is the skills directory. It defaults to `$HOME/.claude/skills`. The script copies the four role skills (`ens-backend`, `ens-lead`, `ens-seat`, `ens-worker`) and the CLI into `DIR/ens-core/`. `bootstrap/install.sh --check --target DIR` reports drift between an install and this repository. A reinstall overwrites existing `ens-*` skills in the target, and files in the target that this repository no longer has show up as drift in `--check`.
 
+### Overlay
+
+To keep local additions or stricter skill text on top of a tagged release, keep them in a directory with the same layout as the target (`ens-core/mytool.mjs`, `ens-backend/SKILL.md`, a whole extra skill such as `ens-extra/SKILL.md`) and install with:
+
+```sh
+bootstrap/install.sh --target ~/.claude/skills --overlay /abs/path/to/overlay
+bootstrap/install.sh --check --target ~/.claude/skills --overlay /abs/path/to/overlay
+```
+
+The script installs the public files, then copies the overlay on top and keeps file modes. An overlay file either adds a file or replaces a public one. It refuses an overlay with symlinks, and one that holds `ens-core/ens.install.json`, `ens-core/OVERLAY` or `ens-core/VERSION` (the installer writes those). `DIR/ens-core/OVERLAY` records what is not from the tag: a first line starting with `#`, then one line per overlay file, sorted by path, `<sha256> <added|replaced> <path>`. With `--overlay`, `--check` compares the install with the tag plus the overlay: a hand edit of any file (public or overlay), a missing or extra file under the installed skills, and an overlay change not yet installed are drift. It prints each file and exits 1. A replaced public file that matches the overlay is not drift. `--check` without `--overlay` on an overlay install reports every replaced file. A reinstall without `--overlay` removes `OVERLAY`; overlay-added files stay until you delete them. The overlay works with all the other flags.
+
 `ens change` (change records through a tool you choose) is off until the install names the tool: add `--changes-tool /abs/path/tool.mjs`, one or more `--changes-root /abs/dir`, and optionally `--release-ledger /abs/path` (for `ens change go`), `--ship-tool /abs/path` and `--changes-file /abs/path` (for `ens change ship`). They are written to `DIR/ens-core/ens.install.json`. The caller's environment cannot set them. Without them the matching `ens change` verbs exit 3.
 
 Put the `ens` launcher on your PATH:

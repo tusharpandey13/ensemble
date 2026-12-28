@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Install ens-core (the ens CLI) and the four ens role skills into a skills directory, or check for drift.
-# Usage: install.sh [--check] [--target DIR] [--changes-tool FILE] [--changes-root DIR]... [--release-ledger FILE]
-#        [--ship-tool FILE] [--changes-file FILE]
+# Usage: install.sh [--check] [--target DIR] [--overlay DIR] [--changes-tool FILE] [--changes-root DIR]...
+#        [--release-ledger FILE] [--ship-tool FILE] [--changes-file FILE]
 #   --target DIR: the skills directory (default: $HOME/.claude/skills)
-#   --check: diff each installed piece against this repo; exit 1 on drift.
+#   --overlay DIR: after the public files, copy DIR's tree on top (same layout as the target, for example
+#     ens-core/tool.mjs or ens-backend/SKILL.md; modes kept) and list each file with its sha256 and
+#     added|replaced in DIR/ens-core/OVERLAY.
+#   --check: diff each installed piece against this repo (plus the overlay, with --overlay); exit 1 on drift.
 #   --changes-tool FILE, --changes-root DIR (repeatable), --release-ledger FILE, --ship-tool FILE, --changes-file FILE:
 #     absolute paths written to
 #     DIR/ens-core/ens.install.json, the only place `ens change` reads them from. Without any of these
@@ -11,6 +14,7 @@
 set -eu
 
 check=0
+overlay=""
 tool=""
 roots=""
 rledger=""
@@ -20,6 +24,9 @@ target="${HOME:-}/.claude/skills"
 while [ $# -gt 0 ]; do
   case "$1" in
     --check) check=1 ;;
+    --overlay)
+      [ $# -ge 2 ] || { echo "install.sh: --overlay needs a directory" >&2; exit 2; }
+      overlay="$2"; shift ;;
     --target)
       [ $# -ge 2 ] || { echo "install.sh: --target needs a directory" >&2; exit 2; }
       target="$2"; shift ;;
@@ -35,7 +42,7 @@ while [ $# -gt 0 ]; do
         *) roots="${roots:+$roots,}\"$2\"" ;;
       esac
       shift ;;
-    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) echo "install.sh: unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -48,34 +55,96 @@ src="$here/skills"
 core="$repo/core"
 core_files="ens ens.ts src hooks SKILL.md SPEC.md"
 
-rc=0
-for d in "$src"/ens-*/; do
-  name="$(basename "$d")"
-  if [ "$check" = 1 ]; then
-    diff -r -x '*.retired' "$d" "$target/$name" || rc=1
-  else
-    mkdir -p "$target/$name"
-    (cd "$d" && tar -cf - --exclude='*.retired' .) | (cd "$target/$name" && tar -xf -)
-  fi
-done
+# Put the public skills, the CLI and VERSION under ROOT (the skills directory layout).
+build_public() {
+  for d in "$src"/ens-*/; do
+    name="$(basename "$d")"
+    mkdir -p "$1/$name"
+    (cd "$d" && tar -cf - --exclude='*.retired' .) | (cd "$1/$name" && tar -xf -)
+  done
+  mkdir -p "$1/ens-core"
+  for f in $core_files; do
+    if [ -d "$core/$f" ]; then
+      mkdir -p "$1/ens-core/$f"
+      cp -R "$core/$f/." "$1/ens-core/$f/"
+    else
+      cp "$core/$f" "$1/ens-core/$f"
+    fi
+  done
+  cp "$repo/VERSION" "$1/ens-core/VERSION"
+}
 
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+  else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
+
+# Copy the overlay tree on top of the public tree under ROOT, keeping file modes, and write
+# ROOT/ens-core/OVERLAY: one line per overlay file, "<sha256> <added|replaced> <path>", sorted by path.
+apply_overlay() {
+  list="$(cd "$overlay" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)"
+  manifest="$(mktemp)"
+  printf '# ens overlay manifest v1: sha256, added|replaced (a public file), path under the skills directory\n' > "$manifest"
+  while IFS= read -r rel; do
+    [ -n "$rel" ] || continue
+    if [ -e "$1/$rel" ]; then how=replaced; else how=added; fi
+    mkdir -p "$1/$(dirname "$rel")"
+    cp -p "$overlay/$rel" "$1/$rel"
+    printf '%s %s %s\n' "$(sha256_of "$overlay/$rel")" "$how" "$rel" >> "$manifest"
+  done <<EOF
+$list
+EOF
+  cp "$manifest" "$1/ens-core/OVERLAY"
+  rm -f "$manifest"
+}
+
+if [ -n "$overlay" ]; then
+  [ -d "$overlay" ] || { echo "install.sh: --overlay: not a directory: $overlay" >&2; exit 2; }
+  overlay="$(cd "$overlay" && pwd)"
+  if [ -n "$(find "$overlay" ! -type f ! -type d | head -n 1)" ]; then
+    echo "install.sh: --overlay: only regular files and directories are allowed (no symlinks)" >&2; exit 2
+  fi
+  for bad in ens-core/ens.install.json ens-core/OVERLAY ens-core/VERSION; do
+    [ ! -e "$overlay/$bad" ] || { echo "install.sh: --overlay: $bad is written by the installer, not the overlay" >&2; exit 2; }
+  done
+  stage="$(mktemp -d "${TMPDIR:-/tmp}/ens-install.XXXXXX")"
+  # Remove only the directory mktemp just made (its name carries the ens-install. prefix).
+  trap 'case "$stage" in */ens-install.??????) rm -rf "$stage" ;; esac' EXIT
+  build_public "$stage"
+  apply_overlay "$stage"
+  if [ "$check" = 1 ]; then
+    rc=0
+    for d in "$stage"/*/; do
+      name="$(basename "$d")"
+      diff -rq -x ens.install.json "$d" "$target/$name" || rc=1
+    done
+    if [ "$rc" = 0 ]; then echo "No drift: $target matches ens $(cat "$repo/VERSION") plus the overlay"
+    else echo "Drift: the files above differ from ens $(cat "$repo/VERSION") plus the overlay" >&2; fi
+    exit "$rc"
+  fi
+  for d in "$stage"/*/; do
+    name="$(basename "$d")"
+    mkdir -p "$target/$name"
+    (cd "$d" && tar -cf - .) | (cd "$target/$name" && tar -xf -)
+  done
+fi
+
+rc=0
 dest="$target/ens-core"
 if [ "$check" = 1 ]; then
+  for d in "$src"/ens-*/; do
+    name="$(basename "$d")"
+    diff -r -x '*.retired' "$d" "$target/$name" || rc=1
+  done
   for f in $core_files; do
     diff -r "$core/$f" "$dest/$f" || rc=1
   done
   diff "$repo/VERSION" "$dest/VERSION" || rc=1
 else
-  mkdir -p "$dest"
-  for f in $core_files; do
-    if [ -d "$core/$f" ]; then
-      mkdir -p "$dest/$f"
-      cp -R "$core/$f/." "$dest/$f/"
-    else
-      cp "$core/$f" "$dest/$f"
-    fi
-  done
-  cp "$repo/VERSION" "$dest/VERSION"
+  if [ -z "$overlay" ]; then
+    rm -f "$dest/OVERLAY"
+    build_public "$target"
+  fi
   if [ -n "$tool$roots$rledger$stool$cfile" ]; then
     {
       printf '{"changes_tool":"%s","changes_roots":[%s]' "$tool" "$roots"
