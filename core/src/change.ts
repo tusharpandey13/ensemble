@@ -61,7 +61,7 @@ export function goRefusal(text: string): string | null {
 export const PLATFORM_LEDGER = "/var/lib/paseo/platform/opspecs/platform/ens/ledger.jsonl";
 
 /** A go line is accepted only for a CEO release that exists in the platform ledger: a CmdRelease whose `ch` holds the line's id and whose ts equals the line's owner_ref. Returns the refusal, or null. */
-export function goReleaseRefusal(text: string, ledgerFile: string = PLATFORM_LEDGER): string | null {
+export function goReleaseRefusal(text: string, ledgerFile: string = PLATFORM_LEDGER, now: number = Date.now()): string | null {
   let rec: unknown;
   try { rec = JSON.parse(text); } catch { return "go record is not valid JSON (one object)"; }
   if (typeof rec !== "object" || rec === null || Array.isArray(rec)) return "go record must be one JSON object";
@@ -73,16 +73,25 @@ export function goReleaseRefusal(text: string, ledgerFile: string = PLATFORM_LED
   let ledger: string;
   try { ledger = fs.readFileSync(ledgerFile, "utf8"); } catch { return `cannot read the ledger ${ledgerFile}`; }
   let sameCh = false;
+  let found: { end?: unknown } | null = null;
+  let refused = false;
   for (const l of ledger.split("\n")) {
-    if (!l.includes('"CmdRelease"') || !l.includes(o.id)) continue;
-    let e: { ts?: unknown; ev?: unknown; d?: { ch?: unknown } };
+    const isRel = l.includes('"CmdRelease"'), isRef = l.includes('"CmdRefused"');
+    if (!(isRel && l.includes(o.id)) && !(isRef && l.includes(o.owner_ref))) continue;
+    let e: { ts?: unknown; by?: unknown; ev?: unknown; d?: { ch?: unknown; end?: unknown; cmd_ts?: unknown } };
     try { e = JSON.parse(l); } catch { continue; }
-    if (e.ev !== "CmdRelease" || !Array.isArray(e.d?.ch) || !e.d.ch.includes(o.id)) continue;
+    if (e.ev === "CmdRefused" && e.d?.cmd_ts === o.owner_ref) { refused = true; continue; }
+    if (e.ev !== "CmdRelease" || e.by !== "lead" || !Array.isArray(e.d?.ch) || !e.d.ch.includes(o.id)) continue;
     sameCh = true;
-    if (e.ts === o.owner_ref) return null;
+    if (e.ts === o.owner_ref) found = { end: e.d?.end };
+  }
+  if (found && refused) return `release ${JSON.stringify(o.owner_ref)} for ${o.id} was refused (CmdRefused names it)`;
+  if (found) {
+    if (found.end != null && !(Date.parse(String(found.end)) > now)) return `release for ${o.id} ended at ${JSON.stringify(found.end)}`;
+    return null;
   }
   return sameCh
-    ? `owner_ref ${JSON.stringify(o.owner_ref)} does not equal the ts of any CmdRelease for ${o.id}`
+    ? `owner_ref ${JSON.stringify(o.owner_ref)} does not equal the ts of any lead CmdRelease for ${o.id}`
     : `no CmdRelease for ${o.id} in the platform ledger (by: ${JSON.stringify(o.by)})`;
 }
 
