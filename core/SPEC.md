@@ -116,7 +116,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `PrioritySet` | `goal` | `cmd_ts` s, `rate` n 1-10, `profile` (`standard\|expedite\|fixed_date`), `date` ISO time, `sub_order` [goal] |
 | `MilestoneSet` | `goal`, `milestone` (`M<n>`), `outcome` s, `check` s | `cmd_ts` s |
 | `MilestoneReached` | `goal`, `milestone`, `evidence` s | `cmd_ts` s |
-| `GoalOwnerSet` | `goal`, `agent` (`backend`, `backend:<goal>` or `leader:<name>`), `why`, `cmd_ts` s | |
+| `GoalOwnerSet` | `goal`, `agent` (`backend`, `backend:<goal>` or `leader:<name>`), `why`, `cmd_ts` s | `agent_id` uuid (the owner's full Paseo agent id), `note` s |
 | `PriorityReviewed` | `goal`, `outcome` (`next_step\|rate_changed\|shelved\|owner_item`), `why`, `cmd_ts` s | `what` s, `agent` (as above), `item` |
 | `OwnerItemQueued` | `item`, `kind` (`identity\|decision\|secret\|manual`), `title` s, `place` s, `minutes` n | `goal` s, `task`, `why_you` s, `options` o, `recommended` s, `blocks` s, `check` s, `preflight` s, `command` s, `class` (`identity\|root_host\|secret\|physical\|money\|message_to_people\|deploy_publish_irreversible`), `for` `{ledger, goal?, task?}` |
 | `OwnerItemSent` | `item` | `sitting` s |
@@ -153,7 +153,7 @@ Rejections name the field and say what is allowed, in one line, so an agent can 
 | `CmdRelease` (lead) | `scope` s | `owner_words` s+, `ch` non-empty array of CH ids matching `^CH-\d{8}-\d+$`, `end` ISO time with offset |
 | `CmdCancel` (lead) | `scope` s | |
 | `CmdPriority` (lead) | `goal` | `rate` n 1-10, `profile` (as `PrioritySet`), `date` ISO time, `sub_order` [goal], `why`, `owner_words` s, non-empty |
-| `CmdGoalOwner` (lead) | `goal`, `agent` (as `GoalOwnerSet`), `why` | |
+| `CmdGoalOwner` (lead) | `goal`, `agent` (as `GoalOwnerSet`), `why` | `agent_id` uuid, `note` s |
 | `CmdReview` (lead) | `goal`, `outcome` (as `PriorityReviewed`), `why` | `what` s, `agent`, `item` |
 | `CmdAnswer` (lead) | `item`, `choice` s, `owner_words` s (non-empty) | |
 | `CmdAt` (lead) | `place` s, `minutes` n | |
@@ -199,7 +199,7 @@ Replay every parseable line in order. Lines that don't parse, or legacy lines th
 - **Holds:** `HoldSet` until `HoldEnded` for the same scope. `end` is an ISO time with offset, like an `at` wait (both `HoldSet.end` and `CmdHold.end`). A hold with an `end` counts only while now is before it; after that it stops suppressing `idle-with-work` and `stalled-goal`, and `check` reports `expired-hold` (warn) until `HoldEnded` is written. **Open-ended hold:** an owner hold may have no `end` and then lasts until `HoldEnded` for its scope. `CmdHold` without `end` needs a non-empty `owner_words`; `HoldSet` without `end` needs `cmd_ts` naming a `CmdHold` of the same scope that also has no `end` (else `append` rejects, exit 2, and the reason says to give `end` or `owner_words`). Such a hold never expires: no `expired-hold`, no `deadline` wake, no next-deadline, the goal stays held (unranked), and the board shows "held until released". A hold with an `end` is unchanged by this rule.
 - **Commands:** each `Cmd*` line is pending until a `CmdDone` or `CmdRefused` whose `cmd_ts` equals its `ts`. A `CmdDone` or `CmdRefused` with `v` settles exactly one command, the oldest still pending with that `ts`; two commands stamped in the same second need two settlements. A legacy one (no `v`) settles every pending command with that `ts`, as it always did.
 - **Backend:** `ts` of its last line (from `backend` or any `backend:<goal>`) and of its last `BackendTick`.
-- **Prioritizer (`state.prio`):** `sets` (each `PrioritySet` that carries a rate or profile, in order), `milestones` (per goal, in first-set order; a repeated `MilestoneSet` id replaces the earlier one and keeps its `reached`), `lastReached` (per goal, the `ts` of its latest `MilestoneReached`), `owners` (per goal, its latest `GoalOwnerSet`), `reviews`, and `used` (true once any prioritizer field or event is in the ledger). Goals also keep `opened` (the `GoalAdded` `ts`), `kind`, `serves` and `ownerRank`.
+- **Prioritizer (`state.prio`):** `sets` (each `PrioritySet` that carries a rate or profile, in order), `milestones` (per goal, in first-set order; a repeated `MilestoneSet` id replaces the earlier one and keeps its `reached`), `lastReached` (per goal, the `ts` of its latest `MilestoneReached`), `owners` (per goal, its latest `GoalOwnerSet`: `agent` role, `ts`, `line`, and `agent_id` when the line has a typed `agent_id`, else the first full word-bounded uuid in its `note` (legacy fallback for two old lines); a role string is never an `agent_id`), `reviews`, and `used` (true once any prioritizer field or event is in the ledger). Goals also keep `opened` (the `GoalAdded` `ts`), `kind`, `serves` and `ownerRank`.
 
 ## Owed and settled (bus traffic)
 

@@ -92,7 +92,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   PrioritySet: B({ goal: "goal" }, { cmd_ts: "s", rate: "rate", profile: "e:standard|expedite|fixed_date", date: "at", sub_order: "[goal]" }),
   MilestoneSet: B({ goal: "goal", milestone: "milestone", outcome: "s+", check: "s+" }, { cmd_ts: "s", est_min: "int+", owner: "s+" }),
   MilestoneReached: B({ goal: "goal", milestone: "milestone", evidence: "s+" }, { cmd_ts: "s" }),
-  GoalOwnerSet: B({ goal: "goal", agent: "agent", why: "s+", cmd_ts: "s" }),
+  GoalOwnerSet: B({ goal: "goal", agent: "agent", why: "s+", cmd_ts: "s" }, { agent_id: "uuid", note: "s" }),
   PriorityReviewed: B({ goal: "goal", outcome: "e:next_step|rate_changed|shelved|owner_item", why: "s+", cmd_ts: "s" }, { what: "s", agent: "agent", item: "item" }),
   OwnerItemQueued: B(
     { item: "item", kind: "e:identity|decision|secret|manual", title: "s", place: "s", minutes: "n" },
@@ -128,7 +128,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   CmdRelease: L({ scope: "s" }, { owner_words: "s+", ch: "[ch]", end: "at" }),
   CmdCancel: L({ scope: "s" }, { owner_words: "s+" }),
   CmdPriority: L({ goal: "goal" }, { rate: "rate", profile: "e:standard|expedite|fixed_date", date: "at", sub_order: "[goal]", owner_words: "s+" }),
-  CmdGoalOwner: L({ goal: "goal", agent: "agent", why: "s+" }),
+  CmdGoalOwner: L({ goal: "goal", agent: "agent", why: "s+" }, { agent_id: "uuid", note: "s" }),
   CmdReview: L({ goal: "goal", outcome: "e:next_step|rate_changed|shelved|owner_item", why: "s+" }, { what: "s", agent: "agent", item: "item" }),
   CmdAnswer: L({ item: "item", choice: "s", owner_words: "s+" }),
   CmdAt: L({ place: "s", minutes: "n" }),

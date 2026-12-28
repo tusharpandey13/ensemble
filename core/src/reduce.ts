@@ -5,6 +5,12 @@ import type { Obj } from "./events.ts";
 type Dict<T> = { [k: string]: T };
 const dict = <T>(): Dict<T> => Object.create(null);
 
+/** The Paseo uuid of a goal owner: the typed `agent_id`; legacy fallback (G8/G12 lines 5212-5213): the first full, word-bounded uuid written in `note`. */
+function ownerUuid(d: Record<string, unknown>): { agent_id?: string } {
+  const id = typeof d.agent_id === "string" ? d.agent_id : typeof d.note === "string" ? d.note.match(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i)?.[0] : undefined;
+  return id ? { agent_id: id } : {};
+}
+
 export type BadLine = { line: number; reason: string; legacy: boolean };
 export type Goal = { id: string; state: string; text?: string; rank?: number; ts: string; opened?: string; kind?: string; serves?: string[]; ledger?: string; ownerRank?: number; cmdText?: string };
 /** A PrioritySet (or its owner-facing fields) as written, in ledger order. Only lines that carry rate or profile. */
@@ -23,7 +29,7 @@ export type Prio = {
   milestones: Dict<Milestone[]>; // goal -> milestones in first-set order
   lastReached: Dict<string>; // goal -> ts of its latest MilestoneReached
   noteReached: Dict<string>; // goal -> ts of its latest Note {"kind":"milestone-reached","goal":...}; the board reads it, ranking does not
-  owners: Dict<{ agent: string; ts: string; line: number }>; // goal -> latest GoalOwnerSet
+  owners: Dict<{ agent: string; agent_id?: string; ts: string; line: number }>; // goal -> latest GoalOwnerSet
   reviews: Review[];
   used: boolean; // any prioritizer field or event is in the ledger
 };
@@ -277,7 +283,7 @@ export function reduce(lines: string[]): State {
         return;
       }
       case "GoalOwnerSet":
-        if (typeof d.goal === "string" && typeof d.agent === "string") { s.prio.used = true; s.prio.owners[d.goal] = { agent: d.agent, ts, line: n }; }
+        if (typeof d.goal === "string" && typeof d.agent === "string") { s.prio.used = true; s.prio.owners[d.goal] = { agent: d.agent, ...ownerUuid(d), ts, line: n }; }
         return;
       case "PriorityReviewed":
         if (typeof d.goal === "string" && typeof d.outcome === "string") { s.prio.used = true; s.prio.reviews.push({ goal: d.goal, outcome: d.outcome, ts, line: n, why: str(d.why) }); }
