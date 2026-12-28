@@ -17,7 +17,7 @@ const SCRUB = ["ENS_CHANGES", "ENS_LEDGER", "ENS_ALLOCATED", "ENS_INBOX", "ENS_S
 
 export class ChangeRefused extends Error {}
 
-export const CHANGE_USAGE = "usage: ens change alloc <to> | add <abs-json-path> | note <abs-file-path> | check";
+export const CHANGE_USAGE = "usage: ens change alloc <to> | add <abs-json-path> | note <abs-file-path> | go <abs-json-path> | check";
 
 const real = (p: string): string | null => { try { return fs.realpathSync(p); } catch { return null; } };
 
@@ -49,13 +49,41 @@ export function goRefusal(text: string): string | null {
   for (const r of recs.flat()) {
     if (typeof r !== "object" || r === null || Array.isArray(r)) return "record must be a JSON object";
     const o = r as Record<string, unknown>;
-    if (o.kind === "go" || o.type === "go") return "go lines are not written through ens change (go lines go through the worker/ship route)";
+    if (o.kind === "go" || o.type === "go") return "go lines are not written through ens change (a go line goes through ens change go, which checks the CEO release)";
     const f = GO_FIELDS.find((k) => k in o);
     if (f) return `record carries '${f}'; go/owner fields are not written through ens change`;
     if (typeof o.kind !== "string" || !ADD_KINDS.includes(o.kind)) return `kind ${JSON.stringify(o.kind)} is not written through ens change add (allowed: ${ADD_KINDS.join(", ")})`;
     if (o.kind === "record" && o.stage === "shipped") return "a record with stage shipped is not written through ens change add";
   }
   return null;
+}
+
+export const PLATFORM_LEDGER = "/var/lib/paseo/platform/opspecs/platform/ens/ledger.jsonl";
+
+/** A go line is accepted only for a CEO release that exists in the platform ledger: a CmdRelease whose `ch` holds the line's id and whose ts equals the line's owner_ref. Returns the refusal, or null. */
+export function goReleaseRefusal(text: string, ledgerFile: string = PLATFORM_LEDGER): string | null {
+  let rec: unknown;
+  try { rec = JSON.parse(text); } catch { return "go record is not valid JSON (one object)"; }
+  if (typeof rec !== "object" || rec === null || Array.isArray(rec)) return "go record must be one JSON object";
+  const o = rec as Record<string, unknown>;
+  if (o.kind !== "go") return `kind must be "go", got ${JSON.stringify(o.kind)}`;
+  if (typeof o.id !== "string" || !/^CH-\d{8}-\d+$/.test(o.id)) return `id must be a CH id, got ${JSON.stringify(o.id)}`;
+  if (typeof o.by !== "string" || !/release/i.test(o.by)) return `by must name the CEO release (e.g. "ceo <id> release bus/<id> (ledger <n>)"), got ${JSON.stringify(o.by)}`;
+  if (typeof o.owner_ref !== "string" || !o.owner_ref) return "owner_ref must be the release's ts";
+  let ledger: string;
+  try { ledger = fs.readFileSync(ledgerFile, "utf8"); } catch { return `cannot read the ledger ${ledgerFile}`; }
+  let sameCh = false;
+  for (const l of ledger.split("\n")) {
+    if (!l.includes('"CmdRelease"') || !l.includes(o.id)) continue;
+    let e: { ts?: unknown; ev?: unknown; d?: { ch?: unknown } };
+    try { e = JSON.parse(l); } catch { continue; }
+    if (e.ev !== "CmdRelease" || !Array.isArray(e.d?.ch) || !e.d.ch.includes(o.id)) continue;
+    sameCh = true;
+    if (e.ts === o.owner_ref) return null;
+  }
+  return sameCh
+    ? `owner_ref ${JSON.stringify(o.owner_ref)} does not equal the ts of any CmdRelease for ${o.id}`
+    : `no CmdRelease for ${o.id} in the platform ledger (by: ${JSON.stringify(o.by)})`;
 }
 
 export type Plan = { argv: string[]; input?: string };
@@ -65,7 +93,7 @@ export function planChange(args: string[], env: NodeJS.ProcessEnv = process.env,
   return plan(args, env, mjs, priv).argv;
 }
 
-export function plan(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string = CHANGES_MJS, priv: string = PRIVATE_ROOT): Plan {
+export function plan(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string = CHANGES_MJS, priv: string = PRIVATE_ROOT, ledger: string = PLATFORM_LEDGER): Plan {
   const [sub, ...rest] = args;
   switch (sub) {
     case "alloc":
@@ -74,10 +102,15 @@ export function plan(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: 
     case "check":
       if (rest.length !== 0) throw new ChangeRefused("check takes no arguments");
       return { argv: [mjs, "check"] };
-    case "add": case "note": {
+    case "add": case "note": case "go": {
       if (rest.length !== 1) throw new ChangeRefused(`${sub} takes one absolute file path`);
       const p = checkPath(rest[0], env, priv);
       const input = fs.readFileSync(p, "utf8"); // read once (N1): what is checked is what is fed
+      if (sub === "go") {
+        const why = goReleaseRefusal(input, ledger);
+        if (why) throw new ChangeRefused(why);
+        return { argv: [mjs, "add", "-"], input };
+      }
       if (sub === "add") {
         const why = goRefusal(input);
         if (why) throw new ChangeRefused(why);
@@ -97,9 +130,9 @@ export function childEnv(env: NodeJS.ProcessEnv, extra: Record<string, string> =
 }
 
 /** Run it: node + argv array, no shell; stdout/stderr pass through; returns the exit code. `mjs`, `extraEnv` and `priv` are test parameters. */
-export function runChange(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string = CHANGES_MJS, extraEnv: Record<string, string> = {}, priv: string = PRIVATE_ROOT): number {
+export function runChange(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string = CHANGES_MJS, extraEnv: Record<string, string> = {}, priv: string = PRIVATE_ROOT, ledger: string = PLATFORM_LEDGER): number {
   let p: Plan;
-  try { p = plan(args, env, mjs, priv); } catch (e) {
+  try { p = plan(args, env, mjs, priv, ledger); } catch (e) {
     if (e instanceof ChangeRefused) { process.stderr.write(`ens: change: ${e.message}\n`); return 2; }
     throw e;
   }
