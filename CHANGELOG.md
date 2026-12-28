@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Tests no longer cite a private spec name or host-tool names; test agents are called "job-runner".
+- Timing budget tests (`d7`, `g12v`, `check`, `perf-prio`) gate only the time assertion under `ENS_PERF_TESTS=1`; the large-ledger functional assertions always run.
+- The `heavy` chaos test's CPU budget is gated under `ENS_PERF_TESTS=1` too.
+- The `ens` launcher falls back to `readlink -f`, then a pure-bash resolve, when `realpath` is missing.
+
 ## 0.1.0 (2026-12-27)
 
 First public release.

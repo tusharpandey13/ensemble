@@ -1,2 +1,15 @@
 #!/usr/bin/env bash
-exec node "$(dirname "$(realpath "$0")")/ens.ts" "$@"
+# Resolve this script's real path: realpath where it exists, else readlink -f, else a pure-bash symlink loop.
+self="$0"
+if command -v realpath >/dev/null 2>&1; then
+  self="$(realpath "$self")"
+elif readlink -f / >/dev/null 2>&1; then
+  self="$(readlink -f "$self")"
+else
+  while [ -L "$self" ]; do
+    dir="$(cd "$(dirname "$self")" && pwd)"
+    link="$(readlink "$self")"
+    case "$link" in /*) self="$link" ;; *) self="$dir/$link" ;; esac
+  done
+fi
+exec node "$(dirname "$self")/ens.ts" "$@"
