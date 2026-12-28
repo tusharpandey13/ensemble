@@ -10,8 +10,8 @@ import { tmp } from "../helpers.ts";
 
 const INSTALL = path.resolve(import.meta.dirname, "../../../bootstrap/install.sh");
 
-function run(args: string[]) {
-  const r = spawnSync("bash", [INSTALL, ...args], { encoding: "utf8", timeout: 60000 });
+function run(args: string[], cwd?: string) {
+  const r = spawnSync("bash", [INSTALL, ...args], { encoding: "utf8", timeout: 60000, cwd });
   return { code: r.status, out: r.stdout ?? "", err: r.stderr ?? "" };
 }
 function write(root: string, rel: string, text: string, mode = 0o644) {
@@ -150,6 +150,68 @@ describe("install.sh --check with an overlay", () => {
     run(["--target", t, "--overlay", o]);
     run(["--check", "--target", t]);
     assert.ok(fs.existsSync(path.join(t, "ens-core/OVERLAY")));
+  });
+});
+
+describe("install.sh overlay edge cases", () => {
+  it("a file at the top of the overlay is refused, nothing installed", () => {
+    const t = tmp("ovl-target");
+    const o = makeOverlay();
+    write(o, "stray.txt", "x");
+    const r = run(["--target", t, "--overlay", o]);
+    assert.equal(r.code, 2);
+    assert.match(r.err, /inside a directory/);
+    assert.equal(fs.existsSync(path.join(t, "ens-core")), false);
+  });
+
+  it("a file name with a newline is refused", () => {
+    const t = tmp("ovl-target");
+    const o = makeOverlay();
+    write(o, "ens-core/a\nb.txt", "x");
+    const r = run(["--target", t, "--overlay", o]);
+    assert.equal(r.code, 2);
+    assert.match(r.err, /newline/);
+    assert.equal(fs.existsSync(path.join(t, "ens-core")), false);
+  });
+
+  it("--check reports a lost executable bit as drift, naming the file", () => {
+    const t = tmp("ovl-target");
+    const o = makeOverlay();
+    assert.equal(run(["--target", t, "--overlay", o]).code, 0);
+    fs.chmodSync(path.join(t, "ens-core/extra-tool.sh"), 0o644);
+    const r = run(["--check", "--target", t, "--overlay", o]);
+    assert.equal(r.code, 1);
+    assert.match(r.out, /modes differ/);
+    assert.match(r.out, /extra-tool\.sh/);
+  });
+});
+
+describe("install.sh install config and paths", () => {
+  it("a relative --target prints an absolute PATH line", () => {
+    const base = tmp("rel-target");
+    const r = run(["--target", "skills"], base);
+    assert.equal(r.code, 0, r.err);
+    const line = r.out.split("\n").find((l) => l.includes("export PATH="));
+    assert.ok(line, r.out);
+    assert.ok(line.includes(`"${fs.realpathSync(path.join(base, "skills/ens-core"))}:`), line);
+    assert.ok(fs.existsSync(path.join(base, "skills/ens-core/ens")));
+  });
+
+  it("--ship-test is written as ship_test", () => {
+    const t = tmp("ovl-target");
+    const r = run(["--target", t, "--changes-tool", "/abs/tool.mjs", "--ship-test", "npm test -- --quiet"]);
+    assert.equal(r.code, 0, r.err);
+    const cfg = JSON.parse(fs.readFileSync(path.join(t, "ens-core/ens.install.json"), "utf8"));
+    assert.equal(cfg.ship_test, "npm test -- --quiet");
+  });
+
+  it("a control character, quote or backslash in a path or the test command is refused", () => {
+    const t = tmp("ovl-target");
+    for (const args of [["--changes-tool", "/abs/a\nb"], ["--ship-tool", "/abs/a\tb"], ["--changes-file", "/abs/a\"b"], ["--ship-test", "a\nb"], ["--ship-test", "a\\b"], ["--ship-test", ""]]) {
+      const r = run(["--target", t, ...args]);
+      assert.equal(r.code, 2, JSON.stringify(args));
+    }
+    assert.equal(fs.existsSync(path.join(t, "ens-core")), false);
   });
 });
 

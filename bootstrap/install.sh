@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # Install ens-core (the ens CLI) and the four ens role skills into a skills directory, or check for drift.
 # Usage: install.sh [--check] [--target DIR] [--overlay DIR] [--changes-tool FILE] [--changes-root DIR]...
-#        [--release-ledger FILE] [--ship-tool FILE] [--changes-file FILE]
+#        [--release-ledger FILE] [--ship-tool FILE] [--changes-file FILE] [--ship-test CMD]
 #   --target DIR: the skills directory (default: $HOME/.claude/skills)
 #   --overlay DIR: after the public files, copy DIR's tree on top (same layout as the target, for example
-#     ens-core/tool.mjs or ens-backend/SKILL.md; modes kept) and list each file with its sha256 and
-#     added|replaced in DIR/ens-core/OVERLAY.
-#   --check: diff each installed piece against this repo (plus the overlay, with --overlay); exit 1 on drift.
+#     ens-core/tool.mjs or ens-backend/SKILL.md; modes kept; every file sits inside a directory) and list
+#     each file with its sha256 and added|replaced in DIR/ens-core/OVERLAY.
+#   --check: diff each installed piece, file modes included, against this repo (plus the overlay, with
+#     --overlay); exit 1 on drift.
 #   --changes-tool FILE, --changes-root DIR (repeatable), --release-ledger FILE, --ship-tool FILE, --changes-file FILE:
 #     absolute paths written to
-#     DIR/ens-core/ens.install.json, the only place `ens change` reads them from. Without any of these
-#     flags an existing ens.install.json is left as it is.
+#     DIR/ens-core/ens.install.json, the only place `ens change` reads them from. --ship-test CMD writes the
+#     test command `ens change ship` passes to the ship tool. A path or command may hold no quote, backslash
+#     or control character. Giving any of these flags rewrites the whole file: name every key you want to
+#     keep. Without any of these flags an existing ens.install.json is left as it is.
 set -eu
 
 check=0
@@ -20,6 +23,7 @@ roots=""
 rledger=""
 stool=""
 cfile=""
+stest=""
 target="${HOME:-}/.claude/skills"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -30,10 +34,16 @@ while [ $# -gt 0 ]; do
     --target)
       [ $# -ge 2 ] || { echo "install.sh: --target needs a directory" >&2; exit 2; }
       target="$2"; shift ;;
+    --ship-test)
+      [ $# -ge 2 ] || { echo "install.sh: --ship-test needs a command" >&2; exit 2; }
+      [ -n "$2" ] || { echo "install.sh: --ship-test needs a command" >&2; exit 2; }
+      case "$2" in *[\"\\]*|*[[:cntrl:]]*) echo "install.sh: --ship-test: no quote, backslash or control character in the command" >&2; exit 2 ;; esac
+      stest="$2"
+      shift ;;
     --changes-tool|--changes-root|--release-ledger|--ship-tool|--changes-file)
       [ $# -ge 2 ] || { echo "install.sh: $1 needs a path" >&2; exit 2; }
       case "$2" in /*) ;; *) echo "install.sh: $1 needs an absolute path" >&2; exit 2 ;; esac
-      case "$2" in *[\"\\]*) echo "install.sh: $1: no quote or backslash in the path" >&2; exit 2 ;; esac
+      case "$2" in *[\"\\]*|*[[:cntrl:]]*) echo "install.sh: $1: no quote, backslash or control character in the path" >&2; exit 2 ;; esac
       case "$1" in
         --changes-tool) tool="$2" ;;
         --release-ledger) rledger="$2" ;;
@@ -42,7 +52,7 @@ while [ $# -gt 0 ]; do
         *) roots="${roots:+$roots,}\"$2\"" ;;
       esac
       shift ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     *) echo "install.sh: unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -79,6 +89,13 @@ sha256_of() {
   else shasum -a 256 "$1" | cut -d' ' -f1; fi
 }
 
+# One line per regular file under DIR (skipping ens.install.json): "<path> <rwx bits as an octal digit triple>".
+modes() {
+  (cd "$1" && for p in 400 200 100 040 020 010 004 002 001; do
+    find . -type f ! -name ens.install.json -perm -"$p" | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$f" "$p"; done
+  done | LC_ALL=C sort)
+}
+
 # Copy the overlay tree on top of the public tree under ROOT, keeping file modes, and write
 # ROOT/ens-core/OVERLAY: one line per overlay file, "<sha256> <added|replaced> <path>", sorted by path.
 apply_overlay() {
@@ -104,6 +121,14 @@ if [ -n "$overlay" ]; then
   if [ -n "$(find "$overlay" ! -type f ! -type d | head -n 1)" ]; then
     echo "install.sh: --overlay: only regular files and directories are allowed (no symlinks)" >&2; exit 2
   fi
+  if [ -n "$(find "$overlay" -maxdepth 1 -type f | head -n 1)" ]; then
+    echo "install.sh: --overlay: every file must sit inside a directory (for example ens-core/tool.mjs), not at the top of the overlay" >&2; exit 2
+  fi
+  nl='
+'
+  if [ -n "$(find "$overlay" -name "*${nl}*" | head -n 1)" ]; then
+    echo "install.sh: --overlay: a file or directory name holds a newline" >&2; exit 2
+  fi
   for bad in ens-core/ens.install.json ens-core/OVERLAY ens-core/VERSION; do
     [ ! -e "$overlay/$bad" ] || { echo "install.sh: --overlay: $bad is written by the installer, not the overlay" >&2; exit 2; }
   done
@@ -117,6 +142,12 @@ if [ -n "$overlay" ]; then
     for d in "$stage"/*/; do
       name="$(basename "$d")"
       diff -rq -x ens.install.json "$d" "$target/$name" || rc=1
+      if [ -d "$target/$name" ]; then
+        modes "$d" > "$stage/.modes.a"; modes "$target/$name" > "$stage/.modes.b"
+        if ! diff "$stage/.modes.a" "$stage/.modes.b" > "$stage/.modes.d"; then
+          echo "File modes differ in $name (< this repo plus the overlay, > $target/$name):"; cat "$stage/.modes.d"; rc=1
+        fi
+      fi
     done
     if [ "$rc" = 0 ]; then echo "No drift: $target matches ens $(cat "$repo/VERSION") plus the overlay"
     else echo "Drift: the files above differ from ens $(cat "$repo/VERSION") plus the overlay" >&2; fi
@@ -125,7 +156,7 @@ if [ -n "$overlay" ]; then
   for d in "$stage"/*/; do
     name="$(basename "$d")"
     mkdir -p "$target/$name"
-    (cd "$d" && tar -cf - .) | (cd "$target/$name" && tar -xf -)
+    (cd "$d" && tar -cf - .) | (cd "$target/$name" && tar -xpf -)
   done
 fi
 
@@ -145,17 +176,19 @@ else
     rm -f "$dest/OVERLAY"
     build_public "$target"
   fi
-  if [ -n "$tool$roots$rledger$stool$cfile" ]; then
+  if [ -n "$tool$roots$rledger$stool$cfile$stest" ]; then
     {
       printf '{"changes_tool":"%s","changes_roots":[%s]' "$tool" "$roots"
       [ -z "$rledger" ] || printf ',"release_ledger":"%s"' "$rledger"
       [ -z "$stool" ] || printf ',"ship_tool":"%s"' "$stool"
       [ -z "$cfile" ] || printf ',"changes_file":"%s"' "$cfile"
+      [ -z "$stest" ] || printf ',"ship_test":"%s"' "$stest"
       printf '}\n'
     } > "$dest/ens.install.json"
   fi
+  abs_dest="$(cd "$dest" && pwd)"
   echo "Installed ens $(cat "$repo/VERSION") and the ens-* skills into $target"
   echo "Put ens on your PATH:"
-  echo "  export PATH=\"$dest:\$PATH\""
+  echo "  export PATH=\"$abs_dest:\$PATH\""
 fi
 exit "$rc"
