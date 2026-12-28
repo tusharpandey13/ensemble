@@ -78,13 +78,13 @@ describe("ens change configured by the install", { skip }, () => {
   });
 });
 
-const NONE = { tool: null, roots: [], releaseLedger: null, shipTool: null, changesFile: null };
+const NONE = { tool: null, roots: [], releaseLedger: null, shipTool: null, changesFile: null, shipTest: null };
 describe("installConfig", () => {
   it("reads the five keys and drops non-absolute values", () => {
     const d = tmp("chg");
     const f = path.join(d, "ens.install.json");
     fs.writeFileSync(f, JSON.stringify({ changes_tool: "/opt/t.mjs", changes_roots: ["/a", "rel", 3, "/b"], release_ledger: "/l/ledger", ship_tool: "/opt/ship", changes_file: "/c/CHANGES" }));
-    assert.deepEqual(installConfig(f), { tool: "/opt/t.mjs", roots: ["/a", "/b"], releaseLedger: "/l/ledger", shipTool: "/opt/ship", changesFile: "/c/CHANGES" });
+    assert.deepEqual(installConfig(f), { tool: "/opt/t.mjs", roots: ["/a", "/b"], releaseLedger: "/l/ledger", shipTool: "/opt/ship", changesFile: "/c/CHANGES", shipTest: null });
     fs.writeFileSync(f, JSON.stringify({ changes_tool: "t.mjs" }));
     assert.deepEqual(installConfig(f), NONE);
   });
