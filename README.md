@@ -52,7 +52,7 @@ ens init                      # creates ledger.jsonl and its anchor
 ens append GoalAdded '{"goal":"G1","text":"Try ens","kind":"owner"}'
 ens check                     # flags problems in the ledger
 ens board --write             # writes BOARD.md in $ENS_DIR
-ens --version                 # ens 0.1.0
+ens --version                 # ens 0.2.0
 ```
 
 `ens check` exits 1 here and reports `stalled-goal G1`: the goal is open and has no task yet. That is the check doing its job. Add tasks and runs with `ens append`, and run `ens append --help` to list every event with its required and optional fields. Other useful commands: `ens state`, `ens status`, `ens verify`, `ens rank`.

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-29)
 
 - `install.sh --overlay DIR` installs the public files, then copies DIR's tree on top (adds or replaces files, modes kept) and writes `ens-core/OVERLAY`, a manifest of each overlay file with its sha256 and `added` or `replaced`. `install.sh --check --overlay DIR` reports drift against the tag plus the overlay and exits 1, naming each file. Symlinks and the installer's own files in an overlay are refused. The core tests workflow now also runs on changes under `bootstrap/`.
 
