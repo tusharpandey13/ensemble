@@ -41,6 +41,16 @@ describe("checks_off", { skip }, () => {
     assert.match(r.err, /checks_off.*"no-such-check"/);
   });
 
+  it("an integrity check cannot be switched off: an error naming it, fail closed", () => {
+    for (const name of ["ledger-tampered", "bypass", "time-backwards", "bad-line", "check-failed", "owner-tap"]) {
+      const d = idle();
+      config(d, { checks_off: ["idle-with-work", name] });
+      const r = check(d);
+      assert.notEqual(r.code, 0, name);
+      assert.match(r.err, new RegExp(`checks_off cannot name ${name}`));
+    }
+  });
+
   it("not an array of strings: an error", () => {
     const d = idle();
     config(d, { checks_off: "idle-with-work" });
