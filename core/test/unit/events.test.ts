@@ -1,3 +1,4 @@
+import "../tz.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { eventHelp, startCheck, seatTaskCheck, runDataRules, validateEvent, parseTs, buildLine, lineTooLong, quote, tooDeep, RUNNERS, SEAT } from "../../src/events.ts";

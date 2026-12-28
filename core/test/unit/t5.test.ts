@@ -1,3 +1,4 @@
+import "../tz.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { reduce } from "../../src/reduce.ts";

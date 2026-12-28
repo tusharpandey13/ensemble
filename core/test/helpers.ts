@@ -1,5 +1,6 @@
 // Shared helpers for the black-box suites. Only the CLI is exercised: core/ens is spawned
 // as a child process in a fresh temp ENS_DIR per test. No imports from core/src.
+import "./tz.ts";
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

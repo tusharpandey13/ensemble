@@ -1,3 +1,4 @@
+import "../tz.ts";
 // shadow-report: one synthetic wake.log plus ledger per class, run through the real tool (which runs `ens wakes --now` on ledger prefixes).
 import { describe, it, before } from "node:test";
 import assert from "node:assert/strict";

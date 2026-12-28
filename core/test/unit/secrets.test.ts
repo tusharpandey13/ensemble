@@ -1,3 +1,4 @@
+import "../tz.ts";
 // The seat-seed secret scan (agent-state SPEC §11.3): patterns ported from awt's SECRETS list. Tokens are built from parts, all obviously fake.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";

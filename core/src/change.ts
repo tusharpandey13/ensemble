@@ -1,12 +1,21 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 /** `ens change alloc <to> | add <json> | note <file> | check`: a fixed, argv-only front for changes.mjs (B202, B203). */
-/** The tool path and the allowed roots come from the environment: ENS_CHANGES_TOOL (a script run by node) and ENS_CHANGES_ROOTS (absolute dirs, colon-separated). */
-export const changesTool = (env: NodeJS.ProcessEnv = process.env): string | null => (env.ENS_CHANGES_TOOL && path.isAbsolute(env.ENS_CHANGES_TOOL) ? env.ENS_CHANGES_TOOL : null);
-export const changesRoots = (env: NodeJS.ProcessEnv = process.env): string[] => (env.ENS_CHANGES_ROOTS ?? "").split(":").filter((x) => path.isAbsolute(x));
-export const NOT_CONFIGURED = "ens change: not configured on this install (set ENS_CHANGES_TOOL)";
+/** The tool path, the allowed roots and the release ledger come from `ens.install.json` beside ens.ts, written by the install. The caller's environment never sets them (N4, N5). */
+export const INSTALL_CONFIG = fileURLToPath(new URL("../ens.install.json", import.meta.url));
+export type InstallConfig = { tool: string | null; roots: string[]; releaseLedger: string | null };
+export function installConfig(file: string = INSTALL_CONFIG): InstallConfig {
+  let j: Record<string, unknown> = {};
+  try { const x = JSON.parse(fs.readFileSync(file, "utf8")); if (x && typeof x === "object" && !Array.isArray(x)) j = x; } catch { /* absent or unreadable: not configured */ }
+  const abs = (v: unknown): string | null => (typeof v === "string" && path.isAbsolute(v) ? v : null);
+  return { tool: abs(j.changes_tool), roots: Array.isArray(j.changes_roots) ? j.changes_roots.filter((x): x is string => typeof x === "string" && path.isAbsolute(x)) : [], releaseLedger: abs(j.release_ledger) };
+}
+export const changesTool = (cfg: InstallConfig = installConfig()): string | null => cfg.tool;
+export const changesRoots = (cfg: InstallConfig = installConfig()): string[] => cfg.roots;
+export const NOT_CONFIGURED = "ens change: not configured on this install (no changes_tool in ens.install.json next to ens.ts; run install.sh --changes-tool <path>)";
 // Agent scratchpad: /tmp/claude-<uid>/<project>/<session>/scratchpad
 const SCRATCH = /^\/tmp\/claude-\d+\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/scratchpad$/;
 const TO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -22,8 +31,8 @@ export const CHANGE_USAGE = "usage: ens change alloc <to> | add <abs-json-path> 
 
 const real = (p: string): string | null => { try { return fs.realpathSync(p); } catch { return null; } };
 
-/** An absolute, normalized path under one of the ENS_CHANGES_ROOTS, an agent scratchpad dir, or ENS_DIR when ENS_DIR itself resolves under one of those roots (N2). Symlinks resolved. `roots` is a test parameter. */
-export function checkPath(p: string, env: NodeJS.ProcessEnv = process.env, roots0: string[] = changesRoots(env)): string {
+/** An absolute, normalized path under one of the install config's changes_roots, an agent scratchpad dir, or ENS_DIR when ENS_DIR itself resolves under one of those roots (N2). Symlinks resolved. `roots` is a test parameter. */
+export function checkPath(p: string, env: NodeJS.ProcessEnv = process.env, roots0: string[] = changesRoots()): string {
   if (!path.isAbsolute(p)) throw new ChangeRefused(`path must be absolute: ${JSON.stringify(p)}`);
   if (p !== path.normalize(p) || p.split("/").includes("..")) throw new ChangeRefused(`path must be normalized, no '..': ${JSON.stringify(p)}`);
   const r = real(p);
@@ -36,7 +45,7 @@ export function checkPath(p: string, env: NodeJS.ProcessEnv = process.env, roots
   }
   const under = (x: string) => r === x || r.startsWith(x.endsWith("/") ? x : x + "/");
   const scratch = SCRATCH.test(r.split("/").slice(0, 6).join("/"));
-  if (!roots.some(under) && !scratch) throw new ChangeRefused(`path must be under ${roots0.join(":") || "(no ENS_CHANGES_ROOTS)"}, an agent scratchpad dir, or a valid ENS_DIR: ${JSON.stringify(p)}`);
+  if (!roots.some(under) && !scratch) throw new ChangeRefused(`path must be under ${roots0.join(":") || "(no changes_roots in ens.install.json)"}, an agent scratchpad dir, or a valid ENS_DIR: ${JSON.stringify(p)}`);
   if (!fs.statSync(r).isFile()) throw new ChangeRefused(`not a file: ${JSON.stringify(p)}`);
   return r;
 }
@@ -97,11 +106,11 @@ export function childEnv(env: NodeJS.ProcessEnv, extra: Record<string, string> =
   return { ...e, ...extra };
 }
 
-/** Run it: node + argv array, no shell; stdout/stderr pass through; returns the exit code. `mjs`, `extraEnv` and `roots` are test parameters. */
-export function runChange(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string | null = changesTool(env), extraEnv: Record<string, string> = {}, roots?: string[]): number {
+/** Run it: node + argv array, no shell; stdout/stderr pass through; returns the exit code. `mjs`, `extraEnv` and `roots` are test parameters; roots default to the install config's. */
+export function runChange(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string | null = changesTool(), extraEnv: Record<string, string> = {}, roots?: string[]): number {
   if (mjs === null) { process.stderr.write(`${NOT_CONFIGURED}\n`); return 3; }
   let p: Plan;
-  try { p = plan(args, env, mjs, roots); } catch (e) {
+  try { p = plan(args, env, mjs, roots ?? changesRoots()); } catch (e) {
     if (e instanceof ChangeRefused) { process.stderr.write(`ens: change: ${e.message}\n`); return 2; }
     throw e;
   }

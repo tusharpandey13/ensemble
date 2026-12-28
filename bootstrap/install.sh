@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 # Install ens-core (the ens CLI) and the four ens role skills into a skills directory, or check for drift.
-# Usage: install.sh [--check] [--target DIR]
+# Usage: install.sh [--check] [--target DIR] [--changes-tool FILE] [--changes-root DIR]... [--release-ledger FILE]
 #   --target DIR: the skills directory (default: $HOME/.claude/skills)
 #   --check: diff each installed piece against this repo; exit 1 on drift.
+#   --changes-tool FILE, --changes-root DIR (repeatable), --release-ledger FILE: absolute paths written to
+#     DIR/ens-core/ens.install.json, the only place `ens change` reads them from. Without any of these
+#     flags an existing ens.install.json is left as it is.
 set -eu
 
 check=0
+tool=""
+roots=""
+rledger=""
 target="${HOME:-}/.claude/skills"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -13,7 +19,17 @@ while [ $# -gt 0 ]; do
     --target)
       [ $# -ge 2 ] || { echo "install.sh: --target needs a directory" >&2; exit 2; }
       target="$2"; shift ;;
-    -h|--help) sed -n '2,5p' "$0"; exit 0 ;;
+    --changes-tool|--changes-root|--release-ledger)
+      [ $# -ge 2 ] || { echo "install.sh: $1 needs a path" >&2; exit 2; }
+      case "$2" in /*) ;; *) echo "install.sh: $1 needs an absolute path" >&2; exit 2 ;; esac
+      case "$2" in *[\"\\]*) echo "install.sh: $1: no quote or backslash in the path" >&2; exit 2 ;; esac
+      case "$1" in
+        --changes-tool) tool="$2" ;;
+        --release-ledger) rledger="$2" ;;
+        *) roots="${roots:+$roots,}\"$2\"" ;;
+      esac
+      shift ;;
+    -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
     *) echo "install.sh: unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -54,6 +70,13 @@ else
     fi
   done
   cp "$repo/VERSION" "$dest/VERSION"
+  if [ -n "$tool$roots$rledger" ]; then
+    {
+      printf '{"changes_tool":"%s","changes_roots":[%s]' "$tool" "$roots"
+      [ -z "$rledger" ] || printf ',"release_ledger":"%s"' "$rledger"
+      printf '}\n'
+    } > "$dest/ens.install.json"
+  fi
   echo "Installed ens $(cat "$repo/VERSION") and the ens-* skills into $target"
   echo "Put ens on your PATH:"
   echo "  export PATH=\"$dest:\$PATH\""

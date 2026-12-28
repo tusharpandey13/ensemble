@@ -1,3 +1,4 @@
+import "../tz.ts";
 // Language-neutral fixtures for programs of programs: a parent ledger and its sub-ledgers (scripted reads), what check and score must say.
 // A fixture: {now, parent: [lines], subs: {path: {lines, reads?: ["fail","ok",...]}}, check: "parent" | <sub path>, tau_hours?, expect}.
 // expect: codes [{code, subject?}] must appear; absent [code] must not; neglect {goal: hours}; ranked [{goal, r, expedite?}]; reads n (reads of the sub);

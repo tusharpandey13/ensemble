@@ -1,3 +1,4 @@
+import "../tz.ts";
 // composeSeatSeed (P9 seat seed): pure, so it is tested without a ledger. The CLI and the golden file are in test/e2e/p9-seed.test.ts.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";

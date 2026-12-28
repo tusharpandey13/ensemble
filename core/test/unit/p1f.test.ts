@@ -1,3 +1,4 @@
+import "../tz.ts";
 // P1f: the fixes after the critic's review of the prioritizer part 2 (F1-F14), as pure unit tests.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";

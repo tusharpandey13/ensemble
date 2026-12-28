@@ -1,3 +1,4 @@
+import "../tz.ts";
 // The prioritizer: language-neutral score fixtures plus the pure functions around them.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";

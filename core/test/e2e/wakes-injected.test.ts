@@ -1,3 +1,4 @@
+import "../tz.ts";
 // The 24 injected cases of the Wakes section of core/SPEC.md, run through the replay harness (core/test/replay/injected.ts).
 // Each case is a fixture under core/test/replay/injected/: a ledger, steps, agent statuses and the expected reasons. The core part
 // runs the real `ens wakes`; the delivery part runs the reference simulator, because the ens-wake module is not built yet.

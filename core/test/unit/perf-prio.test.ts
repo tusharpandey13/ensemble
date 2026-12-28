@@ -1,3 +1,4 @@
+import "../tz.ts";
 // C7 budget with the prioritizer in use: a 100 000-line ledger reduces, checks, ranks and computes alarms in under 2 s of CPU,
 // with the alarm paths live: owner_rank contradictions (owner-order), waiting tasks, an open item, a hold and an internal goal.
 import { test } from "node:test";
