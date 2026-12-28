@@ -12,6 +12,13 @@
 - `ens change` reads its tool, roots and release ledger path only from `ens.install.json` next to `ens.ts` (written by `install.sh --changes-tool/--changes-root/--release-ledger`). `ENS_CHANGES_TOOL` and `ENS_CHANGES_ROOTS` from the caller are ignored.
 - Tests that depend on the local timezone run with `TZ=UTC`, so the suite passes in any timezone.
 - New tests for goal owner ids and for `ens seat` and `retires`.
+- `ens change ship` no longer takes `--test CMD` from the caller. The install's optional `ship_test` key (new `install.sh --ship-test CMD`) is passed to the ship tool as `--test`; without it no test option is passed.
+- `ens change ship revert` now needs a record line and a go line whose sha equals the sha to revert, as `merge` does (exit 3 otherwise).
+- `ens change go` copies only a fixed list of go-line fields and refuses any other field (exit 2, naming it). When the record line for the CH carries a `sha` or `shas`, the go sha must be one of them; `ship merge` also checks the sha and the branch against the record when it names them. `go` now needs `changes_file` in the install config (exit 3 without it).
+- `checks_off` refuses the integrity checks by name (`bad-line`, `bypass`, `check-failed`, `duplicate-lineage`, `ledger-cycle`, `ledger-depth`, `ledger-tampered`, `owner-tap`, `time-backwards`). A unit test pins the list of check names to the codes the check code emits.
+- `install.sh` refuses control characters (newline, tab) in the paths and commands it writes to `ens.install.json`, prints an absolute `PATH` line for a relative `--target`, refuses an overlay file at the top level or with a newline in its name, and `--check --overlay` compares file modes. A reinstall with only some config flags rewrites the whole file (documented).
+- The core tests workflow uses `actions/checkout@v6` and `actions/setup-node@v6`.
+- Internal review ids and a job name are gone from comments and test titles.
 
 - Tests no longer cite a private spec name or host-tool names; test agents are called "job-runner".
 - Timing budget tests (`d7`, `g12v`, `check`, `perf-prio`) gate only the time assertion under `ENS_PERF_TESTS=1`; the large-ledger functional assertions always run.

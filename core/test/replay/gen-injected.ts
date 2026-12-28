@@ -209,7 +209,7 @@ add({ id: 20, name: "daemon-restart", title: "Daemon restart with a queued wake:
 }
 
 // 22. Mac-parked worker.
-add({ id: 22, name: "job-runner-parked-worker", title: "A worker with a live job-runner process and Paseo status idle gives no run-finished (the module reports it as running)", level: "core",
+add({ id: 22, name: "job-runner-parked-worker", title: "A worker with a live job-runner process and agent status idle gives no run-finished (the module reports it as running)", level: "core",
   module_only: ["the /proc test for a live job-runner process that reports 'running' is the module's (the job-runner waiter check)"],
   steps: [
     { label: "idle", now: 30, agents: { [AG]: "idle" }, expect: { wakes: [{ kind: "run-finished", to: "backend:G1" }] } },

@@ -28,10 +28,10 @@ describe("g1f runner", { skip }, () => {
   for (const runner of ["owner", "job", "sitting", "backend"]) {
     it(`runner ${runner}: free-text agent, no UUID warning, no seal, shown on state.runs`, () => {
       const dir = setup("warn", false);
-      const r = start(dir, { agent: "job-runner ssdprobe-g4", runner });
+      const r = start(dir, { agent: "job-runner disk-probe", runner });
       assert.equal(r.code, 0, r.err);
       assert.ok(!uuidWarn(r.err), r.err);
-      const e = append(dir, "RunEnded", { task: "G1.T1", run: "r1", status: "done", agent: "job-runner ssdprobe-g4" });
+      const e = append(dir, "RunEnded", { task: "G1.T1", run: "r1", status: "done", agent: "job-runner disk-probe" });
       assert.equal(e.code, 0, e.err);
       assert.ok(!uuidWarn(e.err), e.err);
       assert.equal(JSON.parse(ens(dir, ["state", "--json"]).out).runs["G1.T1/r1"].runner, runner);
