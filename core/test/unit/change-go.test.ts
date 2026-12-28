@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { plan, ChangeRefused, goReleaseRefusal, runChange } from "../../src/change.ts";
+import { plan, planShip, ChangeRefused, goRelease, goReleaseRefusal, installConfig, runChange } from "../../src/change.ts";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chgo-"));
 const TS = "2025-01-01T11:35:23+00:00";
@@ -73,14 +73,14 @@ test("go: no release ledger configured exits 3 with a 'not configured' message",
   assert.match(err, /not configured.*release_ledger/);
 });
 
-test("go (F4): the recorded by comes from the verified release, never from the input", () => {
+test("go: the recorded by comes from the verified release, never from the input", () => {
   for (const by of ["lead release forged", "coordinator release x", "anything", undefined]) {
     const p = go({ ...line, by });
     assert.equal(JSON.parse(p.input!).by, `lead release ${TS}`);
   }
 });
 
-test("go (N1): a CmdRefused whose cmd_ts is written with JSON escapes still refuses", () => {
+test("go: a CmdRefused whose cmd_ts is written with JSON escapes still refuses", () => {
   const raw = JSON.stringify({ ts: "2025-01-01T11:40:00+00:00", by: "backend", ev: "CmdRefused", d: { cmd_ts: TS } }).replace("+00:00\"}", "\\u002b00:00\"}");
   assert.ok(raw.includes("\\u002b") && !raw.includes(TS));
   const p = path.join(dir, "esc.jsonl");
@@ -88,16 +88,16 @@ test("go (N1): a CmdRefused whose cmd_ts is written with JSON escapes still refu
   assert.match(verdict(p)!, /was refused/);
 });
 
-test("go (N1): a CmdRefused that only mentions the ts in another field does not refuse", () => {
+test("go: a CmdRefused that only mentions the ts in another field does not refuse", () => {
   assert.equal(verdict(mk([rel(), { ts: "2025-01-01T11:40:00+00:00", by: "backend", ev: "CmdRefused", d: { cmd_ts: "2025-01-01T00:00:00+00:00", why: TS } }])), null);
 });
 
-test("go (N2): a release dated after now is refused", () => {
+test("go: a release dated after now is refused", () => {
   const lg = mk([rel()]);
   assert.match(verdict(lg, Date.parse("2024-12-31T00:00:00+00:00"))!, /after now/);
 });
 
-test("go (N2): owner_words must equal the release's owner_words", () => {
+test("go: owner_words must equal the release's owner_words", () => {
   const lg = mk([rel()]);
   assert.match(goReleaseRefusal(JSON.stringify({ ...line, owner_words: "other" }), lg)!, /owner_words/);
   assert.match(goReleaseRefusal(JSON.stringify({ ...line, owner_words: undefined }), lg)!, /owner_words/);
@@ -105,6 +105,74 @@ test("go (N2): owner_words must equal the release's owner_words", () => {
   assert.equal(goReleaseRefusal(JSON.stringify({ ...line, owner_verbatim: "go" }), lg), null);
 });
 
-test("go (N2): a release without owner_words is refused", () => {
+test("go: a release without owner_words is refused", () => {
   assert.match(verdict(mk([rel({ owner_words: "" })]))!, /owner_words/);
+});
+
+const rec = (o: object = {}) => { const p = path.join(dir, `c-${Math.random().toString(36).slice(2)}.jsonl`); fs.writeFileSync(p, JSON.stringify({ kind: "record", id: CH, ...o }) + "\n"); return p; };
+const SHA_A = "a".repeat(40), SHA_B = "b".repeat(40);
+
+test("go: only whitelisted fields are copied; any other field is refused by name", () => {
+  const lg = mk([rel()]);
+  const ok = { ...line, sha: SHA_A, commit: SHA_A, scope: "s", evidence: ["e"], finding_ids: ["F1"], verdict: "PASS" };
+  const r = goRelease(JSON.stringify(ok), lg);
+  assert.ok("line" in r);
+  assert.deepEqual(Object.keys(JSON.parse((r as { line: string }).line)).sort(), [...Object.keys(ok), "by"].sort());
+  for (const extra of ["branch", "stage", "reviewed", "owner_window", "anything_else"]) {
+    const why = goReleaseRefusal(JSON.stringify({ ...line, [extra]: "x" }), lg);
+    assert.ok(why && why.includes(JSON.stringify(extra)), `${extra}: ${why}`);
+  }
+});
+
+test("go: when the record names a sha, the go sha must be one of them; with no sha in the record any sha goes", () => {
+  const lg = mk([rel()]);
+  const goWith = (sha: string | undefined, changes: string) => goReleaseRefusal(JSON.stringify({ ...line, sha }), lg, undefined, changes);
+  assert.match(goWith(SHA_B, rec({ sha: SHA_A }))!, /must be one of them/);
+  assert.match(goWith(undefined, rec({ sha: SHA_A }))!, /must be one of them/);
+  assert.equal(goWith(SHA_A, rec({ sha: SHA_A })), null);
+  assert.equal(goWith(SHA_B, rec({ shas: [SHA_A, SHA_B] })), null);
+  assert.equal(goWith(SHA_B, rec()), null);
+  assert.match(goReleaseRefusal(JSON.stringify({ ...line, sha: "xyz" }), lg)!, /sha must be 40/);
+});
+
+test("go: no changes_file configured exits 3 with a 'not configured' message", () => {
+  const f = goFile(line);
+  const w = process.stderr.write.bind(process.stderr);
+  let err = "";
+  (process.stderr as any).write = (s: string) => { err += s; return true; };
+  try { assert.equal(runChange(["go", f], {}, "/x/changes.mjs", {}, [dir], ledger, null), 3); } finally { process.stderr.write = w; }
+  assert.match(err, /not configured.*changes_file/);
+});
+
+const changesWith = (...rows: object[]) => { const p = path.join(dir, `s-${Math.random().toString(36).slice(2)}.jsonl`); fs.writeFileSync(p, rows.map((r) => JSON.stringify(r)).join("\n") + "\n"); return p; };
+const goRow = (sha: string) => ({ kind: "go", id: CH, sha });
+
+test("ship: revert needs the record and a go line for the same sha", () => {
+  assert.deepEqual(planShip(["revert", CH, SHA_A], changesWith({ kind: "record", id: CH }, goRow(SHA_A))).argv, ["revert", CH, SHA_A]);
+  assert.throws(() => planShip(["revert", CH, SHA_A], changesWith({ kind: "record", id: CH })), /no go line/);
+  assert.throws(() => planShip(["revert", CH, SHA_A], changesWith({ kind: "record", id: CH }, goRow(SHA_B))), /no go line/);
+  assert.throws(() => planShip(["revert", CH, SHA_A], changesWith(goRow(SHA_A))), /no record line/);
+});
+
+test("ship: a caller --test is refused; the install's ship_test is passed on", () => {
+  const f = changesWith({ kind: "record", id: CH }, goRow(SHA_A));
+  assert.throws(() => planShip(["merge", CH, "b", SHA_A, "--test", "id"], f), /usage/);
+  assert.throws(() => planShip(["revert", CH, SHA_A, "--test", "id"], f), /usage/);
+  assert.deepEqual(planShip(["merge", CH, "b", SHA_A], f, "npm test").argv, ["merge", CH, "b", SHA_A, "--test", "npm test"]);
+  assert.deepEqual(planShip(["merge", CH, "b", SHA_A], f).argv, ["merge", CH, "b", SHA_A]);
+});
+
+test("ship: a record that names a branch or a sha binds merge to it", () => {
+  const f = (o: object) => changesWith({ kind: "record", id: CH, ...o }, goRow(SHA_A));
+  assert.throws(() => planShip(["merge", CH, "other", SHA_A], f({ branch: "feat/x" })), /branch feat\/x/);
+  assert.deepEqual(planShip(["merge", CH, "feat/x", SHA_A], f({ branch: "feat/x" })).argv.slice(0, 1), ["merge"]);
+  assert.throws(() => planShip(["merge", CH, "b", SHA_A], f({ sha: SHA_B })), /not one of them/);
+  assert.equal(planShip(["merge", CH, "b", SHA_A], f({})).argv[0], "merge");
+});
+
+test("install config: ship_test is a non-empty single-line string, else null", () => {
+  const w = (o: object) => { const p = path.join(dir, `i-${Math.random().toString(36).slice(2)}.json`); fs.writeFileSync(p, JSON.stringify(o)); return installConfig(p).shipTest; };
+  assert.equal(w({ ship_test: "npm test" }), "npm test");
+  for (const bad of ["", "a\nb", 3, null]) assert.equal(w({ ship_test: bad }), null);
+  assert.equal(w({}), null);
 });

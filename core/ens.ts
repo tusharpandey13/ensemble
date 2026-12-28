@@ -53,7 +53,7 @@ const USAGE = `usage:
   ens seed <task>/<run> --instance <n> [--handoff <path>]   (the start prompt on stdout, at most 96 KiB; --handoff only for a seat run)
   ens ingest-lineage   (reads ens.config.json "lineage_log" into the ledger; prints {ingested, skipped, bad})
   ens change alloc <to> | add <abs-json> | note <abs-file> | go <abs-json> | check   (CH records through the install's changes tool; add refuses go lines, go checks the coordinator's release)
-  ens change ship merge CH-ID BRANCH SHA [--test CMD] | ship revert CH-ID SHA [--test CMD]   (runs the install's ship tool after checking the changes record)
+  ens change ship merge CH-ID BRANCH SHA | ship revert CH-ID SHA (runs the install's ship tool after checking the changes record)
   ens ingest-bus <sends.jsonl>   (bus sends, one JSON per line {id,ts,from,to,type,text,re?,goal?,task?,due?}, into Owed / Settled events; prints {owed, settled, bad})
   ens append --help | ens append <Event> --help   (events, writers, fields)
   common: [--dir <path>]   (else $ENS_DIR; there is no fallback to the current directory)`;

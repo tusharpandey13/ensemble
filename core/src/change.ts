@@ -3,15 +3,15 @@ import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-/** `ens change alloc <to> | add <json> | note <file> | go <json> | ship merge|revert ... | check`: a fixed, argv-only front for changes.mjs (B202, B203). */
-/** The tool path, the allowed roots, the release ledger, the ship tool and the changes file come from `ens.install.json` beside ens.ts, written by the install. The caller's environment never sets them (N4, N5). */
+/** `ens change alloc <to> | add <json> | note <file> | go <json> | ship merge|revert ... | check`: a fixed, argv-only front for the changes tool. */
+/** The tool path, the allowed roots, the release ledger, the ship tool, the ship test command and the changes file come from `ens.install.json` beside ens.ts, written by the install. The caller's environment never sets them. */
 export const INSTALL_CONFIG = fileURLToPath(new URL("../ens.install.json", import.meta.url));
-export type InstallConfig = { tool: string | null; roots: string[]; releaseLedger: string | null; shipTool: string | null; changesFile: string | null };
+export type InstallConfig = { tool: string | null; roots: string[]; releaseLedger: string | null; shipTool: string | null; changesFile: string | null; shipTest: string | null };
 export function installConfig(file: string = INSTALL_CONFIG): InstallConfig {
   let j: Record<string, unknown> = {};
   try { const x = JSON.parse(fs.readFileSync(file, "utf8")); if (x && typeof x === "object" && !Array.isArray(x)) j = x; } catch { /* absent or unreadable: not configured */ }
   const abs = (v: unknown): string | null => (typeof v === "string" && path.isAbsolute(v) ? v : null);
-  return { tool: abs(j.changes_tool), roots: Array.isArray(j.changes_roots) ? j.changes_roots.filter((x): x is string => typeof x === "string" && path.isAbsolute(x)) : [], releaseLedger: abs(j.release_ledger), shipTool: abs(j.ship_tool), changesFile: abs(j.changes_file) };
+  return { tool: abs(j.changes_tool), roots: Array.isArray(j.changes_roots) ? j.changes_roots.filter((x): x is string => typeof x === "string" && path.isAbsolute(x)) : [], releaseLedger: abs(j.release_ledger), shipTool: abs(j.ship_tool), changesFile: abs(j.changes_file), shipTest: typeof j.ship_test === "string" && j.ship_test !== "" && !/[\0\r\n]/.test(j.ship_test) ? j.ship_test : null };
 }
 export const changesTool = (cfg: InstallConfig = installConfig()): string | null => cfg.tool;
 export const changesRoots = (cfg: InstallConfig = installConfig()): string[] => cfg.roots;
@@ -23,16 +23,18 @@ const CH_RE = /^CH-\d{8}-\d+$/;
 const SHA_RE = /^[0-9a-f]{40}$/;
 const TO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const GO_FIELDS = ["owner_ref", "owner_verbatim", "owner_words", "window", "owner_window", "go"];
-/** The only kinds a backend writes with `add` (N3). go, declined, reviewed, reverted, and stage "shipped" are refused. */
+/** The only fields `ens change go` copies from the input go object (the fields go lines in the changes record carry). Any other field is refused. */
+export const GO_LINE_FIELDS: readonly string[] = ["kind", "id", "by", "ts", "sha", "commit", "scope", "evidence", "owner_ref", "owner_verbatim", "owner_words", "window", "finding_ids", "harm_fix", "note", "text", "critic", "condition", "verdict"];
+/** The only kinds a backend writes with `add`. go, declined, reviewed, reverted, and stage "shipped" are refused. */
 const ADD_KINDS = ["record", "switched", "status"];
-/** Variables the caller must not steer changes.mjs with (N5). */
+/** Variables the caller must not steer the changes tool with. */
 const SCRUB = ["ENS_CHANGES", "ENS_LEDGER", "ENS_ALLOCATED", "ENS_INBOX", "ENS_SHIP_WINDOW", "ENS_FINDINGS", "ENS_METRICS", "ENS_CHANGE_MJS", "ENS_CHANGES_TOOL", "ENS_CHANGES_ROOTS", "NODE_OPTIONS"];
 
 export class ChangeRefused extends Error {}
 /** The changes record has no record or go line the route needs: exit 3, as the ship tool does. */
 class ChangeNoRoute extends ChangeRefused {}
 
-export const CHANGE_USAGE = "usage: ens change alloc <to> | add <abs-json-path> | note <abs-file-path> | go <abs-json-path> | ship merge CH-ID BRANCH SHA [--test CMD] | ship revert CH-ID SHA [--test CMD] | check";
+export const CHANGE_USAGE = "usage: ens change alloc <to> | add <abs-json-path> | note <abs-file-path> | go <abs-json-path> | ship merge CH-ID BRANCH SHA | ship revert CH-ID SHA | check";
 
 const real = (p: string): string | null => { try { return fs.realpathSync(p); } catch { return null; } };
 
@@ -74,13 +76,19 @@ export function goRefusal(text: string): string | null {
 }
 
 /** A go line is accepted only for a release that exists in the release ledger: a CmdRelease written by `lead` whose `ch` holds the line's id, whose ts equals the line's owner_ref and is not after now, whose owner_words is non-empty and equals the line's owner_words, not ended and not refused. `by` is never taken from the input: the accepted line carries one ens sets from the verified release. Returns `{ line }` (the text to record) or `{ why }` (the refusal). */
-export function goRelease(text: string, ledgerFile: string, now: number = Date.now()): { line: string } | { why: string } {
+export function goRelease(text: string, ledgerFile: string, now: number = Date.now(), changesFile: string | null = null): { line: string } | { why: string } {
   let rec: unknown;
   try { rec = JSON.parse(text); } catch { return { why: "go record is not valid JSON (one object)" }; }
   if (typeof rec !== "object" || rec === null || Array.isArray(rec)) return { why: "go record must be one JSON object" };
   const o = rec as Record<string, unknown>;
+  for (const k of Object.keys(o)) if (!GO_LINE_FIELDS.includes(k)) return { why: `go record field ${JSON.stringify(k.slice(0, 40))} is not allowed; allowed: ${GO_LINE_FIELDS.join(", ")}` };
   if (o.kind !== "go") return { why: `kind must be "go", got ${JSON.stringify(o.kind)}` };
   if (typeof o.id !== "string" || !CH_RE.test(o.id)) return { why: `id must be a CH id, got ${JSON.stringify(o.id)}` };
+  if (o.sha !== undefined && (typeof o.sha !== "string" || !SHA_RE.test(o.sha))) return { why: "sha must be 40 lowercase hex characters" };
+  if (changesFile !== null) {
+    const b = recordBinding(changesFile, o.id);
+    if (b.shas.size > 0 && !(typeof o.sha === "string" && b.shas.has(o.sha))) return { why: `the record for ${o.id} names the sha(s) ${[...b.shas].join(", ")}; the go sha must be one of them` };
+  }
   if (typeof o.owner_ref !== "string" || !o.owner_ref) return { why: "owner_ref must be the release's ts" };
   if (typeof o.owner_words !== "string" || !o.owner_words) return { why: "owner_words must be the release's owner_words" };
   let ledger: string;
@@ -103,7 +111,7 @@ export function goRelease(text: string, ledgerFile: string, now: number = Date.n
     if (found.end != null && !(Date.parse(String(found.end)) > now)) return { why: `release for ${o.id} ended at ${JSON.stringify(found.end)}` };
     if (typeof found.words !== "string" || !found.words) return { why: `release ${JSON.stringify(o.owner_ref)} for ${o.id} has no owner_words` };
     if (o.owner_words !== found.words || ("owner_verbatim" in o && o.owner_verbatim !== found.words)) return { why: `owner_words does not equal the owner_words of release ${JSON.stringify(o.owner_ref)}` };
-    return { line: JSON.stringify({ ...o, by: `lead release ${o.owner_ref}` }) };
+    return { line: JSON.stringify({ ...Object.fromEntries(GO_LINE_FIELDS.filter((k) => k in o).map((k) => [k, o[k]])), by: `lead release ${o.owner_ref}` }) };
   }
   return { why: sameCh
     ? `owner_ref ${JSON.stringify(o.owner_ref)} does not equal the ts of any lead CmdRelease for ${o.id}`
@@ -111,19 +119,36 @@ export function goRelease(text: string, ledgerFile: string, now: number = Date.n
 }
 
 /** The refusal for a go line, or null (see goRelease). */
-export function goReleaseRefusal(text: string, ledgerFile: string, now: number = Date.now()): string | null {
-  const r = goRelease(text, ledgerFile, now);
+export function goReleaseRefusal(text: string, ledgerFile: string, now: number = Date.now(), changesFile: string | null = null): string | null {
+  const r = goRelease(text, ledgerFile, now, changesFile);
   return "why" in r ? r.why : null;
+}
+
+/** What the changes record's `record` lines for a CH say about the code to ship: the shas (`sha`, `shas`) and the branches (`branch`) they carry. Empty sets mean the record binds nothing. */
+export function recordBinding(changesFile: string, ch: string): { shas: Set<string>; branches: Set<string> } {
+  const shas = new Set<string>(), branches = new Set<string>();
+  let text = "";
+  try { text = fs.readFileSync(changesFile, "utf8"); } catch { return { shas, branches }; }
+  for (const l of text.split("\n")) {
+    if (!l.includes(ch)) continue;
+    let o: Record<string, unknown>;
+    try { o = JSON.parse(l); } catch { continue; }
+    if (o.id !== ch || o.kind !== "record") continue;
+    if (typeof o.sha === "string") shas.add(o.sha);
+    if (Array.isArray(o.shas)) for (const s of o.shas) if (typeof s === "string") shas.add(s);
+    if (typeof o.branch === "string") branches.add(o.branch);
+  }
+  return { shas, branches };
 }
 
 export type Plan = { argv: string[]; input?: string };
 
 /** The exact argv for node (plus stdin text for add/note), or a refusal. */
-export function planChange(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string, roots?: string[], ledger: string | null = null): string[] {
-  return plan(args, env, mjs, roots, ledger).argv;
+export function planChange(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string, roots?: string[], ledger: string | null = null, changesFile: string | null = null): string[] {
+  return plan(args, env, mjs, roots, ledger, changesFile).argv;
 }
 
-export function plan(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string, roots?: string[], ledger: string | null = null): Plan {
+export function plan(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string, roots?: string[], ledger: string | null = null, changesFile: string | null = null): Plan {
   const [sub, ...rest] = args;
   switch (sub) {
     case "alloc":
@@ -135,10 +160,10 @@ export function plan(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: 
     case "add": case "note": case "go": {
       if (rest.length !== 1) throw new ChangeRefused(`${sub} takes one absolute file path`);
       const p = checkPath(rest[0], env, roots);
-      const input = fs.readFileSync(p, "utf8"); // read once (N1): what is checked is what is fed
+      const input = fs.readFileSync(p, "utf8"); // read once: what is checked is what is fed
       if (sub === "go") {
         if (ledger === null) throw new ChangeRefused(notConfigured("release_ledger", "--release-ledger"));
-        const r = goRelease(input, ledger);
+        const r = goRelease(input, ledger, Date.now(), changesFile);
         if ("why" in r) throw new ChangeRefused(r.why);
         return { argv: [mjs, "add", "-"], input: r.line };
       }
@@ -155,19 +180,18 @@ export function plan(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: 
 
 export type ShipPlan = { argv: string[] };
 
-/** The arguments for the ship tool, or a refusal. The changes record must hold a record line for CH-ID and, for merge, a go line for CH-ID whose sha equals SHA. `changesFile` is a test parameter. */
-export function planShip(args: string[], changesFile: string): ShipPlan {
+/** The arguments for the ship tool, or a refusal. The changes record must hold a record line for CH-ID and a go line for CH-ID whose sha equals SHA (merge and revert alike: only a sha that was released can be shipped or reverted). When the record line names a sha or a branch, SHA and BRANCH must match it. `shipTest` is the install's ship_test command, passed on as `--test`; the caller never supplies one. */
+export function planShip(args: string[], changesFile: string, shipTest: string | null = null): ShipPlan {
   const [verb, ...rest] = args;
   if (verb !== "merge" && verb !== "revert") throw new ChangeRefused(`ship takes merge or revert; ${CHANGE_USAGE}`);
   const nPos = verb === "merge" ? 3 : 2;
-  const pos = rest.slice(0, nPos), opt = rest.slice(nPos);
-  if (pos.length !== nPos || !(opt.length === 0 || (opt.length === 2 && opt[0] === "--test"))) throw new ChangeRefused(`usage: ens change ship ${verb === "merge" ? "merge CH-ID BRANCH SHA" : "revert CH-ID SHA"} [--test CMD]`);
+  const pos = rest;
+  if (pos.length !== nPos) throw new ChangeRefused(`usage: ens change ship ${verb === "merge" ? "merge CH-ID BRANCH SHA" : "revert CH-ID SHA"}`);
   const [ch, branch] = [pos[0], verb === "merge" ? pos[1] : null];
   const sha = pos[nPos - 1];
   if (!CH_RE.test(ch)) throw new ChangeRefused(`CH-ID must look like CH-YYYYMMDD-N, got ${JSON.stringify(ch)}`);
   if (branch !== null && !/^[A-Za-z0-9][A-Za-z0-9._\/-]{0,127}$/.test(branch)) throw new ChangeRefused(`BRANCH must be a plain branch name, got ${JSON.stringify(branch)}`);
   if (!SHA_RE.test(sha)) throw new ChangeRefused(`SHA must be 40 lowercase hex characters, got ${JSON.stringify(sha)}`);
-  if (opt.length === 2 && (opt[1] === "" || opt[1].includes("\0"))) throw new ChangeRefused("--test needs a command");
   let text: string;
   try { text = fs.readFileSync(changesFile, "utf8"); } catch { throw new ChangeNoRoute(`cannot read the changes record ${changesFile}`); }
   let hasRecord = false, hasGo = false;
@@ -180,8 +204,13 @@ export function planShip(args: string[], changesFile: string): ShipPlan {
     if (o.kind === "go" && o.sha === sha) hasGo = true;
   }
   if (!hasRecord) throw new ChangeNoRoute(`no record line for ${ch} in the changes record`);
-  if (verb === "merge" && !hasGo) throw new ChangeNoRoute(`no go line for ${ch} with sha ${sha} in the changes record`);
-  return { argv: [verb, ...pos, ...opt] };
+  if (!hasGo) throw new ChangeNoRoute(`no go line for ${ch} with sha ${sha} in the changes record`);
+  if (verb === "merge") {
+    const b = recordBinding(changesFile, ch);
+    if (b.shas.size > 0 && !b.shas.has(sha)) throw new ChangeRefused(`the record for ${ch} names the sha(s) ${[...b.shas].join(", ")}; ${sha} is not one of them`);
+    if (b.branches.size > 0 && !b.branches.has(branch as string)) throw new ChangeRefused(`the record for ${ch} names the branch ${[...b.branches].join(", ")}; ${JSON.stringify(branch)} is not it`);
+  }
+  return { argv: [verb, ...pos, ...(shipTest === null ? [] : ["--test", shipTest])] };
 }
 
 /** Ship a change: check the args and the go route, run the install's ship tool with exactly those args, pass its stdout through, return its exit code. */
@@ -189,7 +218,7 @@ export function runShip(args: string[], env: NodeJS.ProcessEnv = process.env, cf
   if (cfg.shipTool === null) { process.stderr.write(`${notConfigured("ship_tool", "--ship-tool", "ens change ship")}\n`); return 3; }
   if (cfg.changesFile === null) { process.stderr.write(`${notConfigured("changes_file", "--changes-file", "ens change ship")}\n`); return 3; }
   let p: ShipPlan;
-  try { p = planShip(args, cfg.changesFile); } catch (e) {
+  try { p = planShip(args, cfg.changesFile, cfg.shipTest); } catch (e) {
     if (e instanceof ChangeNoRoute) { process.stderr.write(`ens: change ship: ${e.message}\n`); return 3; }
     if (e instanceof ChangeRefused) { process.stderr.write(`ens: change ship: ${e.message}\n`); return 2; }
     throw e;
@@ -199,7 +228,7 @@ export function runShip(args: string[], env: NodeJS.ProcessEnv = process.env, cf
   return r.status ?? 1;
 }
 
-/** The caller's env without the variables that steer changes.mjs (N5). `extra` is a test parameter. */
+/** The caller's env without the variables that steer the changes tool. `extra` is a test parameter. */
 export function childEnv(env: NodeJS.ProcessEnv, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const e: NodeJS.ProcessEnv = { ...env };
   for (const k of SCRUB) delete e[k];
@@ -207,12 +236,13 @@ export function childEnv(env: NodeJS.ProcessEnv, extra: Record<string, string> =
 }
 
 /** Run it: node + argv array, no shell; stdout/stderr pass through; returns the exit code. `mjs`, `extraEnv` and `roots` are test parameters; roots default to the install config's. */
-export function runChange(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string | null = changesTool(), extraEnv: Record<string, string> = {}, roots?: string[], ledger: string | null = installConfig().releaseLedger): number {
+export function runChange(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string | null = changesTool(), extraEnv: Record<string, string> = {}, roots?: string[], ledger: string | null = installConfig().releaseLedger, changesFile: string | null = installConfig().changesFile): number {
   if (args[0] === "ship") return runShip(args.slice(1), env);
   if (args[0] === "go" && ledger === null) { process.stderr.write(`${notConfigured("release_ledger", "--release-ledger")}\n`); return 3; }
+  if (args[0] === "go" && changesFile === null) { process.stderr.write(`${notConfigured("changes_file", "--changes-file")}\n`); return 3; }
   if (mjs === null) { process.stderr.write(`${NOT_CONFIGURED}\n`); return 3; }
   let p: Plan;
-  try { p = plan(args, env, mjs, roots ?? changesRoots(), ledger); } catch (e) {
+  try { p = plan(args, env, mjs, roots ?? changesRoots(), ledger, changesFile); } catch (e) {
     if (e instanceof ChangeRefused) { process.stderr.write(`ens: change: ${e.message}\n`); return 2; }
     throw e;
   }
