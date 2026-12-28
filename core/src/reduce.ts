@@ -5,7 +5,7 @@ import type { Obj } from "./events.ts";
 type Dict<T> = { [k: string]: T };
 const dict = <T>(): Dict<T> => Object.create(null);
 
-/** The Paseo uuid of a goal owner: the typed `agent_id`; legacy fallback (G8/G12 lines 5212-5213): the first full, word-bounded uuid written in `note`. */
+/** The Paseo uuid of a goal owner: the typed `agent_id`; legacy fallback for older lines without it: the first full, word-bounded uuid written in `note`. */
 function ownerUuid(d: Record<string, unknown>): { agent_id?: string } {
   const id = typeof d.agent_id === "string" ? d.agent_id : typeof d.note === "string" ? d.note.match(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i)?.[0] : undefined;
   return id ? { agent_id: id } : {};
