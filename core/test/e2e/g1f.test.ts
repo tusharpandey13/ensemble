@@ -28,10 +28,10 @@ describe("g1f runner", { skip }, () => {
   for (const runner of ["owner", "job", "sitting", "backend"]) {
     it(`runner ${runner}: free-text agent, no UUID warning, no seal, shown on state.runs`, () => {
       const dir = setup("warn", false);
-      const r = start(dir, { agent: "mac-job ssdprobe-g4", runner });
+      const r = start(dir, { agent: "job-runner ssdprobe-g4", runner });
       assert.equal(r.code, 0, r.err);
       assert.ok(!uuidWarn(r.err), r.err);
-      const e = append(dir, "RunEnded", { task: "G1.T1", run: "r1", status: "done", agent: "mac-job ssdprobe-g4" });
+      const e = append(dir, "RunEnded", { task: "G1.T1", run: "r1", status: "done", agent: "job-runner ssdprobe-g4" });
       assert.equal(e.code, 0, e.err);
       assert.ok(!uuidWarn(e.err), e.err);
       assert.equal(JSON.parse(ens(dir, ["state", "--json"]).out).runs["G1.T1/r1"].runner, runner);
@@ -98,7 +98,7 @@ describe("g1f seal needs an agent run of a scoped class", { skip }, () => {
   it("an owner run (even of the scoped class) needs no seal", () => {
     const dir = setup("enforce", true);
     assert.equal(start(dir, { agent: "backend", runner: "owner", task_class: "review", model: MODEL }).code, 0);
-    assert.equal(start(dir, { agent: "mac-job x", runner: "job" }, "G1.T2").code, 0);
+    assert.equal(start(dir, { agent: "job-runner x", runner: "job" }, "G1.T2").code, 0);
   });
   it("an agent run with no task_class: warns in warn mode (written), rejected in enforce mode", () => {
     const w = setup("warn", true);

@@ -1,4 +1,4 @@
-// A reference simulator of the delivery rules in WAKE-GATE-SPEC §2.6, run over the walk's per-step open sets.
+// A reference simulator of the delivery rules in the Wakes section of core/SPEC.md, run over the walk's per-step open sets.
 // It is not the paseo-pipeline module: it exists so volume (§5.3) and the reminder/escalation behaviour can be scored from a replay.
 // Rules modelled: level-triggered send of every key not yet sent, one batch per target per step, one wake in flight per target
 // (cleared by a ledger line from that role, or after 10 min), one reminder 30 min after the send, one leader line 30 min after that,

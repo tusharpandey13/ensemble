@@ -113,7 +113,7 @@ describe("l4 TaskStarted rule", { skip }, () => {
   it("a non-agent runner is never limited", () => {
     const dir = setup("enforce");
     for (const [i, runner] of ["owner", "job", "sitting", "backend"].entries()) {
-      const r = append(dir, "TaskStarted", { task: `G1.T${i + 1}`, run: "r1", agent: "mac-job x", runner, task_class: "build", model: OPUS });
+      const r = append(dir, "TaskStarted", { task: `G1.T${i + 1}`, run: "r1", agent: "job-runner x", runner, task_class: "build", model: OPUS });
       assert.equal(r.code, 0, r.err);
     }
   });
@@ -247,7 +247,7 @@ describe("l4 ens report models", { skip }, () => {
     S(240, "G1.T6", "r1", "review", OPUS), E(239, "G1.T6", "r1", "done"),
     S(230, "G1.T7", "r1", "fix", HAIKU), E(229, "G1.T7", "r1", "needs_owner"),
     S(220, "G1.T8", "r1", "build", SONNET),
-    S(210, "G1.T9", "r1", "build", OPUS, { runner: "job", agent: "mac-job x" }), E(209, "G1.T9", "r1", "done"),
+    S(210, "G1.T9", "r1", "build", OPUS, { runner: "job", agent: "job-runner x" }), E(209, "G1.T9", "r1", "done"),
   ], "l4-report");
   const rows = (dir: string, extra: string[] = []) => JSON.parse(ens(dir, ["report", "models", "--json", ...extra]).out) as { since: string | null; runs: number; rows: any[] };
   const cell = (r: { rows: any[] }, cls: string, fam: string) => r.rows.find((x) => x.task_class === cls && x.family === fam);

@@ -60,7 +60,7 @@ describe("l4b agent runs state class and model", { skip }, () => {
   it("a non-agent runner is exempt, even under enforce", () => {
     const dir = setup("enforce");
     for (const [i, runner] of ["owner", "job", "sitting", "backend"].entries()) {
-      const r = append(dir, "TaskStarted", { task: `G1.T${i + 1}`, run: "r1", agent: "mac-job x", runner });
+      const r = append(dir, "TaskStarted", { task: `G1.T${i + 1}`, run: "r1", agent: "job-runner x", runner });
       assert.equal(r.code, 0, r.err);
     }
   });

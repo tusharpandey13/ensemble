@@ -1,4 +1,4 @@
-// Writes the 24 injected cases of WAKE-GATE-SPEC section 5.2 to ./injected/NN-name/{case.json,ledger.jsonl[,ledger2.jsonl]}.
+// Writes the 24 injected cases of the Wakes section of core/SPEC.md to ./injected/NN-name/{case.json,ledger.jsonl[,ledger2.jsonl]}.
 //   node gen-injected.ts [outDir]
 // The output is data: a language-neutral fixture set (a ledger, the steps to expose, the agent statuses, the expected reasons).
 // Run injected.ts to check them against `ens wakes`. Deterministic: fixed times, no clock reads.
@@ -209,11 +209,11 @@ add({ id: 20, name: "daemon-restart", title: "Daemon restart with a queued wake:
 }
 
 // 22. Mac-parked worker.
-add({ id: 22, name: "mac-parked-worker", title: "A worker with a live mac-job process and Paseo status idle gives no run-finished (the module reports it as running)", level: "core",
-  module_only: ["the /proc test for a live mac-job process that reports 'running' is the module's (idle_watch.py mac_waiters)"],
+add({ id: 22, name: "job-runner-parked-worker", title: "A worker with a live job-runner process and Paseo status idle gives no run-finished (the module reports it as running)", level: "core",
+  module_only: ["the /proc test for a live job-runner process that reports 'running' is the module's (the job-runner waiter check)"],
   steps: [
     { label: "idle", now: 30, agents: { [AG]: "idle" }, expect: { wakes: [{ kind: "run-finished", to: "backend:G1" }] } },
-    { label: "mac-parked", now: 31, agents: { [AG]: "running" }, expect: { wakes: [] } },
+    { label: "job-runner-parked", now: 31, agents: { [AG]: "running" }, expect: { wakes: [] } },
   ] }, [goal(0, "G1"), task(1, "G1.A"), start(2, "G1.A", "r1", AG)]);
 
 // 23. Capacity park.

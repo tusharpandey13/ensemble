@@ -97,7 +97,7 @@ describe("reason kinds", () => {
     assert.deepEqual(run(owned).wakes.filter((x) => x.kind === "cmd").map((x) => x.to), ["backend:G1", "backend:G1", "backend:G1", "backend:G1", "unrouted"]);
   });
 
-  test("run-finished: an open run whose agent the caller reports gone; mac-job waiters report running", () => {
+  test("run-finished: an open run whose agent the caller reports gone; job-runner waiters report running", () => {
     const lines = [goal, task, L(T(10), "TaskStarted", { task: "G1.A", run: "r1", agent: UUID_A })];
     assert.deepEqual(kinds(lines), [], "no agent statuses: nothing opens");
     assert.deepEqual(kinds(lines, {}, { [UUID_A]: "running" }), []);

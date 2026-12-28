@@ -1,4 +1,4 @@
-// Replay a ledger through `ens wakes` and score it against WAKE-GATE-SPEC section 5.
+// Replay a ledger through `ens wakes` and score it against the Wakes section of core/SPEC.md.
 //   node replay.ts --core <dir holding ens.ts> --ledger <file> --name <label> [--incidents <json>] [--grid 1] [--jobs 4] [--limit N]
 // Prints JSON lines on stdout: {"t":"key",...} per reason, then one {"t":"result",...}. Read-only on the ledger. No clock reads.
 import * as fs from "node:fs";

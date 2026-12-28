@@ -1,4 +1,4 @@
-// shadow-report: the code's first cut of the wake gate's shadow classification (WAKE-GATE-SPEC r2, 6.1 items 4-5, 6.3).
+// shadow-report: the code's first cut of the wake gate's shadow classification (see the Wakes section of core/SPEC.md).
 //   node core/tools/shadow-report.ts --log <wake.log> --ledger <ledger.jsonl> [--since <ISO>] [--now <ISO>] [--ledger-id <ENS_DIR>] [--core <dir holding ens.ts>] [--json]
 // Read-only: the log and the ledger are only read; prefixes of the ledger go to fresh temp directories, which are removed at the end.
 // Not part of the `ens` CLI. It re-runs `ens wakes --now` on ledger prefixes (the replay harness's runner).
@@ -242,7 +242,7 @@ export async function buildReport(o: { log: string; ledger: string; since?: stri
 
 export function markdown(r: Report): string {
   const out: string[] = [];
-  out.push(`# Wake gate shadow report`, "", `Now ${r.now}${r.since ? `, since ${r.since}` : ""}. Spec: WAKE-GATE-SPEC §6.1 items 4-5, §6.3.`, "");
+  out.push(`# Wake gate shadow report`, "", `Now ${r.now}${r.since ? `, since ${r.since}` : ""}. Spec: the Wakes section of core/SPEC.md.`, "");
   out.push(`## Classes`, "", "| Class | Keys |", "|---|---|");
   for (const c of ["agree", "agent-wrong", "parked", "code-wrong", "ambiguous", "pending"]) out.push(`| ${c} | ${r.counts[c]} |`);
   out.push("", `**Keys classed: ${r.classed} of ${r.needed} needed** (${r.enough ? "enough" : "not enough yet"}). Pending keys, still open under ${OPEN_CLASS_MIN} min, are not counted. Total keys in the log: ${r.keys}.`);
