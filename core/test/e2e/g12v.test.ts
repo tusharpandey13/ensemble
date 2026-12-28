@@ -152,7 +152,7 @@ describe("g12v lineage show and requests", { skip }, () => {
     assert.deepEqual(json(ens(d, ["lineage", "requests", "--since", String(all[1].line), "--json"])), []);
   });
 
-  it("requests on a 10k-line ledger stays cheap", { skip: process.env.ENS_PERF_TESTS === "1" ? false : "set ENS_PERF_TESTS=1 to run timing budget tests" }, () => {
+  it("requests on a 10k-line ledger stays cheap", () => {
     const d = ledger();
     const lines: string[] = [];
     for (let i = 0; i < 10000; i++) lines.push(JSON.stringify({ ts: "2026-12-19T09:00:00+05:30", by: "backend", ev: "Note", d: { kind: "k", text: `filler ${i}` }, v: 1 }));
@@ -163,7 +163,7 @@ describe("g12v lineage show and requests", { skip }, () => {
     assert.equal(json(r).length, 1);
     const runs = [1, 2, 3].map(() => ens(d, ["lineage", "requests", "--json"]).ms);
     console.log(`# lineage requests on ${readLedger(d).length} lines: ${runs.join(", ")} ms (process start included)`);
-    assert.ok(Math.min(...runs) < 2000, `too slow: ${runs}`);
+    if (process.env.ENS_PERF_TESTS === "1") assert.ok(Math.min(...runs) < 2000, `too slow: ${runs}`);
   });
 });
 

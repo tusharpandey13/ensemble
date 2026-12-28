@@ -191,7 +191,7 @@ describe("ens digest", { skip }, () => {
     assert.deepEqual(snap(), before);
   });
 
-  it("is quick on a 100 000-line ledger with the cursor near the end", { skip: process.env.ENS_PERF_TESTS === "1" ? false : "set ENS_PERF_TESTS=1 to run timing budget tests" }, () => {
+  it("is quick on a 100 000-line ledger with the cursor near the end", () => {
     const lines: string[] = [];
     for (let i = 0; i < 100000; i++) lines.push(L(i, "TaskStarted", { task: `G1.T${i % 50}`, run: "r1" }));
     const { d } = mk(lines);
@@ -201,6 +201,6 @@ describe("ens digest", { skip }, () => {
     assert.equal(r.code, 0);
     assert.equal(JSON.parse(r.out).new, 10);
     // spawnSync wall time includes node start-up; the budget is generous for a loaded runner.
-    assert.ok(r.ms < 3000, `took ${r.ms} ms (parent cpu ${process.cpuUsage(t0).user / 1000} ms)`);
+    if (process.env.ENS_PERF_TESTS === "1") assert.ok(r.ms < 3000, `took ${r.ms} ms (parent cpu ${process.cpuUsage(t0).user / 1000} ms)`);
   });
 });

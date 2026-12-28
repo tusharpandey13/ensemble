@@ -109,12 +109,12 @@ test("describeWait", () => {
   assert.equal(describeWait("txt"), "?txt");
 });
 
-test("scale: 100000 lines check quickly", { skip: process.env.ENS_PERF_TESTS === "1" ? false : "set ENS_PERF_TESTS=1 to run timing budget tests" }, () => {
+test("scale: 100000 lines check quickly", () => {
   const lines: string[] = [];
   for (let i = 0; i < 100000; i++) lines.push(L(T(9), "Note", { kind: "k", i }));
   const t0 = Date.now();
   check(reduce(lines), { now: T(12) });
-  assert.ok(Date.now() - t0 < 2000, `took ${Date.now() - t0} ms`);
+  if (process.env.ENS_PERF_TESTS === "1") assert.ok(Date.now() - t0 < 2000, `took ${Date.now() - t0} ms`);
 });
 
 test("stalled-goal: open goal with nothing moving and no open owner item", () => {
