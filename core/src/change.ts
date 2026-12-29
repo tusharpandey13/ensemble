@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { criticMismatch } from "./critic.ts";
+import { criticMismatch, parseCriticLine } from "./critic.ts";
 import { LedgerError, readConfig, reviewRecordingMode } from "./ledger.ts";
 import type { PrioMode } from "./ledger.ts";
 
@@ -213,8 +213,14 @@ export function plan(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: 
           let cp: string;
           try { cp = checkPath(go.critic, env, roots); } catch (e) { throw new ChangeNoRoute(`critic file: ${(e as Error).message}`); }
           const first = fs.readFileSync(cp, "utf8").split("\n", 1)[0];
-          const why = criticMismatch(first, String(go.id), typeof go.sha === "string" ? go.sha : undefined);
-          if (why) throw new ChangeNoRoute(why);
+          const pc = parseCriticLine(first);
+          if (pc && pc.ch === null && pc.verdict !== "FAIL" && review !== "enforce" && typeof go.sha === "string" && pc.sha === go.sha) {
+            // compat: critic files written before the CH-bound form still clear their own sha, with a warning
+            warnings.push(`review recording: old critic line form "${pc.verdict} <sha>" accepted because the sha matches; write "${pc.verdict} ${String(go.id)} <sha>" (refused under "review_recording":"enforce")`);
+          } else {
+            const why = criticMismatch(first, String(go.id), typeof go.sha === "string" ? go.sha : undefined);
+            if (why) throw new ChangeNoRoute(why);
+          }
         } else if (review !== "off") {
           const msg = `review recording: the go line for ${String(go.id)} has no critic file; give "critic" as the absolute path of a critic result whose first line is "PASS|PASS-WITH-FIXES <CH-id> <sha>"`;
           if (review === "enforce") throw new ChangeNoRoute(msg);

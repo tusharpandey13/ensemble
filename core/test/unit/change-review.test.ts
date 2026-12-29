@@ -60,9 +60,30 @@ test("go: a critic file that names another sha, another CH, FAIL or the old form
     [`PASS ${CH} ${OTHER}\n`, /names sha b+, the go line has a+/],
     [`PASS CH-20990101-7 ${SHA}\n`, /names CH-20990101-7/],
     [`FAIL ${CH} ${SHA}\n`, /FAIL/],
-    [`PASS ${SHA}\n`, /names no CH/],
+    [`PASS ${OTHER}\n`, /names no CH/],
   ];
   for (const [text, re] of cases) assert.throws(() => goPlan(goLine({ critic: file("c-bad.txt", text) }), "warn"), refusedWith(re), text);
+});
+
+test("go: old critic line form with the go line's sha: one warning under warn and off, refused under enforce", () => {
+  for (const mode of ["warn", "off", undefined] as const) {
+    for (const v of ["PASS", "PASS-WITH-FIXES"]) {
+      const p = goPlan(goLine({ critic: file("c-old.txt", `${v} ${SHA}\nbody\n`) }), mode);
+      assert.equal(p.warnings!.length, 1, `${mode} ${v}`);
+      assert.match(p.warnings![0], /^review recording: old critic line form/);
+    }
+  }
+  assert.throws(() => goPlan(goLine({ critic: file("c-old.txt", `PASS ${SHA}\n`) }), "enforce"), refusedWith(/names no CH/));
+});
+
+test("go: old critic line form still refused for FAIL, another sha, a wrong CH or an unparsable line", () => {
+  const cases: [string, RegExp][] = [
+    [`FAIL ${SHA}\n`, /names no CH/],
+    [`PASS ${OTHER}\n`, /names no CH/],
+    [`PASS CH-20990101-7 ${SHA}\n`, /names CH-20990101-7/],
+    [`PASS ${SHA.slice(1)}\n`, /first line must be/],
+  ];
+  for (const mode of ["warn", "off"] as const) for (const [text, re] of cases) assert.throws(() => goPlan(goLine({ critic: file("c-oldbad.txt", text) }), mode), refusedWith(re), `${mode} ${text}`);
 });
 
 test("go: no critic file: a warning under warn (the default), a refusal under enforce, nothing under off", () => {
