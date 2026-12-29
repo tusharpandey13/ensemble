@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `ens change` now passes the install's `changes_file` and `release_ledger` to the changes tool as `ENS_CHANGES` and `ENS_LEDGER`. Before, the tool wrote its own default file whatever the install said, so a test or shadow run on a copy could still write the real records. An `ENS_CHANGES` or `ENS_LEDGER` set in the caller's environment wins over the install values (point both at copies for a shadow run).
+
 - New `bootstrap/drift-check.sh --target DIR [--overlay DIR] [--ref TAG|SHA] [--repo PATH]`: compares an install with a release (default: the tag `v<VERSION>`) by content and file mode, never writes to the target, and prints one JSON line `{"ts","target","ref","overlay","drift","files","count"}` (up to 50 paths). Exit 0 no drift, 1 drift, 2 usage or error.
 
 - New `ens handoff <agent-id|role|goal> [--max-bytes N] [--now <time>] [--json]` (read-only): a seat handoff from the ledger alone, in eight sections that read `none` when empty (goals owned, open runs, typed waits, open owner items, open Owed rows, pending commands, last 10 decisions and defaults, rework-loop families). Rows are cleaned and fenced like the seat seed; the output is at most 8 KiB by default, cuts the least important rows first and names each cut. An unknown agent is exit 2. The ens-backend skill now says to write this output at the top of the handoff file instead of hand-writing state.

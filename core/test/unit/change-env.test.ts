@@ -1,0 +1,57 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { runChange } from "../../src/change.ts";
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chenv-"));
+const TS = "2025-01-01T11:35:23+00:00";
+const ledger = path.join(dir, "ledger.jsonl");
+fs.writeFileSync(ledger, JSON.stringify({ ts: TS, by: "lead", ev: "CmdRelease", d: { owner_words: "go", scope: "y", ch: ["CH-20990101-6"] } }) + "\n");
+const goFile = path.join(dir, "go.json");
+fs.writeFileSync(goFile, JSON.stringify({ kind: "go", id: "CH-20990101-6", owner_ref: TS, owner_words: "go" }));
+
+// A fake changes tool: records the two env vars it sees and appends its stdin to the file ENS_CHANGES names.
+const rec = path.join(dir, "seen.json");
+const tool = path.join(dir, "fake-changes.mjs");
+fs.writeFileSync(tool, `import fs from "node:fs";
+fs.writeFileSync(${JSON.stringify(rec)}, JSON.stringify({ c: process.env.ENS_CHANGES, l: process.env.ENS_LEDGER }));
+fs.appendFileSync(process.env.ENS_CHANGES, fs.readFileSync(0, "utf8") + "\\n");
+`);
+
+const run = (env: NodeJS.ProcessEnv, changes: string, led: string) => {
+  const w = process.stderr.write.bind(process.stderr);
+  (process.stderr as any).write = () => true;
+  try { return runChange(["go", goFile], env, tool, {}, [dir], led, changes); } finally { process.stderr.write = w; }
+};
+const seen = () => JSON.parse(fs.readFileSync(rec, "utf8"));
+
+test("change: the install's changes_file and release_ledger reach the tool as ENS_CHANGES and ENS_LEDGER", () => {
+  const f = path.join(dir, "install-changes.jsonl");
+  fs.writeFileSync(f, "");
+  assert.equal(run({}, f, ledger), 0);
+  assert.deepEqual(seen(), { c: f, l: ledger });
+  assert.match(fs.readFileSync(f, "utf8"), /CH-20990101-6/);
+});
+
+test("change: an ENS_CHANGES or ENS_LEDGER in ens's own env wins over the install values", () => {
+  const live = path.join(dir, "live-changes.jsonl");
+  const copy = path.join(dir, "copy-changes.jsonl");
+  fs.writeFileSync(live, "");
+  fs.writeFileSync(copy, "");
+  assert.equal(run({ ENS_CHANGES: copy, ENS_LEDGER: ledger }, live, path.join(dir, "no-such-ledger.jsonl")), 0);
+  assert.deepEqual(seen(), { c: copy, l: ledger });
+  assert.match(fs.readFileSync(copy, "utf8"), /CH-20990101-6/);
+});
+
+test("change: a copy-mode run leaves the stand-in live file byte-identical", () => {
+  const live = path.join(dir, "standin-live.jsonl");
+  const copy = path.join(dir, "standin-copy.jsonl");
+  fs.writeFileSync(live, '{"kind":"note"}\n');
+  fs.copyFileSync(live, copy);
+  const before = fs.readFileSync(live);
+  assert.equal(run({ ENS_CHANGES: copy }, live, ledger), 0);
+  assert.ok(fs.readFileSync(live).equals(before));
+  assert.notEqual(fs.readFileSync(copy).length, before.length);
+});

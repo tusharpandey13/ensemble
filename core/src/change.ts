@@ -318,8 +318,12 @@ export function childEnv(env: NodeJS.ProcessEnv, extra: Record<string, string> =
 }
 
 /** Run it: node + argv array, no shell; stdout/stderr pass through; returns the exit code. `mjs`, `extraEnv` and `roots` are test parameters; roots default to the install config's. */
-export function runChange(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string | null = changesTool(), extraEnv: Record<string, string> = {}, roots?: string[], ledger: string | null = installConfig().releaseLedger, changesFile: string | null = installConfig().changesFile): number {
+export function runChange(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string | null = changesTool(), extraEnv: Record<string, string> = {}, roots?: string[], ledger0: string | null = installConfig().releaseLedger, changesFile0: string | null = installConfig().changesFile): number {
   if (args[0] === "ship") return runShip(args.slice(1), env);
+  // The tool writes its own default files unless told; hand it the install's files. An ENS_CHANGES or ENS_LEDGER in ens's own env (a shadow or test run) wins.
+  const ledger = path.isAbsolute(env.ENS_LEDGER ?? "") ? env.ENS_LEDGER! : ledger0;
+  const changesFile = path.isAbsolute(env.ENS_CHANGES ?? "") ? env.ENS_CHANGES! : changesFile0;
+  extraEnv = { ...(changesFile !== null ? { ENS_CHANGES: changesFile } : {}), ...(ledger !== null ? { ENS_LEDGER: ledger } : {}), ...extraEnv };
   if (args[0] === "go" && ledger === null) { process.stderr.write(`${notConfigured("release_ledger", "--release-ledger")}\n`); return 3; }
   if (args[0] === "go" && changesFile === null) { process.stderr.write(`${notConfigured("changes_file", "--changes-file")}\n`); return 3; }
   if (mjs === null) { process.stderr.write(`${NOT_CONFIGURED}\n`); return 3; }
