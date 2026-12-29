@@ -205,6 +205,20 @@ describe("install.sh install config and paths", () => {
     assert.equal(cfg.ship_test, "npm test -- --quiet");
   });
 
+  it("--main-repo and --main-ref are written as main_repo and main_ref; a bad value is refused", () => {
+    const t = tmp("ovl-target");
+    const r = run(["--target", t, "--changes-tool", "/abs/tool.mjs", "--main-repo", "/abs/repo", "--main-ref", "release/1"]);
+    assert.equal(r.code, 0, r.err);
+    const cfg = JSON.parse(fs.readFileSync(path.join(t, "ens-core/ens.install.json"), "utf8"));
+    assert.equal(cfg.main_repo, "/abs/repo");
+    assert.equal(cfg.main_ref, "release/1");
+    const t2 = tmp("ovl-target");
+    for (const args of [["--main-repo", "rel/repo"], ["--main-repo", "/abs/a\nb"], ["--main-repo", "/abs/a\"b"], ["--main-ref", "-x"], ["--main-ref", "a b"], ["--main-ref", "a\nb"], ["--main-ref", "a\"b"]]) {
+      assert.equal(run(["--target", t2, ...args]).code, 2, JSON.stringify(args));
+    }
+    assert.equal(fs.existsSync(path.join(t2, "ens-core")), false);
+  });
+
   it("a control character, quote or backslash in a path or the test command is refused", () => {
     const t = tmp("ovl-target");
     for (const args of [["--changes-tool", "/abs/a\nb"], ["--ship-tool", "/abs/a\tb"], ["--changes-file", "/abs/a\"b"], ["--ship-test", "a\nb"], ["--ship-test", "a\\b"], ["--ship-test", ""]]) {

@@ -2,16 +2,20 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { criticMismatch } from "./critic.ts";
+import { LedgerError, readConfig, reviewRecordingMode } from "./ledger.ts";
+import type { PrioMode } from "./ledger.ts";
 
 /** `ens change alloc <to> | add <json> | note <file> | go <json> | ship merge|revert ... | check`: a fixed, argv-only front for the changes tool. */
 /** The tool path, the allowed roots, the release ledger, the ship tool, the ship test command and the changes file come from `ens.install.json` beside ens.ts, written by the install. The caller's environment never sets them. */
 export const INSTALL_CONFIG = fileURLToPath(new URL("../ens.install.json", import.meta.url));
-export type InstallConfig = { tool: string | null; roots: string[]; releaseLedger: string | null; shipTool: string | null; changesFile: string | null; shipTest: string | null };
+export type InstallConfig = { tool: string | null; roots: string[]; releaseLedger: string | null; shipTool: string | null; changesFile: string | null; shipTest: string | null; mainRepo: string | null; mainRef: string };
+const REF_RE = /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,127}$/;
 export function installConfig(file: string = INSTALL_CONFIG): InstallConfig {
   let j: Record<string, unknown> = {};
   try { const x = JSON.parse(fs.readFileSync(file, "utf8")); if (x && typeof x === "object" && !Array.isArray(x)) j = x; } catch { /* absent or unreadable: not configured */ }
   const abs = (v: unknown): string | null => (typeof v === "string" && path.isAbsolute(v) ? v : null);
-  return { tool: abs(j.changes_tool), roots: Array.isArray(j.changes_roots) ? j.changes_roots.filter((x): x is string => typeof x === "string" && path.isAbsolute(x)) : [], releaseLedger: abs(j.release_ledger), shipTool: abs(j.ship_tool), changesFile: abs(j.changes_file), shipTest: typeof j.ship_test === "string" && j.ship_test !== "" && !/[\0\r\n]/.test(j.ship_test) ? j.ship_test : null };
+  return { tool: abs(j.changes_tool), roots: Array.isArray(j.changes_roots) ? j.changes_roots.filter((x): x is string => typeof x === "string" && path.isAbsolute(x)) : [], releaseLedger: abs(j.release_ledger), shipTool: abs(j.ship_tool), changesFile: abs(j.changes_file), shipTest: typeof j.ship_test === "string" && j.ship_test !== "" && !/[\0\r\n]/.test(j.ship_test) ? j.ship_test : null, mainRepo: abs(j.main_repo), mainRef: typeof j.main_ref === "string" && REF_RE.test(j.main_ref) ? j.main_ref : "main" };
 }
 export const changesTool = (cfg: InstallConfig = installConfig()): string | null => cfg.tool;
 export const changesRoots = (cfg: InstallConfig = installConfig()): string[] => cfg.roots;
@@ -141,15 +145,44 @@ export function recordBinding(changesFile: string, ch: string): { shas: Set<stri
   return { shas, branches };
 }
 
-export type Plan = { argv: string[]; input?: string };
+export type Plan = { argv: string[]; input?: string; warnings?: string[] };
+/** Settings `plan` takes besides the arguments: the ENS_DIR review_recording mode and the install's main repo and ref. */
+export type PlanOpts = { review?: PrioMode; mainRepo?: string | null; mainRef?: string };
+
+/** The 40-hex shas that switched records in a go/add text name (`sha`, `shas`). Accepts one object, an array or JSONL; what is not parseable is left to goRefusal. */
+export function switchedShas(text: string): string[] {
+  const recs: unknown[] = [];
+  try { recs.push(JSON.parse(text)); } catch {
+    for (const l of text.split("\n")) { if (!l.trim()) continue; try { recs.push(JSON.parse(l)); } catch { return []; } }
+  }
+  const out: string[] = [];
+  for (const r of recs.flat()) {
+    if (typeof r !== "object" || r === null) continue;
+    const o = r as Record<string, unknown>;
+    if (o.kind !== "switched") continue;
+    if (typeof o.sha === "string") out.push(o.sha);
+    if (Array.isArray(o.shas)) for (const s of o.shas) if (typeof s === "string") out.push(s);
+  }
+  return out;
+}
+
+/** Is `sha` an ancestor of `ref` in the repo at `repo`? git runs with no shell and without the GIT_* variables of the caller. */
+export function onMain(repo: string, ref: string, sha: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const e = childEnv(env);
+  for (const k of Object.keys(e)) if (k.startsWith("GIT_")) delete e[k];
+  const r = spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", sha, ref], { stdio: "ignore", env: e, shell: false });
+  return r.status === 0;
+}
 
 /** The exact argv for node (plus stdin text for add/note), or a refusal. */
 export function planChange(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string, roots?: string[], ledger: string | null = null, changesFile: string | null = null): string[] {
   return plan(args, env, mjs, roots, ledger, changesFile).argv;
 }
 
-export function plan(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string, roots?: string[], ledger: string | null = null, changesFile: string | null = null): Plan {
+export function plan(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string, roots?: string[], ledger: string | null = null, changesFile: string | null = null, opts: PlanOpts = {}): Plan {
   const [sub, ...rest] = args;
+  const review = opts.review ?? "warn";
+  const warnings: string[] = [];
   switch (sub) {
     case "alloc":
       if (rest.length !== 1 || !TO_RE.test(rest[0])) throw new ChangeRefused(`alloc takes one <to> (letters, digits, . _ -)`);
@@ -165,13 +198,34 @@ export function plan(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: 
         if (ledger === null) throw new ChangeRefused(notConfigured("release_ledger", "--release-ledger"));
         const r = goRelease(input, ledger, Date.now(), changesFile);
         if ("why" in r) throw new ChangeRefused(r.why);
-        return { argv: [mjs, "add", "-"], input: r.line };
+        const go = JSON.parse(r.line) as Record<string, unknown>;
+        if (typeof go.critic === "string" && go.critic.startsWith("/")) {
+          let cp: string;
+          try { cp = checkPath(go.critic, env, roots); } catch (e) { throw new ChangeNoRoute(`critic file: ${(e as Error).message}`); }
+          const first = fs.readFileSync(cp, "utf8").split("\n", 1)[0];
+          const why = criticMismatch(first, String(go.id), typeof go.sha === "string" ? go.sha : undefined);
+          if (why) throw new ChangeNoRoute(why);
+        } else if (review !== "off") {
+          const msg = `review recording: the go line for ${String(go.id)} has no critic file; give "critic" as the absolute path of a critic result whose first line is "PASS|PASS-WITH-FIXES <CH-id> <sha>"`;
+          if (review === "enforce") throw new ChangeNoRoute(msg);
+          warnings.push(`${msg} (the line is recorded; set "review_recording":"enforce" in ens.config.json to refuse it)`);
+        }
+        return { argv: [mjs, "add", "-"], input: r.line, warnings };
       }
       if (sub === "add") {
         const why = goRefusal(input);
         if (why) throw new ChangeRefused(why);
+        const shas = switchedShas(input);
+        if (shas.length > 0) {
+          if (!opts.mainRepo) warnings.push(`main check: no main_repo in ens.install.json, so the switched sha ${shas[0]} was not checked against the main branch (run install.sh --main-repo <path>)`);
+          else for (const s of shas) {
+            const ref = opts.mainRef ?? "main";
+            if (!SHA_RE.test(s)) throw new ChangeNoRoute(`switched sha must be 40 lowercase hex characters, got ${JSON.stringify(s.slice(0, 50))}`);
+            if (!onMain(opts.mainRepo, ref, s, env)) throw new ChangeNoRoute(`the switched sha ${s} is not on ${ref} of the main repo; merge it first`);
+          }
+        }
       }
-      return { argv: [mjs, sub, "-"], input };
+      return { argv: [mjs, sub, "-"], input, warnings };
     }
     default:
       throw new ChangeRefused(sub ? `unknown subcommand ${JSON.stringify(sub)}; ${CHANGE_USAGE}` : CHANGE_USAGE);
@@ -241,11 +295,21 @@ export function runChange(args: string[], env: NodeJS.ProcessEnv = process.env, 
   if (args[0] === "go" && ledger === null) { process.stderr.write(`${notConfigured("release_ledger", "--release-ledger")}\n`); return 3; }
   if (args[0] === "go" && changesFile === null) { process.stderr.write(`${notConfigured("changes_file", "--changes-file")}\n`); return 3; }
   if (mjs === null) { process.stderr.write(`${NOT_CONFIGURED}\n`); return 3; }
+  let review: PrioMode = "warn";
+  if ((args[0] === "go" || args[0] === "add") && env.ENS_DIR) {
+    try { review = reviewRecordingMode(readConfig(env.ENS_DIR)); } catch (e) {
+      if (e instanceof LedgerError) { process.stderr.write(`ens: change: ${e.message}\n`); return 3; }
+      throw e;
+    }
+  }
+  const icfg = installConfig();
   let p: Plan;
-  try { p = plan(args, env, mjs, roots ?? changesRoots(), ledger, changesFile); } catch (e) {
+  try { p = plan(args, env, mjs, roots ?? changesRoots(), ledger, changesFile, { review, mainRepo: icfg.mainRepo, mainRef: icfg.mainRef }); } catch (e) {
+    if (e instanceof ChangeNoRoute) { process.stderr.write(`ens: change: ${e.message}\n`); return 3; }
     if (e instanceof ChangeRefused) { process.stderr.write(`ens: change: ${e.message}\n`); return 2; }
     throw e;
   }
+  for (const w of p.warnings ?? []) process.stderr.write(`ens: warning: ${w}\n`);
   const r = spawnSync(process.execPath, p.argv, { stdio: [p.input === undefined ? "ignore" : "pipe", "inherit", "inherit"], input: p.input, env: childEnv(env, extraEnv), shell: false });
   return r.status ?? 1;
 }

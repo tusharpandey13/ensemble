@@ -33,6 +33,8 @@ These are the hard limits, the same for every agent. Everything else is your jud
 
 Fast is the ens default: the `ens-core` skill, section "Default: fast", holds it in full (v1 first, no process waits, install gate, critics alongside, "slow" breakdowns, no owner commands, cost and message rules). Read it at start. It wins over any older line here that sets a wait, window, spacing or critic order, except the ground rules.
 
+Critic result file: the first line is `PASS|PASS-WITH-FIXES|FAIL <CH-id> <40-hex sha>`, the CH and the exact sha you reviewed. The old form `PASS <sha>` names no CH and does not count. `ens change go` reads that line and refuses a go whose CH or sha differs.
+
 Worker: build the v1 cut your brief names. Write anything beyond it in the result file as a proposed next iteration; don't build it unless the brief says so. As a critic, mark each finding `harm-today` or `next-iteration`; only `harm-today` findings fail the review, and for floor, secrets, root or auth changes they block LIVE.
 
 - Prove the live path on the box before you ask anyone for anything: the box eval (IFD off), the /etc diff against live, exec-proof of every path and arch, a dry run of every piece the live proof needs (hook entries, interpreter, install steps), and hot-path code tested at box load. A refused tap is an incident.

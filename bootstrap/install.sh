@@ -2,6 +2,7 @@
 # Install ens-core (the ens CLI) and the four ens role skills into a skills directory, or check for drift.
 # Usage: install.sh [--check] [--target DIR] [--overlay DIR] [--changes-tool FILE] [--changes-root DIR]...
 #        [--release-ledger FILE] [--ship-tool FILE] [--changes-file FILE] [--ship-test CMD]
+#        [--main-repo DIR] [--main-ref REF]
 #   --target DIR: the skills directory (default: $HOME/.claude/skills)
 #   --overlay DIR: after the public files, copy DIR's tree on top (same layout as the target, for example
 #     ens-core/tool.mjs or ens-backend/SKILL.md; modes kept; every file sits inside a directory) and list
@@ -13,7 +14,8 @@
 #     DIR/ens-core/ens.install.json, the only place `ens change` reads them from. --ship-test CMD writes the
 #     test command `ens change ship` passes to the ship tool. A path or command may hold no quote, backslash
 #     or control character. Giving any of these flags rewrites the whole file: name every key you want to
-#     keep. Without any of these flags an existing ens.install.json is left as it is.
+#     keep. --main-repo DIR (absolute path of the repo that holds the main branch) and --main-ref REF (default
+#     main) make `ens change add` check that a switched sha is on that branch. Without any of these flags an existing ens.install.json is left as it is.
 set -eu
 
 check=0
@@ -24,6 +26,8 @@ rledger=""
 stool=""
 cfile=""
 stest=""
+mrepo=""
+mref=""
 target="${HOME:-}/.claude/skills"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -40,7 +44,13 @@ while [ $# -gt 0 ]; do
       case "$2" in *[\"\\]*|*[[:cntrl:]]*) echo "install.sh: --ship-test: no quote, backslash or control character in the command" >&2; exit 2 ;; esac
       stest="$2"
       shift ;;
-    --changes-tool|--changes-root|--release-ledger|--ship-tool|--changes-file)
+    --main-ref)
+      [ $# -ge 2 ] || { echo "install.sh: --main-ref needs a branch or ref name" >&2; exit 2; }
+      case "$2" in [A-Za-z0-9]*) ;; *) echo "install.sh: --main-ref: must start with a letter or digit" >&2; exit 2 ;; esac
+      case "$2" in *[!A-Za-z0-9._/-]*) echo "install.sh: --main-ref: only letters, digits, . _ / - are allowed" >&2; exit 2 ;; esac
+      mref="$2"
+      shift ;;
+    --changes-tool|--changes-root|--release-ledger|--ship-tool|--changes-file|--main-repo)
       [ $# -ge 2 ] || { echo "install.sh: $1 needs a path" >&2; exit 2; }
       case "$2" in /*) ;; *) echo "install.sh: $1 needs an absolute path" >&2; exit 2 ;; esac
       case "$2" in *[\"\\]*|*[[:cntrl:]]*) echo "install.sh: $1: no quote, backslash or control character in the path" >&2; exit 2 ;; esac
@@ -49,10 +59,11 @@ while [ $# -gt 0 ]; do
         --release-ledger) rledger="$2" ;;
         --ship-tool) stool="$2" ;;
         --changes-file) cfile="$2" ;;
+        --main-repo) mrepo="$2" ;;
         *) roots="${roots:+$roots,}\"$2\"" ;;
       esac
       shift ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) echo "install.sh: unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -176,13 +187,15 @@ else
     rm -f "$dest/OVERLAY"
     build_public "$target"
   fi
-  if [ -n "$tool$roots$rledger$stool$cfile$stest" ]; then
+  if [ -n "$tool$roots$rledger$stool$cfile$stest$mrepo$mref" ]; then
     {
       printf '{"changes_tool":"%s","changes_roots":[%s]' "$tool" "$roots"
       [ -z "$rledger" ] || printf ',"release_ledger":"%s"' "$rledger"
       [ -z "$stool" ] || printf ',"ship_tool":"%s"' "$stool"
       [ -z "$cfile" ] || printf ',"changes_file":"%s"' "$cfile"
       [ -z "$stest" ] || printf ',"ship_test":"%s"' "$stest"
+      [ -z "$mrepo" ] || printf ',"main_repo":"%s"' "$mrepo"
+      [ -z "$mref" ] || printf ',"main_ref":"%s"' "$mref"
       printf '}\n'
     } > "$dest/ens.install.json"
   fi

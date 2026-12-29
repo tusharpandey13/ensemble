@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A critic result file starts with `PASS|PASS-WITH-FIXES|FAIL <CH-id> <40-hex sha>`. `ens change go` reads a go line's `critic` when it is an absolute path and exits 3, naming the mismatch, when the first line is FAIL or names another CH or sha (the old `PASS <sha>` form names no CH and never matches). New `review_recording` in `ens.config.json` (`off`, `warn` default, `enforce`): a go line with no critic file is warned or, under `enforce`, refused.
+- `ens change add` of a `switched` line checks that its sha is an ancestor of `main_ref` (default `main`) in the install's `main_repo`, and exits 3 when it is not. Without `main_repo` it writes the line with one warning. New `install.sh` flags `--main-repo DIR` and `--main-ref REF`.
+- The core tests workflow also runs on pushes to `feat/**` branches.
+
 - Rework loops are bounded. A task family is the task id without trailing lowercase letters after its last digit (`G2.T3b` is in `G2.T3`). `ens check` warns `rework-loop <family> <n> runs, no judge or budget lift` from the 4th run of a family unless a `JudgeChose` on a task of the family, or a `Note {"kind":"budget-lift","task":...,"why":...}`, covers the latest runs; a lift covers 3 more starts. `ens append TaskStarted` warns on such a start, and rejects it (exit 2) under the new `"budget_recording":"enforce"` in `ens.config.json` (`off`, `warn` (default) or `enforce`).
 - The `judge-due` check is retired: `rework-loop` covers it. A `checks_off` entry naming `judge-due` is now an error; remove it.
 
