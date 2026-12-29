@@ -130,6 +130,8 @@ A call that keeps needing a prompt, or a worker's `blocked_by` naming a denied c
 
 Per task; split and follow-up tasks (`G2.T3b` …) count against the original. When one runs out, decide the next step.
 
+Runs are bounded too. A task family is the task id without trailing lowercase letters after its last digit (`G2.T3b` is in `G2.T3`; `.SEAT` tasks are not counted). From the 4th run of a family, `ens append TaskStarted` prints `ens: warning: budget recording: ...` (or refuses with exit 2 under `"budget_recording":"enforce"` in ens.config.json) unless the family has a lift: a `JudgeChose` on a task of the family, or `Note {"kind":"budget-lift","task":"<task of the family>","why":"..."}`. A lift allows 3 more starts; then the family needs another. `ens check` warns `rework-loop <family> <n> runs, no judge or budget lift` for the same case.
+
 | Budget | Counts | Limit |
 |---|---|---|
 | work | runs ending `failed`, `error` or `lost` | 2 |
@@ -140,7 +142,7 @@ Per task; split and follow-up tasks (`G2.T3b` …) count against the original. W
 
 ### Judges
 
-A fresh Opus agent titled `ens judge <task>`, prompt "Use the ens-worker skill as JUDGE" plus a brief: the ledger facts and a menu of options with ids, within scope and budget and off the deny list. Record `JudgeAsked`, then `JudgeChose {"task","choice","why"}` for its choice or yours, and carry it out. `ens check` warns `judge-due` when a task family has 3 runs that did not end clean (or 2 runs ended `fail`) with no `JudgeChose` yet, up to 3 judges per family: ask a judge; record one `JudgeChose {"task","choice","why","followed":true|false}` once the next run shows whether you took its choice.
+A fresh Opus agent titled `ens judge <task>`, prompt "Use the ens-worker skill as JUDGE" plus a brief: the ledger facts and a menu of options with ids, within scope and budget and off the deny list. Record `JudgeAsked`, then `JudgeChose {"task","choice","why"}` for its choice or yours, and carry it out. `ens check` warns `rework-loop` when a family reaches its 4th run with no judge or budget lift (see Budgets): ask a judge, or lift the budget with a reason. Record one `JudgeChose {"task","choice","why","followed":true|false}` once the next run shows whether you took its choice.
 
 ### Owner items and sittings
 

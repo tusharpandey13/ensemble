@@ -8,6 +8,7 @@ import type { Cursor } from "./src/digest.ts";
 import { isSeat, reduce } from "./src/reduce.ts";
 import type { Run, State } from "./src/reduce.ts";
 import { check, filesToStat, needsPins } from "./src/check.ts";
+import { LIFT_RUNS, startOverBudget } from "./src/budget.ts";
 import type { Facts } from "./src/check.ts";
 import { board } from "./src/board.ts";
 import { busEvents, parseSend } from "./src/bus.ts";
@@ -22,7 +23,7 @@ import { seats } from "./src/wakes.ts";
 import { loadTree, neglectOverrides } from "./src/tree.ts";
 import type { Tree } from "./src/tree.ts";
 import { inGoalTree, ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
-import { AppendRefused, LedgerError, logRefusal, NothingToWrite, appendLine, readConfinedText, readLineageLog, readResultFile, saveLineageCursor, confined, hashConfined, initLedger, ignoreAnchor, anchorNote, readActiveText, readCostState, readFloors, nowIso, parseNow, prioMode, modelMode, cardsMode, classRecordingMode, retiresRecordingMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
+import { AppendRefused, LedgerError, logRefusal, NothingToWrite, appendLine, readConfinedText, readLineageLog, readResultFile, saveLineageCursor, confined, hashConfined, initLedger, ignoreAnchor, anchorNote, readActiveText, readCostState, readFloors, nowIso, parseNow, prioMode, modelMode, cardsMode, classRecordingMode, retiresRecordingMode, budgetRecordingMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
 import type { SeatHandoff as SeatHandoffArg } from "./src/lineage.ts";
 import { redactSecrets } from "./src/secrets.ts";
 import { runChange } from "./src/change.ts";
@@ -309,6 +310,16 @@ function main(argv: string[]): number {
           const breach = modelPolicyBreach({ task: String(d.task), run: String(d.run), cls: d.task_class, model: d.model, runner: d.runner, reason: d.model_reason, sealReason: seal?.model_reason, runs: Object.values(reduce(readLines(dir)).runs), seals: all });
           if (breach && mm === "enforce") return reject(breach);
           if (breach) process.stderr.write(`ens: warning: ${breach}${policyHint(mm)}\n`);
+        }
+        const brm = budgetRecordingMode(cfg);
+        if (brm !== "off" && typeof d.task === "string" && typeof d.run === "string" && !isSeat({ runner: typeof d.runner === "string" ? d.runner : undefined })) {
+          const over = startOverBudget(reduce(readLines(dir)), d.task, d.run);
+          if (over) {
+            const how = `append a JudgeChose for a task of ${over.family}, or a Note {"kind":"budget-lift","task":"${over.family}","why":"..."}; a lift allows ${LIFT_RUNS} more starts`;
+            const msg = `budget recording: ${d.task}/${d.run} would be run ${over.runs} of family ${over.family} with no judge or budget lift; ${how}`;
+            if (brm === "enforce") return reject(msg);
+            process.stderr.write(`ens: warning: ${msg} (the line is written; set "budget_recording":"enforce" in ens.config.json to reject it)\n`);
+          }
         }
         const crm = classRecordingMode(cfg);
         if (crm !== "off") {

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Rework loops are bounded. A task family is the task id without trailing lowercase letters after its last digit (`G2.T3b` is in `G2.T3`). `ens check` warns `rework-loop <family> <n> runs, no judge or budget lift` from the 4th run of a family unless a `JudgeChose` on a task of the family, or a `Note {"kind":"budget-lift","task":...,"why":...}`, covers the latest runs; a lift covers 3 more starts. `ens append TaskStarted` warns on such a start, and rejects it (exit 2) under the new `"budget_recording":"enforce"` in `ens.config.json` (`off`, `warn` (default) or `enforce`).
+- The `judge-due` check is retired: `rework-loop` covers it. A `checks_off` entry naming `judge-due` is now an error; remove it.
+
 ## 0.2.0 (2026-12-29)
 
 - `install.sh --overlay DIR` installs the public files, then copies DIR's tree on top (adds or replaces files, modes kept) and writes `ens-core/OVERLAY`, a manifest of each overlay file with its sha256 and `added` or `replaced`. `install.sh --check --overlay DIR` reports drift against the tag plus the overlay and exits 1, naming each file. Symlinks and the installer's own files in an overlay are refused. The core tests workflow now also runs on changes under `bootstrap/`.
