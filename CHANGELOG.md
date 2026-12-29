@@ -12,6 +12,7 @@
 - The core tests workflow also runs on pushes to `feat/**` branches.
 
 - Rework loops are bounded. A task family is the task id without trailing lowercase letters after its last digit (`G2.T3b` is in `G2.T3`). `ens check` warns `rework-loop <family> <n> runs, no judge or budget lift` from the 4th run of a family unless a `JudgeChose` on a task of the family, or a `Note {"kind":"budget-lift","task":...,"why":...}`, covers the latest runs; a lift covers 3 more starts. `ens append TaskStarted` warns on such a start, and rejects it (exit 2) under the new `"budget_recording":"enforce"` in `ens.config.json` (`off`, `warn` (default) or `enforce`).
+- The `idle-with-work` and `stalled-goal` checks are retired: `ens check` and `ens board` no longer report them, and a delivery program wakes the seat or alarms instead. Both names stay in the retired list, so an existing `checks_off` naming them still loads, with one warning each.
 - The `judge-due` check is retired: `rework-loop` covers it. A `checks_off` entry naming `judge-due` is accepted with one warning that the check is retired; remove it. Unknown names are still an error.
 
 ## 0.2.0 (2026-12-29)
