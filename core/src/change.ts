@@ -80,8 +80,8 @@ export function goRefusal(text: string): string | null {
   return null;
 }
 
-/** A go line is accepted only for a release that exists in the release ledger: a CmdRelease written by `lead` whose `ch` holds the line's id, whose ts equals the line's owner_ref and is not after now, whose owner_words is non-empty and, when the line carries owner_words, equals it (a line without owner_words is accepted with a warning, refused under review_recording enforce), not ended and not refused. `by` is never taken from the input: the accepted line carries one ens sets from the verified release. Returns `{ line }` (the text to record) or `{ why }` (the refusal). */
-export function goRelease(text: string, ledgerFile: string, now: number = Date.now(), changesFile: string | null = null, review: PrioMode = "warn"): { line: string; warnings?: string[] } | { why: string } {
+/** A go line is accepted only for a release that exists in the release ledger: a CmdRelease written by `lead` whose `ch` holds the line's id, whose ts equals the line's owner_ref and is not after now, whose owner_words is non-empty and equals the line's owner_words, not ended and not refused. `by` is never taken from the input: the accepted line carries one ens sets from the verified release. Returns `{ line }` (the text to record) or `{ why }` (the refusal). */
+export function goRelease(text: string, ledgerFile: string, now: number = Date.now(), changesFile: string | null = null): { line: string } | { why: string } {
   let rec: unknown;
   try { rec = JSON.parse(text); } catch { return { why: "go record is not valid JSON (one object)" }; }
   if (typeof rec !== "object" || rec === null || Array.isArray(rec)) return { why: "go record must be one JSON object" };
@@ -95,14 +95,7 @@ export function goRelease(text: string, ledgerFile: string, now: number = Date.n
     if (b.shas.size > 0 && !(typeof o.sha === "string" && b.shas.has(o.sha))) return { why: `the record for ${o.id} names the sha(s) ${[...b.shas].join(", ")}; the go sha must be one of them` };
   }
   if (typeof o.owner_ref !== "string" || !o.owner_ref) return { why: "owner_ref must be the release's ts" };
-  const hasWords = o.owner_words !== undefined;
-  if (hasWords && (typeof o.owner_words !== "string" || !o.owner_words)) return { why: "owner_words must be the release's owner_words" };
-  const warnings: string[] = [];
-  if (!hasWords) {
-    const msg = `review recording: go line has no owner_words; copy the release's owner_words exactly into the go line (refused under "review_recording":"enforce")`;
-    if (review === "enforce") return { why: "owner_words must be the release's owner_words (review_recording is enforce)" };
-    warnings.push(msg);
-  }
+  if (typeof o.owner_words !== "string" || !o.owner_words) return { why: "owner_words must be the release's owner_words" };
   let ledger: string;
   try { ledger = fs.readFileSync(ledgerFile, "utf8"); } catch { return { why: `cannot read the release ledger ${ledgerFile}` }; }
   let sameCh = false;
@@ -122,8 +115,8 @@ export function goRelease(text: string, ledgerFile: string, now: number = Date.n
     if (!(Date.parse(o.owner_ref) <= now)) return { why: `release ${JSON.stringify(o.owner_ref)} for ${o.id} is dated after now` };
     if (found.end != null && !(Date.parse(String(found.end)) > now)) return { why: `release for ${o.id} ended at ${JSON.stringify(found.end)}` };
     if (typeof found.words !== "string" || !found.words) return { why: `release ${JSON.stringify(o.owner_ref)} for ${o.id} has no owner_words` };
-    if ((hasWords && o.owner_words !== found.words) || ("owner_verbatim" in o && o.owner_verbatim !== found.words)) return { why: `owner_words does not equal the owner_words of release ${JSON.stringify(o.owner_ref)}` };
-    return { line: JSON.stringify({ ...Object.fromEntries(GO_LINE_FIELDS.filter((k) => k in o).map((k) => [k, o[k]])), by: `lead release ${o.owner_ref}` }), warnings };
+    if (o.owner_words !== found.words || ("owner_verbatim" in o && o.owner_verbatim !== found.words)) return { why: `owner_words does not equal the owner_words of release ${JSON.stringify(o.owner_ref)}` };
+    return { line: JSON.stringify({ ...Object.fromEntries(GO_LINE_FIELDS.filter((k) => k in o).map((k) => [k, o[k]])), by: `lead release ${o.owner_ref}` }) };
   }
   return { why: sameCh
     ? `owner_ref ${JSON.stringify(o.owner_ref)} does not equal the ts of any lead CmdRelease for ${o.id}`
@@ -213,9 +206,8 @@ export function plan(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: 
       const input = fs.readFileSync(p, "utf8"); // read once: what is checked is what is fed
       if (sub === "go") {
         if (ledger === null) throw new ChangeRefused(notConfigured("release_ledger", "--release-ledger"));
-        const r = goRelease(input, ledger, Date.now(), changesFile, review);
+        const r = goRelease(input, ledger, Date.now(), changesFile);
         if ("why" in r) throw new ChangeRefused(r.why);
-        warnings.push(...(r.warnings ?? []));
         const go = JSON.parse(r.line) as Record<string, unknown>;
         if (typeof go.critic === "string" && go.critic.startsWith("/")) {
           let cp: string;
