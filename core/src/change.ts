@@ -25,6 +25,7 @@ export const NOT_CONFIGURED = "ens change: not configured on this install (no ch
 const SCRATCH = /^\/tmp\/claude-\d+\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/scratchpad$/;
 const CH_RE = /^CH-\d{8}-\d+$/;
 const SHA_RE = /^[0-9a-f]{40}$/;
+const SWITCHED_RE = /^[0-9a-f]{7,40}$/;
 const TO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const GO_FIELDS = ["owner_ref", "owner_verbatim", "owner_words", "window", "owner_window", "go"];
 /** The only fields `ens change go` copies from the input go object (the fields go lines in the changes record carry). Any other field is refused. */
@@ -151,19 +152,28 @@ export type PlanOpts = { review?: PrioMode; mainRepo?: string | null; mainRef?: 
 
 /** The 40-hex shas that switched records in a go/add text name (`sha`, `shas`). Accepts one object, an array or JSONL; what is not parseable is left to goRefusal. */
 export function switchedShas(text: string): string[] {
+  return switchedRefs(text).shas;
+}
+
+/** The shas (`sha`, `shas`, `commit`) of the switched lines in a text, and how many switched lines name none. */
+export function switchedRefs(text: string): { shas: string[]; noSha: number } {
   const recs: unknown[] = [];
   try { recs.push(JSON.parse(text)); } catch {
-    for (const l of text.split("\n")) { if (!l.trim()) continue; try { recs.push(JSON.parse(l)); } catch { return []; } }
+    for (const l of text.split("\n")) { if (!l.trim()) continue; try { recs.push(JSON.parse(l)); } catch { return { shas: [], noSha: 0 }; } }
   }
-  const out: string[] = [];
+  const shas: string[] = [];
+  let noSha = 0;
   for (const r of recs.flat()) {
     if (typeof r !== "object" || r === null) continue;
     const o = r as Record<string, unknown>;
     if (o.kind !== "switched") continue;
-    if (typeof o.sha === "string") out.push(o.sha);
-    if (Array.isArray(o.shas)) for (const s of o.shas) if (typeof s === "string") out.push(s);
+    const before = shas.length;
+    if (typeof o.sha === "string") shas.push(o.sha);
+    if (Array.isArray(o.shas)) for (const s of o.shas) if (typeof s === "string") shas.push(s);
+    if (typeof o.commit === "string") shas.push(o.commit);
+    if (shas.length === before) noSha++;
   }
-  return out;
+  return { shas, noSha };
 }
 
 /** Is `sha` an ancestor of `ref` in the repo at `repo`? git runs with no shell and without the GIT_* variables of the caller. */
@@ -215,12 +225,16 @@ export function plan(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: 
       if (sub === "add") {
         const why = goRefusal(input);
         if (why) throw new ChangeRefused(why);
-        const shas = switchedShas(input);
+        const { shas, noSha } = switchedRefs(input);
+        if (noSha > 0) {
+          if (opts.mainRepo) throw new ChangeNoRoute(`a switched line names no sha, shas or commit, so it cannot be checked against ${opts.mainRef ?? "main"}; add one`);
+          warnings.push(`main check: a switched line names no sha, shas or commit and no main_repo is set in ens.install.json, so it was not checked against the main branch`);
+        }
         if (shas.length > 0) {
           if (!opts.mainRepo) warnings.push(`main check: no main_repo in ens.install.json, so the switched sha ${shas[0]} was not checked against the main branch (run install.sh --main-repo <path>)`);
           else for (const s of shas) {
             const ref = opts.mainRef ?? "main";
-            if (!SHA_RE.test(s)) throw new ChangeNoRoute(`switched sha must be 40 lowercase hex characters, got ${JSON.stringify(s.slice(0, 50))}`);
+            if (!SWITCHED_RE.test(s)) throw new ChangeNoRoute(`switched sha must be 7 to 40 lowercase hex characters, got ${JSON.stringify(s.slice(0, 50))}`);
             if (!onMain(opts.mainRepo, ref, s, env)) throw new ChangeNoRoute(`the switched sha ${s} is not on ${ref} of the main repo; merge it first`);
           }
         }

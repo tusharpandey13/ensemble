@@ -158,4 +158,21 @@ describe("drift-check.sh", () => {
       assert.equal(r.out, "", a.join(" "));
     }
   });
+
+  it("a bad ref is exit 2 with no JSON line", () => {
+    const t = tmp("dc");
+    install(t);
+    const r = drift(t, ["--ref", "no-such-ref-xyz"]);
+    assert.equal(r.code, 2, r.err);
+    assert.equal(r.out, "");
+    assert.match(r.err, /ref not found/);
+  });
+
+  it("an unexpected failure (no usable temp directory) is exit 2, never 1", () => {
+    const t = tmp("dc");
+    install(t);
+    const r = spawnSync("bash", [path.join(BOOT, "drift-check.sh"), "--target", t, "--ref", "HEAD"], { encoding: "utf8", timeout: 120000, env: { ...process.env, TMPDIR: path.join(t, "no-such-dir") } });
+    assert.equal(r.status, 2, r.stderr);
+    assert.equal(r.stdout, "");
+  });
 });

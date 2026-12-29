@@ -3,7 +3,9 @@ import * as fs from "node:fs";
 import { createHash } from "node:crypto";
 import * as path from "node:path";
 import { parsePins } from "./pins.ts";
-import { CHECK_NAMES, NON_SKIPPABLE } from "./check-names.ts";
+import { CHECK_NAMES, NON_SKIPPABLE, RETIRED_CHECKS } from "./check-names.ts";
+
+const warnedRetired = new Set<string>();
 import { buildLine, parseTs } from "./events.ts";
 import * as guard from "./guard.ts";
 import { anchorWarning, ensureAnchorIgnored } from "./gitignore.ts";
@@ -134,7 +136,8 @@ export function readConfig(dir: string): Config | null {
     const v = (o as any).checks_off;
     if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) throw new LedgerError("ens.config.json: checks_off must be an array of check names");
     for (const x of v as string[]) if (NON_SKIPPABLE.includes(x)) throw new LedgerError(`ens.config.json: checks_off cannot name ${x}: it guards the ledger's integrity and is never skipped; non-skippable: ${NON_SKIPPABLE.join(", ")}`);
-    for (const x of v as string[]) if (!CHECK_NAMES.includes(x)) throw new LedgerError(`ens.config.json: checks_off names an unknown check ${JSON.stringify(x.slice(0, 40))}; known: ${CHECK_NAMES.join(", ")}`);
+    for (const x of v as string[]) if (!CHECK_NAMES.includes(x) && !RETIRED_CHECKS.includes(x)) throw new LedgerError(`ens.config.json: checks_off names an unknown check ${JSON.stringify(x.slice(0, 40))}; known: ${CHECK_NAMES.join(", ")}`);
+    for (const x of v as string[]) if (RETIRED_CHECKS.includes(x) && !warnedRetired.has(x)) { warnedRetired.add(x); process.stderr.write(`ens: warning: ens.config.json: checks_off names ${x}, a retired check; it does nothing, remove it\n`); }
     cfg.checks_off = v as string[];
   }
   if (Object.hasOwn(o, "seed_rules_ref")) {

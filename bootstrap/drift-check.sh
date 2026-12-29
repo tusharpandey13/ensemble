@@ -11,7 +11,9 @@
 # Output: one JSON line on stdout:
 #   {"ts","target","ref","overlay","drift":true|false,"files":[up to 50 paths],"count":N}
 # Details go to stderr. Exit 0: no drift. 1: drift. 2: usage or error.
-set -eu
+set -eEu
+# An unexpected failure is an error (2), never 1, which means drift.
+trap 'exit 2' ERR
 
 die() { echo "drift-check.sh: $1" >&2; exit 2; }
 
@@ -54,7 +56,7 @@ git -C "$repo" rev-parse --verify --quiet "$ref^{commit}" >/dev/null || die "ref
 work="$(mktemp -d "${TMPDIR:-/tmp}/ens-drift.XXXXXX")"
 trap 'case "$work" in */ens-drift.??????) rm -rf "$work" ;; esac' EXIT
 mkdir "$work/src" "$work/stage"
-git -C "$repo" archive "$ref" | tar -xpf - -C "$work/src"
+( set -o pipefail; git -C "$repo" archive "$ref" | tar -xpf - -C "$work/src" ) || die "git archive of $ref failed"
 [ -f "$work/src/bootstrap/install.sh" ] || die "ref $ref has no bootstrap/install.sh"
 if [ -n "$overlay" ]; then
   bash "$work/src/bootstrap/install.sh" --target "$work/stage" --overlay "$overlay" >/dev/null || die "install of $ref plus the overlay failed"
@@ -116,4 +118,4 @@ files="${files%,}"
 if [ -n "$overlay" ]; then ov="\"$overlay\""; else ov=null; fi
 printf '{"ts":"%s","target":"%s","ref":"%s","overlay":%s,"drift":%s,"files":[%s],"count":%s}\n' \
   "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$target" "$ref" "$ov" "$drift" "$files" "$count"
-[ "$drift" = false ]
+if [ "$drift" = false ]; then exit 0; else exit 1; fi

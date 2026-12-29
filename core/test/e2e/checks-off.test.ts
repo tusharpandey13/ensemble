@@ -41,6 +41,16 @@ describe("checks_off", { skip }, () => {
     assert.match(r.err, /checks_off.*"no-such-check"/);
   });
 
+  it("a retired name (judge-due) is accepted with one warning naming it as retired", () => {
+    const d = idle();
+    config(d, { checks_off: ["judge-due", "stalled-goal"] });
+    const r = check(d);
+    assert.ok(codes(r).includes("idle-with-work"), r.out);
+    const w = r.err.split("\n").filter((l) => /judge-due/.test(l));
+    assert.equal(w.length, 1, r.err);
+    assert.match(w[0], /^ens: warning: .*judge-due.*retired/);
+  });
+
   it("an integrity check cannot be switched off: an error naming it, fail closed", () => {
     for (const name of ["ledger-tampered", "bypass", "time-backwards", "bad-line", "check-failed", "owner-tap"]) {
       const d = idle();
