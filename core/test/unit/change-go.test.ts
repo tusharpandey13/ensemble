@@ -100,9 +100,25 @@ test("go: a release dated after now is refused", () => {
 test("go: owner_words must equal the release's owner_words", () => {
   const lg = mk([rel()]);
   assert.match(goReleaseRefusal(JSON.stringify({ ...line, owner_words: "other" }), lg)!, /owner_words/);
-  assert.match(goReleaseRefusal(JSON.stringify({ ...line, owner_words: undefined }), lg)!, /owner_words/);
   assert.match(goReleaseRefusal(JSON.stringify({ ...line, owner_verbatim: "other" }), lg)!, /owner_words/);
   assert.equal(goReleaseRefusal(JSON.stringify({ ...line, owner_verbatim: "go" }), lg), null);
+});
+
+test("go: a line without owner_words is accepted with a warning at warn and off, refused at enforce; present and equal accepted; present and different refused", () => {
+  const lg = mk([rel()]);
+  const bare = JSON.stringify({ ...line, owner_words: undefined });
+  for (const m of ["warn", "off"] as const) {
+    const r = goRelease(bare, lg, undefined, null, m);
+    assert.ok("line" in r, m);
+    assert.match((r as { warnings?: string[] }).warnings![0], /go line has no owner_words/);
+  }
+  assert.match((goRelease(bare, lg, undefined, null, "enforce") as { why: string }).why, /owner_words/);
+  const eq = goRelease(JSON.stringify(line), lg, undefined, null, "enforce");
+  assert.ok("line" in eq);
+  assert.equal((eq as { warnings?: string[] }).warnings!.length, 0);
+  for (const m of ["warn", "off", "enforce"] as const) assert.match((goRelease(JSON.stringify({ ...line, owner_words: "other" }), lg, undefined, null, m) as { why: string }).why, /does not equal/);
+  const p = go({ ...line, owner_words: undefined });
+  assert.match(p.warnings![0], /no owner_words/);
 });
 
 test("go: a release without owner_words is refused", () => {
