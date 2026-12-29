@@ -31,6 +31,32 @@ bootstrap/install.sh --check --target ~/.claude/skills --overlay /abs/path/to/ov
 
 The script installs the public files, then copies the overlay on top and keeps file modes. An overlay file either adds a file or replaces a public one. It refuses an overlay with symlinks, with a file at its top level (every file sits inside a directory such as `ens-core/`), with a newline in a name, and one that holds `ens-core/ens.install.json`, `ens-core/OVERLAY` or `ens-core/VERSION` (the installer writes those). `DIR/ens-core/OVERLAY` records what is not from the tag: a first line starting with `#`, then one line per overlay file, sorted by path, `<sha256> <added|replaced> <path>`. With `--overlay`, `--check` compares the install with the tag plus the overlay: a hand edit of any file (public or overlay), a changed file mode (for example a lost executable bit), a missing or extra file under the installed skills, and an overlay change not yet installed are drift. It prints each file and exits 1. A replaced public file that matches the overlay is not drift. `--check` without `--overlay` on an overlay install reports every replaced file. A reinstall without `--overlay` removes `OVERLAY`; overlay-added files stay until you delete them. The overlay works with all the other flags.
 
+### Checking an install for drift
+
+`bootstrap/drift-check.sh --target DIR [--overlay DIR] [--ref TAG|SHA] [--repo PATH]` compares an install with a release and never writes to the target. It exports the ref (default: the tag `v<VERSION>`) from the repository, installs it (plus the overlay) into a temporary directory, and compares each installed `ens-*` piece with the target by content and file mode. Other skills in the target are ignored. Stdout is one JSON line:
+
+```json
+{"ts":"2026-12-29T06:00:00Z","target":"/home/me/.claude/skills","ref":"v0.2.0","overlay":null,"drift":false,"files":[],"count":0}
+```
+
+`files` lists up to 50 paths relative to the target, and `count` is the full number. Detail goes to stderr. Exit 0 is no drift, 1 is drift, 2 is a usage error or an unknown ref.
+
+As an example, a systemd user timer can run it daily and keep the last line (adjust the paths; this is a sketch, not something the installer sets up):
+
+```ini
+# ~/.config/systemd/user/ens-drift.service
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c '/abs/path/ensemble/bootstrap/drift-check.sh --target %h/.claude/skills >> %h/ens-drift.log 2>/dev/null; true'
+
+# ~/.config/systemd/user/ens-drift.timer
+[Timer]
+OnCalendar=daily
+Persistent=true
+[Install]
+WantedBy=timers.target
+```
+
 `ens change` (change records through a tool you choose) is off until the install names the tool: add `--changes-tool /abs/path/tool.mjs`, one or more `--changes-root /abs/dir`, and optionally `--release-ledger /abs/path` (for `ens change go`), `--ship-tool /abs/path` and `--changes-file /abs/path` (for `ens change ship`), and `--main-repo /abs/dir` with optional `--main-ref REF` (default `main`; `ens change add` then checks that a switched sha is on that branch). They are written to `DIR/ens-core/ens.install.json`. The caller's environment cannot set them. Without them the matching `ens change` verbs exit 3.
 
 Put the `ens` launcher on your PATH:
