@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -35,23 +35,54 @@ test("change: the install's changes_file and release_ledger reach the tool as EN
   assert.match(fs.readFileSync(f, "utf8"), /CH-20990101-6/);
 });
 
-test("change: an ENS_CHANGES or ENS_LEDGER in ens's own env wins over the install values", () => {
+const forged = path.join(dir, "forged-ledger.jsonl");
+fs.writeFileSync(forged, "");
+
+test("change: a valid ENS_CHANGES + ENS_LEDGER copy pair wins over the install values", () => {
   const live = path.join(dir, "live-changes.jsonl");
   const copy = path.join(dir, "copy-changes.jsonl");
-  fs.writeFileSync(live, "");
+  fs.writeFileSync(live, '{"kind":"note"}\n');
   fs.writeFileSync(copy, "");
+  const before = fs.readFileSync(live);
   assert.equal(run({ ENS_CHANGES: copy, ENS_LEDGER: ledger }, live, path.join(dir, "no-such-ledger.jsonl")), 0);
   assert.deepEqual(seen(), { c: copy, l: ledger });
   assert.match(fs.readFileSync(copy, "utf8"), /CH-20990101-6/);
+  assert.ok(fs.readFileSync(live).equals(before));
 });
 
-test("change: a copy-mode run leaves the stand-in live file byte-identical", () => {
-  const live = path.join(dir, "standin-live.jsonl");
-  const copy = path.join(dir, "standin-copy.jsonl");
-  fs.writeFileSync(live, '{"kind":"note"}\n');
-  fs.copyFileSync(live, copy);
-  const before = fs.readFileSync(live);
-  assert.equal(run({ ENS_CHANGES: copy }, live, ledger), 0);
-  assert.ok(fs.readFileSync(live).equals(before));
-  assert.notEqual(fs.readFileSync(copy).length, before.length);
+test("change: ENS_LEDGER alone is ignored; the install ledger and changes file are used", () => {
+  const live = path.join(dir, "ledger-alone-live.jsonl");
+  fs.writeFileSync(live, "");
+  assert.equal(run({ ENS_LEDGER: forged }, live, ledger), 0);
+  assert.deepEqual(seen(), { c: live, l: ledger });
 });
+
+test("change: ENS_CHANGES alone is ignored", () => {
+  const live = path.join(dir, "changes-alone-live.jsonl");
+  const copy = path.join(dir, "changes-alone-copy.jsonl");
+  fs.writeFileSync(live, "");
+  fs.writeFileSync(copy, "");
+  assert.equal(run({ ENS_CHANGES: copy }, live, ledger), 0);
+  assert.deepEqual(seen(), { c: live, l: ledger });
+  assert.equal(fs.readFileSync(copy, "utf8"), "");
+});
+
+test("change: a pair whose ENS_CHANGES is the live changes file (also via a symlink) is ignored", () => {
+  const live = path.join(dir, "pair-live.jsonl");
+  const link = path.join(dir, "pair-live-link.jsonl");
+  fs.writeFileSync(live, "");
+  fs.symlinkSync(live, link);
+  assert.equal(run({ ENS_CHANGES: live, ENS_LEDGER: forged }, live, ledger), 0);
+  assert.deepEqual(seen(), { c: live, l: ledger });
+  assert.equal(run({ ENS_CHANGES: link, ENS_LEDGER: forged }, live, ledger), 0);
+  assert.deepEqual(seen(), { c: live, l: ledger });
+});
+
+test("change: a relative pair is ignored", () => {
+  const live = path.join(dir, "rel-live.jsonl");
+  fs.writeFileSync(live, "");
+  assert.equal(run({ ENS_CHANGES: "copy.jsonl", ENS_LEDGER: "ledger.jsonl" }, live, ledger), 0);
+  assert.deepEqual(seen(), { c: live, l: ledger });
+});
+
+after(() => { fs.rmSync(dir, { recursive: true, force: true }); });

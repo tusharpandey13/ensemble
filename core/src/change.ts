@@ -7,7 +7,7 @@ import { LedgerError, readConfig, reviewRecordingMode } from "./ledger.ts";
 import type { PrioMode } from "./ledger.ts";
 
 /** `ens change alloc <to> | add <json> | note <file> | go <json> | ship merge|revert ... | check`: a fixed, argv-only front for the changes tool. */
-/** The tool path, the allowed roots, the release ledger, the ship tool, the ship test command and the changes file come from `ens.install.json` beside ens.ts, written by the install. The caller's environment never sets them. */
+/** The tool path, the allowed roots, the release ledger, the ship tool, the ship test command and the changes file come from `ens.install.json` beside ens.ts, written by the install. The caller's environment never sets them, except that a matched ENS_CHANGES + ENS_LEDGER pair pointing away from the live changes file redirects `add`, `go` and `check` to copies (a shadow run). */
 export const INSTALL_CONFIG = fileURLToPath(new URL("../ens.install.json", import.meta.url));
 export type InstallConfig = { tool: string | null; roots: string[]; releaseLedger: string | null; shipTool: string | null; changesFile: string | null; shipTest: string | null; mainRepo: string | null; mainRef: string };
 const REF_RE = /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,127}$/;
@@ -310,7 +310,16 @@ export function runShip(args: string[], env: NodeJS.ProcessEnv = process.env, cf
   return r.status ?? 1;
 }
 
-/** The caller's env without the variables that steer the changes tool. `extra` is a test parameter. */
+const resolved = (p: string): string => real(p) ?? p;
+/** The ENS_CHANGES + ENS_LEDGER copy pair from ens's own env, or null: both must be set and absolute, and ENS_CHANGES must not resolve to the install's changes file. */
+export function overridePair(env: NodeJS.ProcessEnv, installChanges: string | null): { changes: string; ledger: string } | null {
+  const c = env.ENS_CHANGES, l = env.ENS_LEDGER;
+  if (!c || !l || !path.isAbsolute(c) || !path.isAbsolute(l)) return null;
+  if (installChanges !== null && resolved(c) === resolved(installChanges)) return null;
+  return { changes: c, ledger: l };
+}
+
+/** The caller's env without the variables that steer the changes tool (including ENS_CHANGES and ENS_LEDGER; runChange re-adds them from the install or a valid copy pair). `extra` is a test parameter. */
 export function childEnv(env: NodeJS.ProcessEnv, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const e: NodeJS.ProcessEnv = { ...env };
   for (const k of SCRUB) delete e[k];
@@ -320,9 +329,10 @@ export function childEnv(env: NodeJS.ProcessEnv, extra: Record<string, string> =
 /** Run it: node + argv array, no shell; stdout/stderr pass through; returns the exit code. `mjs`, `extraEnv` and `roots` are test parameters; roots default to the install config's. */
 export function runChange(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: string | null = changesTool(), extraEnv: Record<string, string> = {}, roots?: string[], ledger0: string | null = installConfig().releaseLedger, changesFile0: string | null = installConfig().changesFile): number {
   if (args[0] === "ship") return runShip(args.slice(1), env);
-  // The tool writes its own default files unless told; hand it the install's files. An ENS_CHANGES or ENS_LEDGER in ens's own env (a shadow or test run) wins.
-  const ledger = path.isAbsolute(env.ENS_LEDGER ?? "") ? env.ENS_LEDGER! : ledger0;
-  const changesFile = path.isAbsolute(env.ENS_CHANGES ?? "") ? env.ENS_CHANGES! : changesFile0;
+  // The tool writes its own default files unless told; hand it the install's files. An ENS_CHANGES + ENS_LEDGER pair in ens's own env (a shadow or test run) wins only when both are absolute and ENS_CHANGES is not the install's changes file; a lone variable is ignored.
+  const pair = overridePair(env, changesFile0);
+  const ledger = pair ? pair.ledger : ledger0;
+  const changesFile = pair ? pair.changes : changesFile0;
   extraEnv = { ...(changesFile !== null ? { ENS_CHANGES: changesFile } : {}), ...(ledger !== null ? { ENS_LEDGER: ledger } : {}), ...extraEnv };
   if (args[0] === "go" && ledger === null) { process.stderr.write(`${notConfigured("release_ledger", "--release-ledger")}\n`); return 3; }
   if (args[0] === "go" && changesFile === null) { process.stderr.write(`${notConfigured("changes_file", "--changes-file")}\n`); return 3; }
