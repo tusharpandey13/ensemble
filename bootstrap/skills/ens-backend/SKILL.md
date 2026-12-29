@@ -172,7 +172,7 @@ The observer and the lead's release are retired. A CH ships on the CEO's release
 
 ### Your context
 
-When it passes about 60%, write `HANDOFF.md` with open cards and oddities, append `BackendHandoff`, and compact.
+When it passes about 60%, write `ens handoff <your agent id>` to the top of `HANDOFF.md` (it prints your goals, runs, waits, owner items, Owed rows, pending commands, last decisions and rework loops from the ledger), add a short free-text note of oddities the ledger cannot hold, append `BackendHandoff`, and compact. Do not hand-write state the command prints.
 - Restart-window handoff first: when an owner decision could lead to a host or agent-runner restart window, every seat writes and commits its handoff (same handoff file and route as an ens-seat safe point) as soon as the question goes out, not after the answer, so the go becomes a tap quickly.
 
 (Optional integration: `ens-report` is not shipped; use your own issue route.) If a tool, guard or hook blocks you twice, or you find a defect outside your task, do not work around it: file it with `ens-report --area <ens|platform> --severity <low|med|high> --text-file <path>` (the text file holds your agent id, the exact refusal text and what you tried; it comments on an open match instead of filing a duplicate; issues go only to the private repos), then carry on with other work. After `ens-report` prints a URL, run the `ROUTE:` line it printed as its own Bash call, once (the bus hook only stamps an agent's own call; scripts cannot send), then carry on. `ens-report` takes the goal from env; `--goal G<n>` is optional. Under a CH, include the CH id.

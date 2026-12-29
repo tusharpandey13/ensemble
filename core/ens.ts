@@ -14,6 +14,8 @@ import { board } from "./src/board.ts";
 import { busEvents, parseSend } from "./src/bus.ts";
 import type { BusSend } from "./src/bus.ts";
 import { handoffSizes } from "./src/handoff.ts";
+import { HANDOFF_DOC_CAP, buildHandoff, composeHandoff } from "./src/handoff-doc.ts";
+import { reworkLoops } from "./src/budget.ts";
 import { status, statusText } from "./src/status.ts";
 import { focus, goalOfTask, rankText, score } from "./src/priority.ts";
 import { alarmSet, nextDeadline } from "./src/alarms.ts";
@@ -39,6 +41,7 @@ const USAGE = `usage:
   ens verify [--json] [--full] [--full-every <minutes>]   (checks the ledger against .ledger-anchor; exit 4 on a mismatch)
   ens state [--json]
   ens seat [<role|goal>] [--json]   (who holds each goal's seat: [{goal,role,agent,run,status,source}]; read-only)
+  ens handoff <agent-id|role|goal> [--max-bytes N] [--now <epoch s | ISO time with offset>] [--json]   (a seat handoff from the ledger alone, at most 8 KiB; exit 2 for an unknown agent; read-only)
   ens check [--json] [--run-minutes N] [--unsent-minutes N] [--since <ISO time of the previous check>]
   ens board [--write]
   ens status [--json]   (one screen, at most 20 lines: goals, running runs, owner items, holds, check errors, last outcome; read-only)
@@ -59,7 +62,7 @@ const USAGE = `usage:
   ens append --help | ens append <Event> --help   (events, writers, fields)
   common: [--dir <path>]   (else $ENS_DIR; there is no fallback to the current directory)`;
 
-const COMMANDS = ["append", "seal-brief", "init", "verify", "state", "check", "board", "status", "report", "rank", "next-deadline", "wakes", "digest", "focus", "lineage", "respawn", "pause-clear", "resume-clear", "kill", "seed", "ingest-lineage", "ingest-bus", "seat", "change"];
+const COMMANDS = ["append", "seal-brief", "init", "verify", "state", "check", "board", "status", "report", "rank", "next-deadline", "wakes", "digest", "focus", "lineage", "respawn", "pause-clear", "resume-clear", "kill", "seed", "ingest-lineage", "ingest-bus", "seat", "handoff", "change"];
 
 class Usage extends Error {}
 
@@ -192,7 +195,7 @@ function main(argv: string[]): number {
     return 0;
   }
   if (cmd === "change") return runChange(rest);
-  const { pos, opt } = parse(rest, ["dir", "by", "file", "run-minutes", "unsent-minutes", "agent", "since", "class", "model", "brief", "skill", "planted", "arm", "agents", "agents-file", "full-every", "tokens", "wall-minutes", "turns", "defer-minutes", "action", "traits", "why", "instance", "now", "model-reason", "max", "handoff"], ["json", "write", "full", "unpark"]);
+  const { pos, opt } = parse(rest, ["dir", "by", "file", "run-minutes", "unsent-minutes", "agent", "since", "class", "model", "brief", "skill", "planted", "arm", "agents", "agents-file", "full-every", "tokens", "wall-minutes", "turns", "defer-minutes", "action", "traits", "why", "instance", "now", "model-reason", "max", "max-bytes", "handoff"], ["json", "write", "full", "unpark"]);
   if (!COMMANDS.includes(cmd)) throw new Usage(`unknown command ${quote(cmd)}`);
   const envDir = process.env.ENS_DIR;
   if (typeof opt.dir !== "string" && !envDir) throw new LedgerError(`ENS_DIR is not set (refusing to use the current directory ${process.cwd()}); set ENS_DIR or pass --dir <path>`, "unset");
@@ -434,6 +437,7 @@ function main(argv: string[]): number {
       out(JSON.stringify(seats(state, which)));
       return 0;
     }
+    case "handoff": return handoffCmd(dir, pos, opt);
     case "state": {
       const { state } = load(dir);
       out(opt.json ? stateJson(state) : summary(state));
@@ -899,6 +903,46 @@ function commandGoal(state: State, d: { [k: string]: unknown }): string | null {
     if (t) return goalOfTask(state, t[1]);
   }
   return typeof d.task === "string" ? goalOfTask(state, d.task) : null;
+}
+
+/** ens handoff <agent-id|role|goal>: what a seat has open, from the ledger alone. Read-only; exit 2 when nothing is owned by the name. */
+function handoffCmd(dir: string, pos: string[], opt: { [k: string]: string | boolean }): number {
+  if (pos.length !== 1) throw new Usage("ens handoff takes one agent id, role or goal");
+  const who = pos[0];
+  if (!RE_UUID.test(who) && !/^(G\d+|[A-Za-z][A-Za-z0-9._:-]{0,63})$/.test(who)) throw new Usage(`ens handoff: ${quote(who)} is not an agent id, role or goal`);
+  let cap = HANDOFF_DOC_CAP;
+  if (typeof opt["max-bytes"] === "string") {
+    cap = Number(opt["max-bytes"]);
+    if (!Number.isInteger(cap) || cap < 256) throw new Usage("--max-bytes needs a whole number of at least 256");
+  }
+  const nowRaw = typeof opt.now === "string" ? opt.now : process.env.ENS_NOW;
+  const nowMs = nowRaw === undefined || nowRaw === "" ? undefined : parseNow(nowRaw);
+  if (nowMs === null) throw new Usage(`${typeof opt.now === "string" ? "--now" : "ENS_NOW"} takes epoch seconds or an ISO time with offset, got ${quote(nowRaw)}`);
+  const { lines, state, facts } = load(dir, undefined, undefined, undefined, false, nowMs);
+  const nowT = parseTs(facts.now) ?? Date.now();
+
+  // Resolve: an agent id owns the goals whose latest GoalOwnerSet names it, or whose open seat run it holds; a role or goal resolves as `ens seat` does.
+  const rows = seats(state, RE_UUID.test(who) ? null : who);
+  const ownerOf = (g: string) => state.prio.owners[g]?.agent ?? `backend:${g}`;
+  // An agent id stands for its role: it holds every goal that role owns, not only the goals whose owner line names the id.
+  const roles = RE_UUID.test(who) ? new Set(rows.filter((r) => state.prio.owners[r.goal]?.agent_id === who || r.agent === who).map((r) => r.role)) : null;
+  const mine = (roles ? rows.filter((r) => roles.has(r.role)) : rows).map((r) => r.goal);
+  if (mine.length === 0) { process.stderr.write(`ens: handoff: ${quote(who)} owns no goal in this ledger (no GoalOwnerSet names it, and it holds no seat)\n`); return 2; }
+  const rk = score(state, facts.now, { tauHours: facts.tauHours, neglectHours: facts.tree ? neglectOverrides(state, facts.tree, nowT) : undefined });
+  const rankOf = new Map(rk.ranked.map((s) => [s.goal, s.rank]));
+  const goals = mine.map((g) => ({ id: g, title: state.goals[g] ? goalTitle(state.goals[g]) : "", rank: rankOf.get(g) ?? null }))
+    .sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9) || (Number(a.id.slice(1)) || 0) - (Number(b.id.slice(1)) || 0));
+  const ids = new Set<string>([who, ...mine.map(ownerOf)]);
+  for (const r of rows) if (mine.includes(r.goal) && r.agent) ids.add(r.agent);
+  for (const g of mine) { const a = state.prio.owners[g]?.agent_id; if (a) ids.add(a); }
+  const doc = buildHandoff(state, lines, { who, ids: [...ids], goals, at: facts.now, loops: reworkLoops(state) });
+  const out2 = composeHandoff(doc, cap);
+  if (opt.json) {
+    const sections: { [k: string]: string[] } = {};
+    for (const s of out2.sections) sections[s.key] = s.rows;
+    out(JSON.stringify({ who, goals: doc.goals, at: doc.at, max_bytes: cap, bytes: out2.bytes, cut: out2.cut, dropped: out2.dropped, sections }));
+  } else process.stdout.write(out2.text);
+  return 0;
 }
 
 type SeatArgs = { lineage: string; n: number; task: string; run: string; started: { [k: string]: any }; brief: string; cfg: ReturnType<typeof readConfig>; end: { [k: string]: any } | undefined; handoffPath?: string; now?: string };

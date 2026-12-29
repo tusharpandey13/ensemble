@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- New `ens handoff <agent-id|role|goal> [--max-bytes N] [--now <time>] [--json]` (read-only): a seat handoff from the ledger alone, in eight sections that read `none` when empty (goals owned, open runs, typed waits, open owner items, open Owed rows, pending commands, last 10 decisions and defaults, rework-loop families). Rows are cleaned and fenced like the seat seed; the output is at most 8 KiB by default, cuts the least important rows first and names each cut. An unknown agent is exit 2. The ens-backend skill now says to write this output at the top of the handoff file instead of hand-writing state.
+
 - A critic result file starts with `PASS|PASS-WITH-FIXES|FAIL <CH-id> <40-hex sha>`. `ens change go` reads a go line's `critic` when it is an absolute path and exits 3, naming the mismatch, when the first line is FAIL or names another CH or sha (the old `PASS <sha>` form names no CH and never matches). New `review_recording` in `ens.config.json` (`off`, `warn` default, `enforce`): a go line with no critic file is warned or, under `enforce`, refused.
 - `ens change add` of a `switched` line checks that its sha is an ancestor of `main_ref` (default `main`) in the install's `main_repo`, and exits 3 when it is not. Without `main_repo` it writes the line with one warning. New `install.sh` flags `--main-repo DIR` and `--main-ref REF`.
 - The core tests workflow also runs on pushes to `feat/**` branches.
