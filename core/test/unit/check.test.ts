@@ -82,9 +82,9 @@ test("open-run uses budget_min, else run minutes", () => {
 });
 
 test("pending-cmd does not count CmdRelease; other Cmd* kinds still count", () => {
-  assert.deepEqual(codes([L(T(11, 40), "CmdRelease", { scope: "G1", owner_words: "go", ch: ["CH-1"] }, "lead")]), []);
-  assert.deepEqual(codes([L(T(11, 40), "CmdRelease", { scope: "G1", owner_words: "go", ch: ["CH-1"] }, "lead"), L(T(11, 41), "CmdGoal", { text: "x" }, "lead")]), ["error pending-cmd CmdGoal@" + T(11, 41)]);
-  assert.deepEqual(reduce([L(T(11, 40), "CmdRelease", { scope: "G1", owner_words: "go", ch: ["CH-1"] }, "lead")]).commands.map((c) => c.pending), [false]);
+  assert.deepEqual(codes([L(T(11, 40), "CmdRelease", { scope: "G1", owner_words: "go", ch: ["CH-20261231-7"] }, "lead")]), []);
+  assert.deepEqual(codes([L(T(11, 40), "CmdRelease", { scope: "G1", owner_words: "go", ch: ["CH-20261231-7"] }, "lead"), L(T(11, 41), "CmdGoal", { text: "x" }, "lead")]), ["error pending-cmd CmdGoal@" + T(11, 41)]);
+  assert.deepEqual(reduce([L(T(11, 40), "CmdRelease", { scope: "G1", owner_words: "go", ch: ["CH-20261231-7"] }, "lead")]).commands.map((c) => c.pending), [false]);
 });
 
 test("pending-cmd; stale-backend is retired (an open run with a silent backend raises nothing)", () => {
