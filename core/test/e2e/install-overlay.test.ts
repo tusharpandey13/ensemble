@@ -229,6 +229,62 @@ describe("install.sh install config and paths", () => {
   });
 });
 
+describe("install.sh reinstall over an install config", () => {
+  const configOf = (t: string) => path.join(t, "ens-core/ens.install.json");
+  const read = (t: string) => JSON.parse(fs.readFileSync(configOf(t), "utf8"));
+
+  it("a first install writes the file as before", () => {
+    const t = tmp("cfg-target");
+    const r = run(["--target", t, "--ship-tool", "/abs/ship"]);
+    assert.equal(r.code, 0, r.err);
+    assert.equal(fs.readFileSync(configOf(t), "utf8"), '{"changes_tool":"","changes_roots":[],"ship_tool":"/abs/ship"}\n');
+  });
+
+  it("one flag keeps max_workers, the earlier keys and unknown keys; a given key replaces the old value", () => {
+    const t = tmp("cfg-target");
+    assert.equal(run(["--target", t, "--changes-tool", "/abs/tool.mjs", "--changes-root", "/abs/root", "--ship-test", "npm test"]).code, 0);
+    const before = { ...read(t), max_workers: 6, other: { list: [1] } };
+    fs.writeFileSync(configOf(t), JSON.stringify(before, null, 2));
+    const r = run(["--target", t, "--ship-tool", "/abs/ship"]);
+    assert.equal(r.code, 0, r.err);
+    assert.deepEqual(read(t), { ...before, ship_tool: "/abs/ship" });
+    assert.equal(run(["--target", t, "--changes-root", "/abs/other"]).code, 0);
+    assert.deepEqual(read(t), { ...before, ship_tool: "/abs/ship", changes_roots: ["/abs/other"] });
+  });
+
+  it("a new config is written next to the old file and moved over it, never into it", () => {
+    const t = tmp("cfg-target");
+    assert.equal(run(["--target", t, "--ship-tool", "/abs/ship"]).code, 0);
+    const old = fs.readFileSync(configOf(t), "utf8");
+    fs.linkSync(configOf(t), path.join(t, "config-before")); // a second name for the old file
+    assert.equal(run(["--target", t, "--ship-tool", "/abs/other"]).code, 0);
+    assert.equal(read(t).ship_tool, "/abs/other");
+    assert.equal(fs.readFileSync(path.join(t, "config-before"), "utf8"), old, "the old file was not truncated");
+    assert.equal(fs.existsSync(path.join(t, "ens-core/.ens.install.json.new")), false);
+  });
+
+  it("a config that cannot be written fails the install and leaves the old file", () => {
+    const t = tmp("cfg-target");
+    assert.equal(run(["--target", t, "--ship-tool", "/abs/ship"]).code, 0);
+    const old = fs.readFileSync(configOf(t), "utf8");
+    fs.mkdirSync(path.join(t, "ens-core/.ens.install.json.new")); // blocks the write
+    assert.notEqual(run(["--target", t, "--ship-tool", "/abs/other"]).code, 0);
+    assert.equal(fs.readFileSync(configOf(t), "utf8"), old);
+  });
+
+  it("a file that is not a JSON object stops the install and is left as it is", () => {
+    for (const broken of ['{"max_workers": 6', "[]", ""]) {
+      const t = tmp("cfg-target");
+      write(t, "ens-core/ens.install.json", broken);
+      const r = run(["--target", t, "--ship-tool", "/abs/ship"]);
+      assert.equal(r.code, 2, JSON.stringify(broken));
+      assert.ok(r.err.includes(configOf(t)), r.err);
+      assert.equal(fs.readFileSync(configOf(t), "utf8"), broken);
+      assert.deepEqual(fs.readdirSync(path.join(t, "ens-core")), ["ens.install.json"], "nothing installed");
+    }
+  });
+});
+
 describe("install.sh without an overlay", () => {
   it("installs and checks clean as before", () => {
     const t = tmp("ovl-target");

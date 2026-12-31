@@ -13,8 +13,8 @@
 #     absolute paths written to
 #     DIR/ens-core/ens.install.json, the only place `ens change` reads them from. --ship-test CMD writes the
 #     test command `ens change ship` passes to the ship tool. A path or command may hold no quote, backslash
-#     or control character. Giving any of these flags rewrites the whole file: name every key you want to
-#     keep. --main-repo DIR (absolute path of the repo that holds the main branch) and --main-ref REF (default
+#     or control character. Keys already in the file and not given stay (merged with node); a file that is not a
+#     JSON object stops the install. --main-repo DIR (absolute path of the repo that holds the main branch) and --main-ref REF (default
 #     main) make `ens change add` check that a switched sha is on that branch. Without any of these flags an existing ens.install.json is left as it is.
 set -eu
 
@@ -69,6 +69,34 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$target" ] || { echo "install.sh: no target (set HOME or pass --target DIR)" >&2; exit 2; }
+
+# The install config to write. Made before anything is installed, so that a broken file changes nothing.
+config=""
+if [ "$check" = 0 ] && [ -n "$tool$roots$rledger$stool$cfile$stest$mrepo$mref" ]; then
+  config="$(
+    printf '{"changes_tool":"%s","changes_roots":[%s]' "$tool" "$roots"
+    [ -z "$rledger" ] || printf ',"release_ledger":"%s"' "$rledger"
+    [ -z "$stool" ] || printf ',"ship_tool":"%s"' "$stool"
+    [ -z "$cfile" ] || printf ',"changes_file":"%s"' "$cfile"
+    [ -z "$stest" ] || printf ',"ship_test":"%s"' "$stest"
+    [ -z "$mrepo" ] || printf ',"main_repo":"%s"' "$mrepo"
+    [ -z "$mref" ] || printf ',"main_ref":"%s"' "$mref"
+    printf '}'
+  )"
+  old="$target/ens-core/ens.install.json"
+  if [ -e "$old" ]; then
+    config="$(node -e '
+      try {
+        const old = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+        if (!old || typeof old !== "object" || Array.isArray(old)) throw new Error("not a JSON object");
+        const given = JSON.parse(process.argv[2]);
+        if (given.changes_tool === "") delete given.changes_tool;
+        if (given.changes_roots.length === 0) delete given.changes_roots;
+        console.log(JSON.stringify({ ...old, ...given }));
+      } catch (e) { console.error(e.message); process.exit(1); }
+    ' "$old" "$config")" || { echo "install.sh: cannot keep the keys of $old; fix or remove that file (nothing installed)" >&2; exit 2; }
+  fi
+fi
 
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(dirname "$here")"
@@ -187,18 +215,7 @@ else
     rm -f "$dest/OVERLAY"
     build_public "$target"
   fi
-  if [ -n "$tool$roots$rledger$stool$cfile$stest$mrepo$mref" ]; then
-    {
-      printf '{"changes_tool":"%s","changes_roots":[%s]' "$tool" "$roots"
-      [ -z "$rledger" ] || printf ',"release_ledger":"%s"' "$rledger"
-      [ -z "$stool" ] || printf ',"ship_tool":"%s"' "$stool"
-      [ -z "$cfile" ] || printf ',"changes_file":"%s"' "$cfile"
-      [ -z "$stest" ] || printf ',"ship_test":"%s"' "$stest"
-      [ -z "$mrepo" ] || printf ',"main_repo":"%s"' "$mrepo"
-      [ -z "$mref" ] || printf ',"main_ref":"%s"' "$mref"
-      printf '}\n'
-    } > "$dest/ens.install.json"
-  fi
+  [ -z "$config" ] || { printf '%s\n' "$config" > "$dest/.ens.install.json.new" && mv -f "$dest/.ens.install.json.new" "$dest/ens.install.json"; } || exit 1
   abs_dest="$(cd "$dest" && pwd)"
   echo "Installed ens $(cat "$repo/VERSION") and the ens-* skills into $target"
   echo "Put ens on your PATH:"
