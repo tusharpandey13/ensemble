@@ -143,7 +143,7 @@ export function wakes(lines: string[], state: State, facts: Facts, agents: Agent
     if (!c.pending || cmdExpired(c, parseTs(facts.now) ?? 0, facts.cmdExpiryH)) continue; // an expired one is a check warn (expired-cmd), not a wake
     const g = cmdGoal(state, c.d);
     const tg: Target = g ? target(g) : { to: "unrouted", agent: null, fallback: false, run: null, open: false };
-    push("cmd", `${c.ev}@${c.ts}`, c.line, tg, c.ts, "error", null, `${c.ev} from ${c.ts} is pending; settle it with CmdDone, CmdRefused or CmdExpired`);
+    push("cmd", `${c.ev}@${c.ts}`, c.line, tg, c.ts, "error", null, `${c.ev} from ${c.ts} is pending; settle it with CmdDone or CmdRefused`);
   }
 
   // run-finished: an open run whose agent the caller reports as no longer running.
