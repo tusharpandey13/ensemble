@@ -1,6 +1,6 @@
 // board(state, anomalies, now) -> string. Pure. GitHub-flavoured Markdown, also fine in a terminal.
 import { parseTs } from "./events.ts";
-import { describeWait } from "./check.ts";
+import { cmdExpired, describeWait } from "./check.ts";
 import type { Anomaly } from "./check.ts";
 import { isSeat } from "./reduce.ts";
 import type { State } from "./reduce.ts";
@@ -41,9 +41,10 @@ function asOf(now: string): string {
 /**
  * `enforced`: the ledger's prioritizer setting is "enforce"; only then does an item with no class stop showing under WAITING ON YOU.
  * `tree`: the sub-ledgers the caller already read (append reads them for check), so a program goal is scored from its sub-ledger's neglect.
+ * `opts.cmdExpiryH`: as in check, so an expired CmdGoal is no longer listed as asked. `opts.maxWorkers`: the host's limit, shown on RUNNING.
  * Rule: every section is a `##` heading followed by list items; an empty section has the single item "none".
  */
-export function board(state: State, anomalies: Anomaly[], now: string, enforced = false, tree?: Tree, tauHours?: number): string {
+export function board(state: State, anomalies: Anomaly[], now: string, enforced = false, tree?: Tree, tauHours?: number, opts: { cmdExpiryH?: number; maxWorkers?: number | null } = {}): string {
   const nowMs = parseTs(now) ?? 0;
   const out: string[] = [];
   const section = (title: string, rows: string[]) => {
@@ -63,6 +64,12 @@ export function board(state: State, anomalies: Anomaly[], now: string, enforced 
   const rk = score(state, now, { tauHours, tree, neglectHours: tree ? neglectOverrides(state, tree, nowMs) : undefined });
   const rank = new Map(rk.ranked.map((r, i) => [r.goal, { i, s: r }]));
   const open = Object.values(state.goals).filter((g) => g.state === "open").sort((a, b) => (rank.get(a.id)?.i ?? 1e9) - (rank.get(b.id)?.i ?? 1e9));
+  // A goal that was asked (CmdGoal) and that no GoalAdded has accepted follows the open ones, oldest first.
+  const asked = state.commands.filter((c) => c.ev === "CmdGoal" && c.pending && !c.accepted && !cmdExpired(c, nowMs, opts.cmdExpiryH)).map((c) => {
+    const at = parseTs(c.ts);
+    const name = goalName(String(c.d.text ?? ""));
+    return `**${md(name || "CmdGoal")}** · asked, not accepted · ${at === null ? "?" : Math.max(0, Math.floor((nowMs - at) / 60000))} min ago · for backend to accept`;
+  });
   section("GOALS", open.map((g) => {
     const sc = rank.get(g.id)?.s;
     const hours = (ts: string) => { const t = parseTs(ts); return t === null ? "?" : String(Math.max(0, Math.floor((nowMs - t) / 3_600_000))); };
@@ -71,7 +78,7 @@ export function board(state: State, anomalies: Anomaly[], now: string, enforced 
     const name = named(g) ? `**${md(named(g))}** (${md(g.id)})` : `**${md(g.id)}**`;
     const sco = sc ? `score ${(Math.round(sc.r_eff * 10) / 10).toFixed(1)}` : "score none (held)";
     return `${name} · ${sco} · ${since} · owner ${md(state.prio.owners[g.id]?.agent ?? "backend")}${g.kind === "program" ? " · program" : ""}`;
-  }));
+  }).concat(asked));
 
   // Under "enforce" only items with a class wait on the owner; otherwise every open item shows as it always did.
   section("WAITING ON YOU", Object.values(state.items)
@@ -87,7 +94,10 @@ export function board(state: State, anomalies: Anomaly[], now: string, enforced 
     .map((i) => `${md(i.title ?? "")} (${md(i.id)}) · chose ${md(i.decision?.choice ?? "")}`)
     .concat(state.defaults.filter((x) => { const at = parseTs(x.ts); return at !== null && nowMs - at <= 24 * 3_600_000; }).map((x) => `default taken: ${md(x.choice)}${x.why ? ` (${md(x.why)})` : ""}`)));
 
-  section("RUNNING", Object.values(state.runs).filter((r) => r.open).map((r) => {
+  const running = Object.values(state.runs).filter((r) => r.open);
+  // Only agent runs count against the limit: a seat, an owner tap, a job or a sitting is not a worker.
+  const workers = running.filter((r) => r.runner === undefined || r.runner === "agent").length;
+  section(opts.maxWorkers ? `RUNNING ${workers} of ${opts.maxWorkers}` : "RUNNING", running.map((r) => {
     if (isSeat(r)) return `${md(r.key)} · seat`;
     const t = parseTs(r.ts);
     return `${md(r.key)} · running ${t === null ? "?" : Math.max(0, Math.floor((nowMs - t) / 60000))} min`;
@@ -98,7 +108,7 @@ export function board(state: State, anomalies: Anomaly[], now: string, enforced 
   section("HELD", Object.values(state.holds).map((h) => `${md(h.scope)}${h.end ? ` · held until ${md(h.end)}` : " · held until released"}`));
 
   // LATE: runs over budget, commands stuck, items unanswered for a day.
-  const late = new Set(["open-run", "pending-cmd", "old-item", "unsent-item", "idle-with-work", "budget-cap", "no-outcome", "top-share", "owner-order", "lowered-under-alarm", "owner-tap", "program-unreadable", "wake-rate"]);
+  const late = new Set(["open-run", "pending-cmd", "old-item", "unsent-item","budget-cap", "no-outcome", "top-share", "owner-order", "lowered-under-alarm", "owner-tap", "program-unreadable", "wake-rate"]);
   section("LATE", anomalies.filter((a) => late.has(a.code)).map((a) => `${md(a.code)} · ${md(a.subject)}`));
 
   const day = now.slice(0, 10);

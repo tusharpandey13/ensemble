@@ -25,10 +25,10 @@ import { seats } from "./src/wakes.ts";
 import { loadTree, neglectOverrides } from "./src/tree.ts";
 import type { Tree } from "./src/tree.ts";
 import { inGoalTree, ledgerUsesOwnership, needsState, prioCheck } from "./src/prio-rules.ts";
-import { AppendRefused, LedgerError, logRefusal, NothingToWrite, appendLine, readConfinedText, readLineageLog, readResultFile, saveLineageCursor, confined, hashConfined, initLedger, ignoreAnchor, anchorNote, readActiveText, readCostState, readFloors, nowIso, parseNow, prioMode, modelMode, cardsMode, classRecordingMode, retiresRecordingMode, budgetRecordingMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
+import { AppendRefused, LedgerError, logRefusal, NothingToWrite, appendLine, readConfinedText, readLineageLog, readResultFile, saveLineageCursor, confined, hashConfined, initLedger, ignoreAnchor, anchorNote, readActiveText, briefHashDiffers, readCostState, readFloors, nowIso, parseNow, prioMode, modelMode, cardsMode, classRecordingMode, retiresRecordingMode, budgetRecordingMode, readConfig, readLines, readOther, readPayload, readPinsFile, replaceFile, requireLedger, sealTarget, statFile, treeIo, verifyLedger, writeBoard } from "./src/ledger.ts";
 import type { SeatHandoff as SeatHandoffArg } from "./src/lineage.ts";
 import { redactSecrets } from "./src/secrets.ts";
-import { runChange } from "./src/change.ts";
+import { hostLimit, runChange } from "./src/change.ts";
 import { CONTROL, SEAT_CAP, SEED_CAP, SEED_LEDGER_LINES, composeSeatSeed, composeSeed, hasStarted, lineageCross, lineageRows, lineageShow, openRequests, skillName, splitLineage, startedLine } from "./src/lineage.ts";
 import { REASON_MAX, missingRunFields, modelPolicyBreach, modelReport, reasonOk, modelReportText, policyHint } from "./src/models.ts";
 import { ARMS, AlreadySealed, MARKER, RE_PLANTED_ITEM, decide, fill, findSeal, insertion, parseActive, runOk, scopesActive, seals, sha256, startSealCheck, taskOk } from "./src/seal.ts";
@@ -133,6 +133,24 @@ function modeOf(dir: string, cfg: ReturnType<typeof readConfig>) {
   try { return prioMode(readConfig(dir)); } catch { return prioMode(null); }
 }
 
+/** Open seat runs whose brief `ens seed` would now refuse, by run key, with the reason. Matching briefs and runs without a brief_hash are left out. */
+function badSeatBriefs(dir: string, state: State, cfg: ReturnType<typeof readConfig>): { [run: string]: string } {
+  const out: { [run: string]: string } = Object.create(null);
+  const open = Object.values(state.runs).filter((r) => r.open && isSeat(r) && r.brief !== undefined && r.brief_hash !== undefined);
+  if (open.length === 0) return out;
+  let c = cfg;
+  if (!c) try { c = readConfig(dir); } catch { /* a brief inside ENS_DIR reads without a config */ }
+  for (const r of open) {
+    const file = path.resolve(dir, r.brief!);
+    try {
+      if (briefHashDiffers(r.brief_hash, readConfinedText(dir, r.brief!, c, "brief").sha256)) out[r.key] = `brief ${file} changed after TaskStarted recorded it`;
+    } catch (e) {
+      out[r.key] = `brief ${file} is missing or unreadable (${String((e as Error)?.message ?? e).slice(0, 300)})`;
+    }
+  }
+  return out;
+}
+
 function load(dir: string, runMinutes?: number, unsentMinutes?: number, since?: number, retry = false, nowMs?: number) {
   requireLedger(dir);
   const lines = readLines(dir);
@@ -145,8 +163,19 @@ function load(dir: string, runMinutes?: number, unsentMinutes?: number, since?: 
   try { handoffs = handoffSizes(dir, (cfg ?? readConfig(dir))?.roots ?? []); } catch { handoffs = handoffSizes(dir, []); }
   let checksOff: string[] = [];
   try { checksOff = (cfg ?? readConfig(dir))?.checks_off ?? []; } catch (e) { if (e instanceof LedgerError && /checks_off/.test(e.message)) throw e; } // a bad checks_off fails closed; other config errors are not this path's to raise
-  const facts: Facts = { checksOff, handoffs, now: nowMs === undefined ? nowIso() : nowIso(new Date(nowMs)), runMinutes, unsentMinutes, files, pins: needsPins(state) ? readPinsFile(cfg) : null, pinsPath: cfg?.pins, tauHours: cfg?.tau_hours, prioritizer: modeOf(dir, cfg), since, ...otherLedgers(dir, state, cfg, retry) };
+  const facts: Facts = { checksOff, handoffs, briefs: badSeatBriefs(dir, state, cfg), now: nowMs === undefined ? nowIso() : nowIso(new Date(nowMs)), runMinutes, unsentMinutes, files, pins: needsPins(state) ? readPinsFile(cfg) : null, pinsPath: cfg?.pins, tauHours: cfg?.tau_hours, cmdExpiryH: cfg?.cmd_expiry_h, prioritizer: modeOf(dir, cfg), since, ...otherLedgers(dir, state, cfg, retry) };
   return { lines, state, facts, anomalies: check(state, facts) };
+}
+
+let limit: { max: number | null } | undefined;
+/** The board with what only this install and config know. `max_workers` is read once, so a bad value warns once. */
+function renderBoard(state: State, anomalies: ReturnType<typeof check>, facts: Facts): string {
+  if (!limit) {
+    const l = hostLimit();
+    if (l.bad) process.stderr.write("ens: warning: max_workers in ens.install.json is not a whole number of at least 1; ignored\n");
+    limit = { max: l.max };
+  }
+  return board(state, anomalies, facts.now, facts.prioritizer === "enforce", facts.tree, facts.tauHours, { cmdExpiryH: facts.cmdExpiryH, maxWorkers: limit.max });
 }
 
 /** `--agents -` (JSON on stdin) or `--agents-file <path>`: {"<agent id>": "running"|"idle"|"error"|"closed"|"archived"}. None given: null. */
@@ -412,7 +441,7 @@ function main(argv: string[]): number {
         if (gap > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(gap, 5000));
         line = appendLine(dir, build, () => {
           const { state, facts, anomalies } = load(dir);
-          writeBoard(dir, board(state, anomalies, facts.now, facts.prioritizer === "enforce", facts.tree, facts.tauHours));
+          writeBoard(dir, renderBoard(state, anomalies, facts));
         }, { create: false, info });
       } catch (e) {
         if (e instanceof AppendRefused) return reject(e.message);
@@ -483,7 +512,7 @@ function main(argv: string[]): number {
     }
     case "board": {
       const { state, facts, anomalies } = load(dir);
-      const text = board(state, anomalies, facts.now, facts.prioritizer === "enforce", facts.tree, facts.tauHours);
+      const text = renderBoard(state, anomalies, facts);
       if (opt.write) writeBoard(dir, text);
       else out(text);
       return 0;
@@ -706,7 +735,7 @@ function appendEv(dir: string, name: string, d: { [k: string]: unknown }, by: st
       return l;
     })(), () => {
       const { state, facts, anomalies } = load(dir);
-      writeBoard(dir, board(state, anomalies, facts.now, facts.prioritizer === "enforce", facts.tree, facts.tauHours));
+      writeBoard(dir, renderBoard(state, anomalies, facts));
     }, { create: false, info });
   } catch (e) {
     if (e instanceof AppendRefused) return reject(e.message);
@@ -815,7 +844,7 @@ function seed(dir: string, pos: string[], opt: { [k: string]: string | true }): 
   const brief = readConfinedText(dir, started.brief, cfg, "brief");
   const sealed = findSeal(seals(lines), task, run);
   for (const [what, h] of [["BriefSealed", sealed?.brief_hash], ["TaskStarted", started.brief_hash]] as const) {
-    if (typeof h === "string" && h !== brief.sha256) throw new LedgerError(`seed failed: the brief's sha256 does not match the ${what} brief_hash of ${lineage}; the brief changed after it was recorded`);
+    if (briefHashDiffers(h, brief.sha256)) throw new LedgerError(`seed failed: the brief's sha256 does not match the ${what} brief_hash of ${lineage}; the brief changed after it was recorded`);
   }
   let end: { [k: string]: any } | undefined;
   for (const r of lineageRows(lines)) if (r.ev === "InstanceEnded" && r.d.lineage_id === lineage) end = r.d;
@@ -1142,7 +1171,7 @@ function ingestLineage(dir: string): number {
         return fresh.join("\n");
       }, () => {
         const { state, facts, anomalies } = load(dir);
-        writeBoard(dir, board(state, anomalies, facts.now, facts.prioritizer === "enforce", facts.tree, facts.tauHours));
+        writeBoard(dir, renderBoard(state, anomalies, facts));
       }, { create: false });
     } catch (e) {
       if (!(e instanceof NothingToWrite)) throw e;
@@ -1188,7 +1217,7 @@ function ingestBus(dir: string, pos: string[]): number {
       return built.join("\n");
     }, () => {
       const { state, facts, anomalies } = load(dir);
-      writeBoard(dir, board(state, anomalies, facts.now, facts.prioritizer === "enforce", facts.tree, facts.tauHours));
+      writeBoard(dir, renderBoard(state, anomalies, facts));
     }, { create: false });
   } catch (e) {
     if (!(e instanceof NothingToWrite)) throw e;

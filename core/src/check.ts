@@ -1,9 +1,10 @@
 // check(state, facts) -> Anomaly[]. Pure: `facts` carries now and file stats.
 import { duplicateStarts } from "./lineage.ts";
-import { isObj, isUntypedWait, parseTs, waitParts, waitFilePaths, waitPins } from "./events.ts";
+import { RE_GOAL, isObj, isUntypedWait, parseTs, waitParts, waitFilePaths, waitPins } from "./events.ts";
 import { isSeat, owedDueMs } from "./reduce.ts";
 import type { State, Task } from "./reduce.ts";
-import { goalCycles } from "./priority.ts";
+import type { Obj } from "./events.ts";
+import { goalCycles, fmtIso, goalOfTask, offsetMin } from "./priority.ts";
 import { alarmSet, wakesLastHour, WAKE_CAP_PER_HOUR, WAKE_DUE_MIN } from "./alarms.ts";
 import { reworkLoops } from "./budget.ts";
 import { subNeglect } from "./tree.ts";
@@ -18,6 +19,7 @@ export type Facts = {
   pins?: { [step: string]: string[] } | null; // step -> sha256 of each pins-file row; null/absent: no pins file configured
   unsentMinutes?: number; // default 30
   pinsPath?: string; // the configured pins file, for the message when it cannot be read
+  cmdExpiryH?: number; // hours after its ts that an unsettled command stops being pending; default 72
   tauHours?: number; // the prioritizer's neglect time constant from the config
   prioritizer?: "off" | "warn" | "enforce"; // the ledger's setting; missing = warn. Off: no alarms
   since?: number; // ms of the previous check, when the caller knows it: a wake is due only if it fell after it
@@ -25,11 +27,15 @@ export type Facts = {
   remote?: { [ledger: string]: State | null }; // ledgers that item waits point at, by ENS_DIR; null when unreadable
   checksOff?: string[]; // checks_off from the config: anomaly codes to leave out of the result
   handoffs?: { [path: string]: number }; // handoff files found by the caller and their sizes in bytes
+  briefs?: { [run: string]: string }; // open seat runs whose brief `ens seed` would refuse, found by the caller: run key -> why
 };
 
 import { HANDOFF_CAP_BYTES } from "./handoff.ts";
 
 const MIN = 60_000;
+/** Minutes a command may stay unsettled before `pending-cmd`. A goal that nobody has accepted is work not started, so it is reported sooner. */
+const PENDING_MIN = 10;
+const UNACCEPTED_GOAL_MIN = 5;
 const OPEN_TASK = ["added", "ready", "running", "waiting"];
 
 /** True when some waiting task has a pin wait (the caller then needs the pins file). */
@@ -157,36 +163,6 @@ function cycles(state: State): string[][] {
   return found;
 }
 
-/** An open goal with no running/ready/waiting task and no sent owner item of its own. */
-/** `strict`: the ledger enforces the prioritizer, so no sent owner item excuses a goal with no work. */
-function stalledGoals(state: State, nowMs: number, strict: boolean, add: (s: Anomaly["severity"], c: string, subj: string, d: string) => void) {
-  const moving = new Set<string>();
-  const owned = new Set<string>();
-  for (const t of Object.values(state.tasks)) {
-    if (t.goal && !isSeat(t) && ["running", "ready", "waiting"].includes(t.state)) moving.add(t.goal);
-  }
-  for (const it of Object.values(state.items)) {
-    if (strict) continue; // nothing waits on the owner once the prioritizer is in use: a goal with no work is stalled whatever is sent
-    if (it.state !== "sent") continue; // an item not yet on a card is nobody's wait
-    if (it.goal) owned.add(it.goal);
-    const tg = it.task ? state.tasks[it.task]?.goal : undefined;
-    if (tg) owned.add(tg);
-  }
-  for (const g of Object.values(state.goals)) {
-    if (holdActive(state.holds.all, nowMs) || holdActive(state.holds[g.id], nowMs) || holdActive(state.holds[`goal:${g.id}`], nowMs)) continue; // an owner hold stops the work on purpose
-    if (g.state === "open" && g.kind !== "program" && !moving.has(g.id) && !owned.has(g.id)) { // a program goal holds no tasks: program-unreadable and program-empty cover it
-      add("error", "stalled-goal", g.id, strict ? "open goal with no running, ready or waiting task" : "open goal with no running, ready or waiting task and no sent owner item");
-    }
-  }
-}
-
-/** A hold counts only while now < its end. */
-const holdActive = (h: { end?: string } | undefined, nowMs: number): boolean => {
-  if (!h) return false;
-  const end = parseTs(h.end);
-  return end === null || nowMs < end;
-};
-
 const oneLine =(s: string) => s.replace(/\s+/g, " ").trim();
 
 /** A wait on a task, item or run that does not exist, or that closed at or before the wait line, can never hold. */
@@ -225,53 +201,6 @@ function unsentItems(state: State, nowMs: number, limitMin: number, add: Add) {
   for (const it of Object.values(state.items)) {
     const at = parseTs(it.ts);
     if (it.state === "queued" && at !== null && nowMs - at > limitMin * MIN) add("error", "unsent-item", it.id, `queued ${Math.floor((nowMs - at) / MIN)} min and not sent (limit ${limitMin})`);
-  }
-}
-
-/** A task with work for an agent: ready, added with its deps done, or waiting on something that is not a quiet owner/time/external wait. */
-function idleWithWork(state: State, nowMs: number, add: Add) {
-  const memo: { [id: string]: boolean | undefined } = Object.create(null);
-  const busy = new Set<string>();
-  const closed = ["done", "failed", "cancelled"];
-  // quiet: nobody can do anything until the world changes (a sent item, a later time, a pin, file, note or sitting step, a task that is itself quiet)
-  const quietLeaf = (w: unknown): boolean => {
-    if (!isObj(w)) return false;
-    if (typeof w.item === "string" && typeof w.ledger === "string") return true; // an item in the top ledger: the owner's tap, quiet here
-    if (typeof w.item === "string") {
-      const st = state.items[w.item]?.state;
-      return st === "sent" || st === "queued"; // a queued item is the lead's to send: unsent-item reports it once it is older than its limit
-    }
-    if (typeof w.at === "string") { const ms = parseTs(w.at); return ms !== null && nowMs < ms; }
-    if (typeof w.task === "string") { const x = state.tasks[w.task]; return x !== undefined && !closed.includes(x.state) && !hasWork(x.id); }
-    if (typeof w.owner === "string") return false;
-    return typeof w.pin === "string" || typeof w.sitting_step === "string" || typeof w.file === "string" || isObj(w.note);
-  };
-  const hasWork = (id: string): boolean => {
-    if (memo[id] !== undefined) return memo[id] as boolean;
-    if (busy.has(id)) return false; // a cycle is reported by wait-cycle
-    busy.add(id);
-    const t = state.tasks[id];
-    let r = false;
-    if (t && !isSeat(t)) {
-      if (t.state === "ready") r = true;
-      else if (t.state === "added") r = t.deps.every((d) => state.tasks[d]?.state === "done");
-      else if (t.state === "waiting") {
-        const parts = waitParts(t.wait);
-        r = !parts.some(quietLeaf);
-      }
-    }
-    busy.delete(id);
-    memo[id] = r;
-    return r;
-  };
-  if (Object.values(state.runs).some((r) => r.open && !isSeat(r))) return;
-  if (holdActive(state.holds.all, nowMs)) return;
-  const found = new Map<string, boolean>(); // goal -> reported as error
-  for (const t of Object.values(state.tasks)) {
-    if (!t.goal || found.get(t.goal) === true) continue;
-    if (state.goals[t.goal]?.state !== "open" || holdActive(state.holds[t.goal], nowMs) || holdActive(state.holds[`goal:${t.goal}`], nowMs)) continue;
-    // Work that rests only on legacy lines (no v) is a warning: nothing new as errors on a legacy ledger.
-    if (hasWork(t.id) && (!t.legacy || !found.has(t.goal))) { found.set(t.goal, !t.legacy); add(t.legacy ? "warn" : "error", "idle-with-work", t.goal, `no run is open, but ${t.id} (${t.state}${t.state === "waiting" ? ` on ${describeWait(t.wait)}` : ""}) has work to do`); }
   }
 }
 
@@ -365,17 +294,19 @@ export function check(state: State, facts: Facts): Anomaly[] {
   }
   for (const c of state.commands) {
     const at = parseTs(c.ts);
-    if (c.pending && at !== null && nowMs - at > 10 * MIN) add("error", "pending-cmd", `${c.ev}@${c.ts}`, `pending ${Math.floor((nowMs - at) / MIN)} min`);
+    const limit = c.ev === "CmdGoal" && !c.accepted ? UNACCEPTED_GOAL_MIN : PENDING_MIN;
+    if (!c.pending || at === null || nowMs - at <= limit * MIN) continue;
+    const who = `owner=${cmdOwner(state, c.d)} expires=${cmdExpiry(c, facts.cmdExpiryH) ?? "never"}`;
+    if (cmdExpired(c, nowMs, facts.cmdExpiryH)) add("warn", "expired-cmd", `${c.ev}@${c.ts} ${who}`, "settle with CmdDone or CmdExpired");
+    else add("error", "pending-cmd", `${c.ev}@${c.ts} ${who}`, `pending ${Math.floor((nowMs - at) / MIN)} min`);
   }
   const enforced = state.prio.used && facts.prioritizer === "enforce";
-  stalledGoals(state, nowMs, enforced, add);
   for (const h of Object.values(state.holds)) {
     const end = parseTs(h.end);
     if (end !== null && nowMs >= end) add("warn", "expired-hold", h.scope, `hold ended ${Math.floor((nowMs - end) / MIN)} min ago and no HoldEnded was written; it no longer suppresses checks`);
   }
   const guard = (name: string, fn: () => void) => { try { fn(); } catch (e) { add("error", "check-failed", name, String((e as Error)?.message ?? e).slice(0, 100)); } };
   guard("unsent-item", () => unsentItems(state, nowMs, facts.unsentMinutes ?? 30, add));
-  guard("idle-with-work", () => idleWithWork(state, nowMs, add));
   guard("budget-cap", () => budgetCaps(state, add));
   guard("rework-loop", () => reworkLoop(state, add));
   if (state.prio.used && facts.prioritizer !== "off") guard("goal-cycle", () => { for (const c of goalCycles(state)) add(enforced ? "error" : "warn", "goal-cycle", c.join(" -> "), "goals serve or block each other in a cycle; no goal can rank through it. Break one serves, wait or dep"); });
@@ -402,7 +333,44 @@ export function check(state: State, facts: Facts): Anomaly[] {
     if (n > HANDOFF_CAP_BYTES) add("warn", "handoff_size", p, `${n} bytes, over the ${HANDOFF_CAP_BYTES} byte cap (about 5,000 tokens): cut it to the current state`);
   }
 
+  for (const [run, why] of Object.entries(facts.briefs ?? {})) {
+    add("warn", "brief-changed", run, `agent ${state.runs[run]?.agent ?? "unknown"}: ${why}, so ens seed refuses this seat; end this run and start the next one on a brief nobody edits`);
+  }
+
   const rankOf = (v: Anomaly["severity"]) => (v === "alarm" ? 0 : v === "error" ? 1 : 2);
   const off = new Set(facts.checksOff ?? []);
   return out.filter((a) => !off.has(a.code)).sort((a, b) => rankOf(a.severity) - rankOf(b.severity));
+}
+
+/** The goal a command names: its `goal`, else a `scope` that names a goal or a task, else a `task`. */
+export function cmdGoal(state: State, d: Obj): string | null {
+  const scopeGoal = (s: unknown): string | null => {
+    if (typeof s !== "string") return null;
+    const m = /^(?:goal:)?(G\d+)$/.exec(s);
+    if (m) return m[1];
+    const t = /^task:(.+)$/.exec(s);
+    return t ? goalOfTask(state, t[1]) : null;
+  };
+  if (typeof d.goal === "string" && RE_GOAL.test(d.goal)) return d.goal;
+  return scopeGoal(d.scope) ?? (typeof d.task === "string" ? goalOfTask(state, d.task) : null);
+}
+
+/** Who acts on a pending command: its explicit `agent`, else the owner of its goal (the agent id when set), else "ceo". */
+export function cmdOwner(state: State, d: Obj): string {
+  if (typeof d.agent === "string" && d.agent !== "") return d.agent;
+  const g = cmdGoal(state, d);
+  const o = g ? state.prio.owners[g] : undefined;
+  return o ? o.agent_id ?? o.agent : "ceo";
+}
+
+/** The ISO time a command stops being pending: its own `expires`, else its ts plus `hours` (default 72). Null for an open-ended CmdHold (no `end`, no `expires`): it never expires. */
+export function cmdExpiry(c: { ev: string; ts: string; d: Obj }, hours?: number): string | null {
+  if (typeof c.d.expires === "string" && parseTs(c.d.expires) !== null) return c.d.expires;
+  if (c.ev === "CmdHold" && c.d.end === undefined) return null;
+  return fmtIso((parseTs(c.ts) ?? 0) + (hours ?? 72) * 3600000, offsetMin(c.ts));
+}
+
+export function cmdExpired(c: { ev: string; ts: string; d: Obj }, nowMs: number, hours?: number): boolean {
+  const e = parseTs(cmdExpiry(c, hours));
+  return e !== null && nowMs >= e;
 }
