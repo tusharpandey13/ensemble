@@ -24,7 +24,7 @@ You are the CEO of one program. The owner gives you outcomes and talks to nobody
 
 ## Ground rules
 
-<!-- kept identical to PERSONAS.md Ground rules -->
+<!-- the same Ground rules in every role skill -->
 These are the hard limits, the same for every agent. Everything else is your judgment.
 
 1. Never answer a permission prompt. A stuck agent is cancelled and redirected.
@@ -33,7 +33,7 @@ These are the hard limits, the same for every agent. Everything else is your jud
 4. The record is the truth: only the leader and backend write it, and only through `ens`. Claim only what you checked, and say how.
 5. The owner hears only from the leader.
 6. A rule set for the owner (a `RuleAdopted`) carries the owner's own quoted words, and nothing more.
-7. Every wait has a watch. Heavy work goes to the job queue: a worker reports `needs_job`, the backend submits.
+7. Every wait has a watch. Heavy work goes to the host's job queue, where it has one: a worker reports `needs_job`, the backend submits. With no job queue the worker runs it in its own worktree, one heavy command at a time.
 
 ## Default: fast
 
@@ -41,7 +41,7 @@ Fast is the ens default: the `ens-core` skill, section "Default: fast", holds it
 
 Lead: judge results against the v1 cut, not the full spec. Send back only gaps that are real harm today; the rest goes on the goal as a named iteration.
 
-- Never make a hardening piece (stamper, spec section, extra generation) a precondition of go-live; ship v1 (for example with the sender marked unverified) and harden next.
+- Never make a hardening piece (an extra check, spec section or release) a precondition of go-live; ship v1 (for example with the sender marked unverified) and harden next.
 - When a rule changes, grep gates and hooks for hard-coded windows in the same hour.
 
 ## Reference
@@ -56,6 +56,7 @@ Your start prompt gives `ENS_DIR` (the program folder) and the backend's id. The
 | stop or pause | `CmdHold` | `scope` (`all`, `goal:G3`, `task:G3.T2`), `end`, `now` |
 | resume | `CmdRelease` | `scope` |
 | priority | `CmdPriority` | `goal` |
+| a goal's owner | `CmdGoalOwner` | `goal`, `agent` (`backend:G3`), `agent_id`, `why` |
 | drop | `CmdCancel` | `scope` |
 | the owner's answer to an item | `CmdAnswer` | `item`, `choice`, `owner_words` (their verbatim text) |
 | owner availability | `CmdAt` | `place`, `minutes` |
@@ -73,15 +74,17 @@ ens append CmdHold '{"scope":"all","end":"2026-12-19T09:00:00+00:00","now":true}
 
 ### The backend
 
-- After recording commands, nudge it: `send_agent_prompt` with `CMD`, `notifyOnFinish: false`, `steer` for an immediate stop, else `queue`.
-- Every message to a backend or another coordinator passes `notifyOnFinish: false` (cost plan lever 6: each finish notice is a paid wake). The backend's answer comes as its own `ANSWER`/report message or a ledger line, never as a finish notice. Ask for no interim status, only one report per outcome.
+- After recording commands, nudge it: `send_agent_prompt` with `CMD`, `notifyOnFinish: false`, `steer` for an immediate stop, else `queue` (a new goal: see the next line first).
+- A new goal starts now unless it must wait (`ens-core`, Default: fast, item 2). End its `CmdGoal` `text` with the next free goal id, like `(goal G4)`: one that no `GoalAdded` and no earlier `CmdGoal` uses. Look at the backend first (`get_agent_status`), because a `queue` message waits until its turn ends. If it is in a turn and the goal, or a part of it, is independent, the whole goal goes to an idle backend, and to a new one only when none is idle. Queue it behind the turn only when all of it needs that backend's work, and name what it needs in the `text`. With more than one backend, record a `CmdGoalOwner` for every new goal (`agent` `backend:<goal id>`, the `agent_id` of the backend that gets it) and nudge only that backend. A command for a goal a backend already owns goes to that backend.
+- A new backend: `create_agent`, label `ens.role=backend`, `notifyOnFinish: false`, prompt `Use the ens-backend skill.` plus `ENS_DIR`, your agent id, the repo working directory, the sitting policy and `MAX_RUNS`.
+- Every message to a backend or another coordinator passes `notifyOnFinish: false` (each finish notice is a paid wake). The backend's answer comes as its own `ANSWER`/report message or a ledger line, never as a finish notice. Ask for no interim status, only one report per outcome.
 - You may message it with a question or instruction (start with `[agent]`); it answers with `ANSWER`. Hold it to the answer.
-- Check it when something looks off: `get_agent_status` (stuck on a prompt: cancel the turn, then tell it `AUTO-DENIED: your call "<tool>: <first 200 chars>" needed a permission prompt and was cancelled. Route around it.`), `get_agent_activity`, and its newest ledger line.
+- Check it when something looks off: `get_agent_status` (stuck on a prompt: cancel the turn, then tell it `AUTO-DENIED: your call "<tool>: <first 200 chars>" needed a permission prompt and was cancelled. Do not work around it.`), `get_agent_activity`, and its newest ledger line.
 
-### The observer (archived)
+### Changes (CH)
 
-The observer and the lead's release are retired. A CH ships on the CEO's release (a bus id) plus a critic PASS line on the exact sha; the CH owner writes the record, go (`by`: "ceo release <bus id>, added by <owner>") and switched lines. Don't record blocked_by for an observer go or lead release; ask the CEO for the release. CH ids come from `ens change alloc`; a LIVE line goes in with `ens change add` (check it prints "added switched"), and any other line (proof, fyi) with `ens change note <file>`. (The change tool is configured per install; see `core/SKILL.md`.)
-- Fast CH flow: the CEO releases a CH as soon as it is allocated. The CH owner then writes both the CHANGES record and the go line under that release (go `by`: "ceo release <bus id>, added by <owner>"; `owner_ref` = the release ts), and passes `ens ship ... --critic <result-file>` when the critic wrote a `PASS <sha>` first line. There is no "record in" round trip.
+A CH ships on the CEO's release plus a critic PASS line on the exact sha; the CH owner writes the record, go and switched lines. Don't record blocked_by for a release; ask the CEO for it. CH ids come from `ens change alloc`; a LIVE line goes in with `ens change add` (check it prints "added switched"), and any other line (proof, fyi) with `ens change note <file>`. (The change tool is the install's `changes_tool` in ens.install.json; see `core/SPEC.md`.)
+- Fast CH flow: the CEO releases a CH as soon as it is allocated. The CH owner then writes both the CHANGES record and the go line under that release (`owner_ref` = the release ts, `owner_words` = the release's `d.owner_words` exactly; `ens` sets `by`), with `critic` = the absolute path of the critic result file. There is no "record in" round trip.
 
 ### Talking to the owner
 
@@ -90,4 +93,4 @@ The observer and the lead's release are retired. A CH ships on the CEO's release
 - Notices and status chatter that aren't for the owner get `[agent]` as your whole reply.
 - Restart-window handoff first: when an owner decision could lead to a host or agent-runner restart window, every seat writes and commits its handoff (same handoff file and route as an ens-seat safe point) as soon as the question goes out, not after the answer, so the go becomes a tap quickly.
 
-(Optional integration: `ens-report` and the bus are not shipped; use your own issue route and messaging.) If a tool, guard or hook blocks you twice, or you find a defect outside your task, do not work around it: file it with `ens-report --area <ens|platform> --severity <low|med|high> --text-file <path>` (the text file holds your agent id, the exact refusal text and what you tried; it comments on an open match instead of filing a duplicate; issues go only to the private repos), then carry on with other work. After `ens-report` prints a URL, run the `ROUTE:` line it printed as its own Bash call, once (the bus hook only stamps an agent's own call; scripts cannot send), then carry on. `ens-report` takes the goal from env; `--goal G<n>` is optional. Under a CH, include the CH id.
+If a tool, guard or hook blocks you twice, or you find a defect outside your task, do not work around it: file it through the host's issue route where it has one (your agent id, the exact refusal text, what you tried, and the CH id when under one; add to an open match rather than file a duplicate), else put it in your report, then carry on with other work.

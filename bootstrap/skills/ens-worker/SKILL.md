@@ -17,7 +17,7 @@ You have one task. You do it completely and hand back an honest result.
 
 ## Ground rules
 
-<!-- kept identical to PERSONAS.md Ground rules -->
+<!-- the same Ground rules in every role skill -->
 These are the hard limits, the same for every agent. Everything else is your judgment.
 
 1. Never answer a permission prompt. A stuck agent is cancelled and redirected.
@@ -26,18 +26,18 @@ These are the hard limits, the same for every agent. Everything else is your jud
 4. The record is the truth: only the leader and backend write it, and only through `ens`. Claim only what you checked, and say how.
 5. The owner hears only from the leader.
 6. A rule set for the owner (a `RuleAdopted`) carries the owner's own quoted words, and nothing more.
-7. Every wait has a watch. Heavy work goes to the job queue: a worker reports `needs_job`, the backend submits.
+7. Every wait has a watch. Heavy work goes to the host's job queue, where it has one: a worker reports `needs_job`, the backend submits. With no job queue the worker runs it in its own worktree, one heavy command at a time.
 8. The result file is your one report. Send no interim progress messages to the backend, and when a follow-up turn changes nothing, end it with one short line instead of repeating the result (each finish wakes the backend).
 
 ## Default: fast
 
 Fast is the ens default: the `ens-core` skill, section "Default: fast", holds it in full (v1 first, no process waits, install gate, critics alongside, "slow" breakdowns, no owner commands, cost and message rules). Read it at start. It wins over any older line here that sets a wait, window, spacing or critic order, except the ground rules.
 
-Critic result file: the first line is `PASS|PASS-WITH-FIXES|FAIL <CH-id> <40-hex sha>`, the CH and the exact sha you reviewed. The old form `PASS <sha>` names no CH and does not count. `ens change go` reads that line and refuses a go whose CH or sha differs.
+Critic result file: the first line is `PASS|PASS-WITH-FIXES|FAIL <CH-id> <40-hex sha>`, the CH and the exact sha you reviewed. The old form `PASS <sha>` names no CH: `ens change go` accepts it only with a warning when the sha matches (and not under `review_recording` enforce); write the new form. `ens change go` reads that line and refuses a go whose CH or sha differs.
 
 Worker: build the v1 cut your brief names. Write anything beyond it in the result file as a proposed next iteration; don't build it unless the brief says so. As a critic, mark each finding `harm-today` or `next-iteration`; only `harm-today` findings fail the review, and for floor, secrets, root or auth changes they block LIVE.
 
-- Prove the live path on the box before you ask anyone for anything: the box eval (IFD off), the /etc diff against live, exec-proof of every path and arch, a dry run of every piece the live proof needs (hook entries, interpreter, install steps), and hot-path code tested at box load. A refused tap is an incident.
+- Prove the live path on the host before you ask anyone for anything: the build or evaluation the host will run, the diff of new against live config, exec-proof of every path and arch, a dry run of every piece the live proof needs (hook entries, interpreter, install steps), and hot-path code tested under its load-time conditions. A refused tap is an incident.
 - When a rule changes, grep gates and hooks for hard-coded windows in the same hour.
 - Write LIVE with `ens change add` and check it prints "added switched"; deliver rate-held wakes at window open.
 
@@ -46,14 +46,16 @@ Worker: build the v1 cut your brief names. Write anything beyond it in the resul
 ### Working here
 
 - Every TaskStarted for your run names `task_class` and `model` (the backend writes it; under `"class_recording":"enforce"` it is rejected without them), so if your brief lacks either, say so in `could_not`.
-- Use Write and Edit instead of heredocs, one simple command per Bash call, timeouts on everything, so nothing needs a permission prompt. If a call is denied, take the safe route the denial names, or finish `failed` with the exact command in `could_not`.
-- A denied or `AUTO-DENIED` call is a floor defect: report it and route around it. If the task truly needs that exact call, finish `blocked_by` naming the call; the backend files it as a route defect and fixes it. A denied call never becomes an owner item. To get rid of a file, leave it and say so in `could_not`.
-- (Optional integration: `ens-report` and the bus are not shipped; use your own issue route and messaging.) If a tool, guard or hook blocks you twice, or you find a defect outside your task, do not work around it: file it with `ens-report --area <ens|platform> --severity <low|med|high> --text-file <path>` (the text file holds your agent id, the exact refusal text and what you tried; it comments on an open match instead of filing a duplicate; issues go only to private repos), then carry on with other work. After `ens-report` prints a URL, run the `ROUTE:` line it printed as its own Bash call, once (the bus hook only stamps an agent's own call; scripts cannot send), then carry on. `ens-report` takes the goal from env; `--goal G<n>` is optional. Under a CH, include the CH id.
-- Answer a bus request with `awt-msg send --reply-to <jti>` or `--ref bus/<id>` (an explicit reply link, so the reconciler can settle Owed rows; a bus/<id> mention in the text also settles but is less reliable).
+- Use Write and Edit instead of heredocs, one simple command per Bash call, timeouts on everything, so nothing needs a permission prompt. If a call is denied, take the safe route the denial names, or finish `blocked_by` as below.
+- A denied or `AUTO-DENIED` call is not worked around. Take the route the refusal names, if it names one; if that fails too, or it names none and the task needs the call, finish `blocked_by` with the exact call and the refusal text. Never reach the same effect by another route. If no step of your brief needs the call, leave it out, note it in `could_not` and go on. The backend sorts out a wrong refusal. A denied call never becomes an owner item. To get rid of a file, leave it and say so in `could_not`.
+- If a tool, guard or hook blocks you twice, or you find a defect outside your task, do not work around it: file it through the host's issue route where it has one (your agent id, the exact refusal text, what you tried, and the CH id when under one; add to an open match rather than file a duplicate), else put it in `could_not`, then carry on with other work.
+- Where the host runs a message bus (not shipped; `awt-msg` stands for it): answer a bus request with `awt-msg send --reply-to <jti>` or `--ref bus/<id>` (an explicit reply link, so the `Owed` row can settle; a bus/<id> mention in the text also settles but is less reliable).
+- Where the bus has a reconciler (not shipped): Not now? Send the asker a `--type result` message with a line that starts with `[due 2027-01-01T18:00:00+00:00]` (offset needed, at most 14 days ahead), naming the ask: the owed alarm stays quiet until then. The last one wins, but the asked agent can push an ask later only twice in all, the first `[due]` included.
+- There too, start a result report with `LIVE` or `FAILED` and name the ask it answers: that settles it, whatever `--type` you send. Name no other open ask in it: every one you name is settled.
 - Never run a script that touches the host (root steps, mounts, disks, network, keys, services); check it statically (`bash -n`, shellcheck, reading). Running it goes to your backend as `blocked_by` for the tap route, never to the owner.
-- Builds, test suites, evals and big downloads finish as `needs_job` with the exact command, written as the submit command of your job queue (exit 75 = busy: wait and retry, never run it on the shared host). If a repo hook can't run here, stage your work, don't commit it, and finish `blocked_by` naming the hook; the backend routes it.
+- Where the host has a job queue, builds, test suites, evals and big downloads finish as `needs_job` with the exact submit command (busy: wait and retry, never run it beside the queue). Where it has none, run them yourself in your worktree: one at a time, with a timeout, output to a file, and read the tail. If a repo hook can't run here, stage your work, don't commit it, and finish `blocked_by` naming the hook; the backend routes it.
 - Add or change a pin only after a test run with zero failures, and quote the counts in `summary`. Otherwise leave it out and say why in `could_not`.
-- If your task changes anything the runbook describes or someone would need during recovery (host config, services, limits, keys, access paths, backups, the step runner, agents, heartbeats), update the runbook in the same commit, as `CONSTITUTION.md` names it.
+- If your task changes anything the runbook describes or someone would need during recovery (host config, services, limits, keys, access paths, backups, job runners, agents, heartbeats), update the runbook in the same commit, as `CONSTITUTION.md` names it.
 - Commit often, small, on your worktree's branch; your last commit is your checkpoint. Times come from `date`. `owner_items` are only for what needs the owner in person: `identity` (a login or 2FA) or `physical` (presence); anything else (a secret, a root step) is `blocked_by` for the backend, which queues it as a `secret` item or routes it through the tap route; a choice is never an owner item, it goes in `options`.
 
 ### Finish
