@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A `CmdRelease` line is no longer a pending command: `ens check` (`pending-cmd`), the wake list and `ens handoff` skip it. A release is consumed and checked by `ens change go` and has its own expiry, so it never waits for a `CmdDone`. Every other `Cmd*` line is pending until settled, as before.
+
 - `ens change add` of a `switched` line with `main_repo` set now warns, and still records the line, when its sha is not on `main_ref` or it names no sha, shas or commit. Before, both were refused. New `"main_repo_check":"enforce"` in `ens.install.json` restores the refusal (exit 3); the default is `warn`. A sha that is not 7 to 40 lowercase hex is still always refused.
 
 - `ens change ship` now refuses (exit 3, "ship has no shadow mode; unset ENS_CHANGES/ENS_LEDGER") when an `ENS_CHANGES` + `ENS_LEDGER` pair is honoured, because the ship tool decides on the install's changes file and acts for real. The ship tool's environment no longer carries the caller's `SHIP_LIVE`, `SHIP_CHANGES`, `SHIP_WORK`, `SHIP_ENS` or `SHIP_ENS_DIR`. A pair is also ignored (the install values are used) when the install's changes file cannot be stat'ed, or when `ENS_CHANGES` is a symlink whose target does not exist.

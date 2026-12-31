@@ -81,6 +81,12 @@ test("open-run uses budget_min, else run minutes", () => {
   assert.deepEqual(codes([run({}), backend], { runMinutes: 60 }), ["error open-run G1.A/r1"]);
 });
 
+test("pending-cmd does not count CmdRelease; other Cmd* kinds still count", () => {
+  assert.deepEqual(codes([L(T(11, 40), "CmdRelease", { change: "CH-1" }, "lead")]), []);
+  assert.deepEqual(codes([L(T(11, 40), "CmdRelease", { change: "CH-1" }, "lead"), L(T(11, 41), "CmdGoal", { text: "x" }, "lead")]), ["error pending-cmd CmdGoal@" + T(11, 41)]);
+  assert.deepEqual(reduce([L(T(11, 40), "CmdRelease", { change: "CH-1" }, "lead")]).commands.map((c) => c.pending), [false]);
+});
+
 test("pending-cmd; stale-backend is retired (an open run with a silent backend raises nothing)", () => {
   assert.deepEqual(codes([L(T(11, 51), "CmdGoal", { text: "x" }, "lead")]), []);
   assert.deepEqual(codes([L(T(11, 40), "CmdGoal", { text: "x" }, "lead")]), ["error pending-cmd CmdGoal@" + T(11, 40)]);

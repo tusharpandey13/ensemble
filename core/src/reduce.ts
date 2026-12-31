@@ -215,7 +215,7 @@ export function reduce(lines: string[]): State {
 
   function apply(ev: string, d: Obj, ts: string, n: number, itemIds: string[], by: unknown) {
     if (ev.startsWith("Cmd") && ev !== "CmdDone" && ev !== "CmdRefused") {
-      s.commands.push({ ts, ev, d, pending: true, line: n });
+      s.commands.push({ ts, ev, d, pending: ev !== "CmdRelease", line: n }); // a release is consumed and checked by `ens change go` and has its own expiry; it never waits for a CmdDone
       return;
     }
     switch (ev) {
