@@ -143,14 +143,22 @@ test("switchedShas reads sha and shas of switched lines only", () => {
   assert.deepEqual(switchedShas([JSON.stringify({ kind: "status", id: CH }), JSON.stringify({ kind: "switched", id: CH, sha: SHA })].join("\n")), [SHA]);
 });
 
-test("add switched: a sha on main is accepted, a sha off main is refused naming the sha and ref, an unknown sha is refused", () => {
+test("add switched: a sha on main is accepted silently; off main or unknown warns and still adds; enforce refuses", () => {
   const g = repo();
   const opts = { mainRepo: g.r, mainRef: "main" };
+  const enf = { ...opts, mainCheck: "enforce" as const };
   const ok = addPlan({ kind: "switched", id: CH, sha: g.onMain }, opts);
   assert.deepEqual(ok.warnings, []);
-  assert.throws(() => addPlan({ kind: "switched", id: CH, sha: g.offMain }, opts), refusedWith(new RegExp(`${g.offMain} is not on main`)));
-  assert.throws(() => addPlan({ kind: "switched", id: CH, sha: "c".repeat(40) }, opts), refusedWith(/is not on main/));
-  assert.throws(() => addPlan({ kind: "switched", id: CH, shas: [g.onMain, g.offMain] }, opts), refusedWith(/is not on main/));
+  const off = addPlan({ kind: "switched", id: CH, sha: g.offMain }, opts);
+  assert.equal(off.warnings!.length, 1);
+  assert.match(off.warnings![0], new RegExp(`${g.offMain} is not on main`));
+  assert.ok(off.input);
+  assert.equal(addPlan({ kind: "switched", id: CH, sha: "c".repeat(40) }, opts).warnings!.length, 1);
+  assert.equal(addPlan({ kind: "switched", id: CH, shas: [g.onMain, g.offMain] }, opts).warnings!.length, 1);
+  assert.deepEqual(addPlan({ kind: "switched", id: CH, sha: g.onMain }, enf).warnings, []);
+  assert.throws(() => addPlan({ kind: "switched", id: CH, sha: g.offMain }, enf), refusedWith(new RegExp(`${g.offMain} is not on main`)));
+  assert.throws(() => addPlan({ kind: "switched", id: CH, sha: "c".repeat(40) }, enf), refusedWith(/is not on main/));
+  assert.throws(() => addPlan({ kind: "switched", id: CH, shas: [g.onMain, g.offMain] }, enf), refusedWith(/is not on main/));
   // the ref comes from the config: the same off-main sha is on the feature branch
   assert.deepEqual(addPlan({ kind: "switched", id: CH, sha: g.offMain }, { mainRepo: g.r, mainRef: "feature" }).warnings, []);
 });
@@ -160,18 +168,23 @@ test("add switched: commit is read; a short sha on main is accepted, a short sha
   const opts = { mainRepo: g.r, mainRef: "main" };
   assert.deepEqual(switchedShas(JSON.stringify({ kind: "switched", id: CH, commit: "abc1234" })), ["abc1234"]);
   assert.deepEqual(addPlan({ kind: "switched", id: CH, commit: g.onMain.slice(0, 8) }, opts).warnings, []);
-  assert.throws(() => addPlan({ kind: "switched", id: CH, commit: g.offMain.slice(0, 8) }, opts), refusedWith(/is not on main/));
+  assert.equal(addPlan({ kind: "switched", id: CH, commit: g.offMain.slice(0, 8) }, opts).warnings!.length, 1);
+  assert.throws(() => addPlan({ kind: "switched", id: CH, commit: g.offMain.slice(0, 8) }, { ...opts, mainCheck: "enforce" }), refusedWith(/is not on main/));
   assert.throws(() => addPlan({ kind: "switched", id: CH, commit: "abc12" }, opts), refusedWith(/7 to 40 lowercase hex/));
   assert.throws(() => addPlan({ kind: "switched", id: CH, commit: "ABCDEF1234" }, opts), refusedWith(/7 to 40 lowercase hex/));
   assert.throws(() => addPlan({ kind: "switched", id: CH, commit: "--all" }, opts), refusedWith(/7 to 40 lowercase hex/));
 });
 
-test("add switched: a line naming no sha, shas or commit warns without main_repo and is refused with it", () => {
+test("add switched: a line naming no sha, shas or commit warns with or without main_repo; refused with main_repo only under enforce", () => {
   const w = addPlan({ kind: "switched", id: CH }, {});
   assert.equal(w.warnings!.length, 1);
   assert.match(w.warnings![0], /names no sha, shas or commit/);
   const g = repo();
-  assert.throws(() => addPlan({ kind: "switched", id: CH }, { mainRepo: g.r, mainRef: "main" }), refusedWith(/names no sha, shas or commit/));
+  const w2 = addPlan({ kind: "switched", id: CH }, { mainRepo: g.r, mainRef: "main" });
+  assert.equal(w2.warnings!.length, 1);
+  assert.match(w2.warnings![0], /names no sha, shas or commit/);
+  assert.ok(w2.input);
+  assert.throws(() => addPlan({ kind: "switched", id: CH }, { mainRepo: g.r, mainRef: "main", mainCheck: "enforce" }), refusedWith(/names no sha, shas or commit/));
 });
 
 test("add switched: without main_repo it is accepted with one warning; other kinds are never checked", () => {
@@ -187,6 +200,9 @@ test("installConfig reads main_repo (absolute only) and main_ref (default main)"
   const f = file("inst.json", JSON.stringify({ main_repo: "/abs/repo", main_ref: "release/1" }));
   assert.equal(installConfig(f).mainRepo, "/abs/repo");
   assert.equal(installConfig(f).mainRef, "release/1");
+  assert.equal(installConfig(f).mainCheck, "warn");
+  assert.equal(installConfig(file("inst3.json", JSON.stringify({ main_repo_check: "enforce" }))).mainCheck, "enforce");
+  assert.equal(installConfig(file("inst4.json", JSON.stringify({ main_repo_check: "bogus" }))).mainCheck, "warn");
   const g = file("inst2.json", JSON.stringify({ main_repo: "rel/repo", main_ref: "--bad; rm" }));
   assert.equal(installConfig(g).mainRepo, null);
   assert.equal(installConfig(g).mainRef, "main");

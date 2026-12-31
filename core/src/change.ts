@@ -9,13 +9,13 @@ import type { PrioMode } from "./ledger.ts";
 /** `ens change alloc <to> | add <json> | note <file> | go <json> | ship merge|revert ... | check`: a fixed, argv-only front for the changes tool. */
 /** The tool path, the allowed roots, the release ledger, the ship tool, the ship test command and the changes file come from `ens.install.json` beside ens.ts, written by the install. The caller's environment never sets them, except that a matched ENS_CHANGES + ENS_LEDGER pair pointing away from the live changes file redirects `add`, `go` and `check` to copies (a shadow run). */
 export const INSTALL_CONFIG = fileURLToPath(new URL("../ens.install.json", import.meta.url));
-export type InstallConfig = { tool: string | null; roots: string[]; releaseLedger: string | null; shipTool: string | null; changesFile: string | null; shipTest: string | null; mainRepo: string | null; mainRef: string };
+export type InstallConfig = { tool: string | null; roots: string[]; releaseLedger: string | null; shipTool: string | null; changesFile: string | null; shipTest: string | null; mainRepo: string | null; mainRef: string; mainCheck: "warn" | "enforce" };
 const REF_RE = /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,127}$/;
 export function installConfig(file: string = INSTALL_CONFIG): InstallConfig {
   let j: Record<string, unknown> = {};
   try { const x = JSON.parse(fs.readFileSync(file, "utf8")); if (x && typeof x === "object" && !Array.isArray(x)) j = x; } catch { /* absent or unreadable: not configured */ }
   const abs = (v: unknown): string | null => (typeof v === "string" && path.isAbsolute(v) ? v : null);
-  return { tool: abs(j.changes_tool), roots: Array.isArray(j.changes_roots) ? j.changes_roots.filter((x): x is string => typeof x === "string" && path.isAbsolute(x)) : [], releaseLedger: abs(j.release_ledger), shipTool: abs(j.ship_tool), changesFile: abs(j.changes_file), shipTest: typeof j.ship_test === "string" && j.ship_test !== "" && !/[\0\r\n]/.test(j.ship_test) ? j.ship_test : null, mainRepo: abs(j.main_repo), mainRef: typeof j.main_ref === "string" && REF_RE.test(j.main_ref) ? j.main_ref : "main" };
+  return { tool: abs(j.changes_tool), roots: Array.isArray(j.changes_roots) ? j.changes_roots.filter((x): x is string => typeof x === "string" && path.isAbsolute(x)) : [], releaseLedger: abs(j.release_ledger), shipTool: abs(j.ship_tool), changesFile: abs(j.changes_file), shipTest: typeof j.ship_test === "string" && j.ship_test !== "" && !/[\0\r\n]/.test(j.ship_test) ? j.ship_test : null, mainRepo: abs(j.main_repo), mainRef: typeof j.main_ref === "string" && REF_RE.test(j.main_ref) ? j.main_ref : "main", mainCheck: j.main_repo_check === "enforce" ? "enforce" : "warn" };
 }
 export const changesTool = (cfg: InstallConfig = installConfig()): string | null => cfg.tool;
 export const changesRoots = (cfg: InstallConfig = installConfig()): string[] => cfg.roots;
@@ -155,7 +155,7 @@ export function recordBinding(changesFile: string, ch: string): { shas: Set<stri
 
 export type Plan = { argv: string[]; input?: string; warnings?: string[] };
 /** Settings `plan` takes besides the arguments: the ENS_DIR review_recording mode and the install's main repo and ref. */
-export type PlanOpts = { review?: PrioMode; mainRepo?: string | null; mainRef?: string };
+export type PlanOpts = { review?: PrioMode; mainRepo?: string | null; mainRef?: string; mainCheck?: "warn" | "enforce" };
 
 /** The 40-hex shas that switched records in a go/add text name (`sha`, `shas`). Accepts one object, an array or JSONL; what is not parseable is left to goRefusal. */
 export function switchedShas(text: string): string[] {
@@ -241,15 +241,22 @@ export function plan(args: string[], env: NodeJS.ProcessEnv = process.env, mjs: 
         if (why) throw new ChangeRefused(why);
         const { shas, noSha } = switchedRefs(input);
         if (noSha > 0) {
-          if (opts.mainRepo) throw new ChangeNoRoute(`a switched line names no sha, shas or commit, so it cannot be checked against ${opts.mainRef ?? "main"}; add one`);
-          warnings.push(`main check: a switched line names no sha, shas or commit and no main_repo is set in ens.install.json, so it was not checked against the main branch`);
+          if (opts.mainRepo) {
+            const msg = `a switched line names no sha, shas or commit, so it cannot be checked against ${opts.mainRef ?? "main"}; add one`;
+            if (opts.mainCheck === "enforce") throw new ChangeNoRoute(msg);
+            warnings.push(`main check: ${msg} (the line is recorded; set "main_repo_check":"enforce" in ens.install.json to refuse it)`);
+          } else warnings.push(`main check: a switched line names no sha, shas or commit and no main_repo is set in ens.install.json, so it was not checked against the main branch`);
         }
         if (shas.length > 0) {
           if (!opts.mainRepo) warnings.push(`main check: no main_repo in ens.install.json, so the switched sha ${shas[0]} was not checked against the main branch (run install.sh --main-repo <path>)`);
           else for (const s of shas) {
             const ref = opts.mainRef ?? "main";
             if (!SWITCHED_RE.test(s)) throw new ChangeNoRoute(`switched sha must be 7 to 40 lowercase hex characters, got ${JSON.stringify(s.slice(0, 50))}`);
-            if (!onMain(opts.mainRepo, ref, s, env)) throw new ChangeNoRoute(`the switched sha ${s} is not on ${ref} of the main repo; merge it first`);
+            if (!onMain(opts.mainRepo, ref, s, env)) {
+              const msg = `the switched sha ${s} is not on ${ref} of the main repo; merge it first`;
+              if (opts.mainCheck === "enforce") throw new ChangeNoRoute(msg);
+              warnings.push(`main check: ${msg} (the line is recorded; set "main_repo_check":"enforce" in ens.install.json to refuse it)`);
+            }
           }
         }
       }
@@ -360,7 +367,7 @@ export function runChange(args: string[], env: NodeJS.ProcessEnv = process.env, 
   }
   const icfg = installConfig();
   let p: Plan;
-  try { p = plan(args, env, mjs, roots ?? changesRoots(), ledger, changesFile, { review, mainRepo: icfg.mainRepo, mainRef: icfg.mainRef }); } catch (e) {
+  try { p = plan(args, env, mjs, roots ?? changesRoots(), ledger, changesFile, { review, mainRepo: icfg.mainRepo, mainRef: icfg.mainRef, mainCheck: icfg.mainCheck }); } catch (e) {
     if (e instanceof ChangeNoRoute) { process.stderr.write(`ens: change: ${e.message}\n`); return 3; }
     if (e instanceof ChangeRefused) { process.stderr.write(`ens: change: ${e.message}\n`); return 2; }
     throw e;
