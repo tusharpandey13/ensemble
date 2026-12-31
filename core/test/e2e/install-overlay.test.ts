@@ -229,6 +229,42 @@ describe("install.sh install config and paths", () => {
   });
 });
 
+describe("install.sh reinstall over an install config", () => {
+  const configOf = (t: string) => path.join(t, "ens-core/ens.install.json");
+  const read = (t: string) => JSON.parse(fs.readFileSync(configOf(t), "utf8"));
+
+  it("a first install writes the file as before", () => {
+    const t = tmp("cfg-target");
+    const r = run(["--target", t, "--ship-tool", "/abs/ship"]);
+    assert.equal(r.code, 0, r.err);
+    assert.equal(fs.readFileSync(configOf(t), "utf8"), '{"changes_tool":"","changes_roots":[],"ship_tool":"/abs/ship"}\n');
+  });
+
+  it("one flag keeps max_workers, the earlier keys and unknown keys; a given key replaces the old value", () => {
+    const t = tmp("cfg-target");
+    assert.equal(run(["--target", t, "--changes-tool", "/abs/tool.mjs", "--changes-root", "/abs/root", "--ship-test", "npm test"]).code, 0);
+    const before = { ...read(t), max_workers: 6, other: { list: [1] } };
+    fs.writeFileSync(configOf(t), JSON.stringify(before, null, 2));
+    const r = run(["--target", t, "--ship-tool", "/abs/ship"]);
+    assert.equal(r.code, 0, r.err);
+    assert.deepEqual(read(t), { ...before, ship_tool: "/abs/ship" });
+    assert.equal(run(["--target", t, "--changes-root", "/abs/other"]).code, 0);
+    assert.deepEqual(read(t), { ...before, ship_tool: "/abs/ship", changes_roots: ["/abs/other"] });
+  });
+
+  it("a file that is not a JSON object stops the install and is left as it is", () => {
+    for (const broken of ['{"max_workers": 6', "[]", ""]) {
+      const t = tmp("cfg-target");
+      write(t, "ens-core/ens.install.json", broken);
+      const r = run(["--target", t, "--ship-tool", "/abs/ship"]);
+      assert.equal(r.code, 2, JSON.stringify(broken));
+      assert.ok(r.err.includes(configOf(t)), r.err);
+      assert.equal(fs.readFileSync(configOf(t), "utf8"), broken);
+      assert.deepEqual(fs.readdirSync(path.join(t, "ens-core")), ["ens.install.json"], "nothing installed");
+    }
+  });
+});
+
 describe("install.sh without an overlay", () => {
   it("installs and checks clean as before", () => {
     const t = tmp("ovl-target");
