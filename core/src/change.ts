@@ -298,9 +298,12 @@ export function planShip(args: string[], changesFile: string, shipTest: string |
 /** Ship a change: check the args and the go route, run the install's ship tool with exactly those args, pass its stdout through, return its exit code. */
 export function runShip(args: string[], env: NodeJS.ProcessEnv = process.env, cfg: InstallConfig = installConfig()): number {
   if (cfg.shipTool === null) { process.stderr.write(`${notConfigured("ship_tool", "--ship-tool", "ens change ship")}\n`); return 3; }
-  if (cfg.changesFile === null) { process.stderr.write(`${notConfigured("changes_file", "--changes-file", "ens change ship")}\n`); return 3; }
+  // Under an honoured ENS_CHANGES + ENS_LEDGER copy pair the record is read from the copy, never from the install's file.
+  const pair = overridePair(env, cfg.changesFile);
+  const changesFile = pair ? pair.changes : cfg.changesFile;
+  if (changesFile === null) { process.stderr.write(`${notConfigured("changes_file", "--changes-file", "ens change ship")}\n`); return 3; }
   let p: ShipPlan;
-  try { p = planShip(args, cfg.changesFile, cfg.shipTest); } catch (e) {
+  try { p = planShip(args, changesFile, cfg.shipTest); } catch (e) {
     if (e instanceof ChangeNoRoute) { process.stderr.write(`ens: change ship: ${e.message}\n`); return 3; }
     if (e instanceof ChangeRefused) { process.stderr.write(`ens: change ship: ${e.message}\n`); return 2; }
     throw e;
@@ -311,11 +314,15 @@ export function runShip(args: string[], env: NodeJS.ProcessEnv = process.env, cf
 }
 
 const resolved = (p: string): string => real(p) ?? p;
+/** True when both files exist and are the same file by device and inode (catches a hardlink, which a realpath compare misses). */
+const sameFile = (a: string, b: string): boolean => {
+  try { const x = fs.statSync(a), y = fs.statSync(b); return x.dev === y.dev && x.ino === y.ino; } catch { return false; }
+};
 /** The ENS_CHANGES + ENS_LEDGER copy pair from ens's own env, or null: both must be set and absolute, and ENS_CHANGES must not resolve to the install's changes file. */
 export function overridePair(env: NodeJS.ProcessEnv, installChanges: string | null): { changes: string; ledger: string } | null {
   const c = env.ENS_CHANGES, l = env.ENS_LEDGER;
   if (!c || !l || !path.isAbsolute(c) || !path.isAbsolute(l)) return null;
-  if (installChanges !== null && resolved(c) === resolved(installChanges)) return null;
+  if (installChanges !== null && (resolved(c) === resolved(installChanges) || sameFile(c, installChanges))) return null;
   return { changes: c, ledger: l };
 }
 
