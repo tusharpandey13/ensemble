@@ -89,12 +89,37 @@ test("pending-cmd does not count CmdRelease; other Cmd* kinds still count", () =
 });
 
 test("pending-cmd; stale-backend is retired (an open run with a silent backend raises nothing)", () => {
-  assert.deepEqual(codes([L(T(11, 51), "CmdGoal", { text: "x" }, "lead")]), []);
+  assert.deepEqual(codes([L(T(11, 51), "CmdRule", { quoted: "q" }, "lead")]), []);
   assert.deepEqual(codes([L(T(11, 40), "CmdGoal", { text: "x" }, "lead")]), ["error pending-cmd CmdGoal@" + T(11, 40) + "_owner=ceo_expires=2026-12-21T11:40:00+05:30"]);
   const run = L(T(11), "TaskStarted", { task: "G1.A", run: "r1", agent: "w" });
   assert.deepEqual(codes([run]), []);
   assert.deepEqual(codes([run, L(T(11, 30), "BackendTick", { runs: 1, ready: 0, waiting_owner: 0 })]), []);
   assert.deepEqual(codes([run], { now: T(11, 30) }), []);
+});
+
+test("pending-cmd: a CmdGoal nobody accepted is reported after 5 minutes, every other command after 10", () => {
+  const goal = (m: number) => L(T(11, m), "CmdGoal", { text: "x" }, "lead");
+  const hit = (lines: string[]) => codes(lines).map((c) => c.split("_")[0]);
+  assert.deepEqual(hit([goal(55)]), [], "5 minutes is still within the limit");
+  assert.deepEqual(hit([goal(54)]), ["error pending-cmd CmdGoal@" + T(11, 54)]);
+  assert.deepEqual(hit([L(T(11, 54), "CmdRule", { quoted: "q" }, "lead")]), []);
+  assert.deepEqual(hit([L(T(11, 54), "CmdFeedback", { text: "y" }, "lead")]), []);
+  // Accepted and not yet settled: the ordinary 10 minutes. Settled: nothing, however old.
+  const accepted = (m: number) => L(T(11, m), "GoalAdded", { goal: "G1", cmd_ts: T(11, m), text: "own words" });
+  assert.deepEqual(hit([goal(54), accepted(54)]), []);
+  assert.deepEqual(hit([goal(49), accepted(49)]), ["error pending-cmd CmdGoal@" + T(11, 49)]);
+  assert.deepEqual(hit([goal(40), L(T(11, 41), "CmdDone", { cmd_ts: T(11, 40) })]), []);
+  assert.deepEqual(hit([goal(40), L(T(11, 41), "CmdRefused", { cmd_ts: T(11, 40), why: "no" })]), []);
+});
+
+test("a GoalAdded accepts one CmdGoal of its cmd_ts; the next one takes the next", () => {
+  const c = L(T(11), "CmdGoal", { text: "x" }, "lead");
+  const added = (goal: string, d: object = {}) => L(T(11, 1), "GoalAdded", { goal, cmd_ts: T(11), ...d });
+  const accepted = (lines: string[]) => reduce(lines).commands.map((x) => x.accepted === true);
+  assert.deepEqual(accepted([c, c]), [false, false]);
+  assert.deepEqual(accepted([c, c, added("G1", { text: "own" })]), [true, false]);
+  assert.deepEqual(accepted([c, c, added("G1"), added("G2")]), [true, true]);
+  assert.deepEqual(accepted([c, L(T(11, 1), "GoalAdded", { goal: "G1" })]), [false], "no cmd_ts, no link");
 });
 
 test("pending-cmd names its owner: target agent, else goal owner, else ceo", () => {

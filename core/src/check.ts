@@ -33,6 +33,9 @@ export type Facts = {
 import { HANDOFF_CAP_BYTES } from "./handoff.ts";
 
 const MIN = 60_000;
+/** Minutes a command may stay unsettled before `pending-cmd`. A goal that nobody has accepted is work not started, so it is reported sooner. */
+const PENDING_MIN = 10;
+const UNACCEPTED_GOAL_MIN = 5;
 const OPEN_TASK = ["added", "ready", "running", "waiting"];
 
 /** True when some waiting task has a pin wait (the caller then needs the pins file). */
@@ -291,7 +294,8 @@ export function check(state: State, facts: Facts): Anomaly[] {
   }
   for (const c of state.commands) {
     const at = parseTs(c.ts);
-    if (!c.pending || at === null || nowMs - at <= 10 * MIN) continue;
+    const limit = c.ev === "CmdGoal" && !c.accepted ? UNACCEPTED_GOAL_MIN : PENDING_MIN;
+    if (!c.pending || at === null || nowMs - at <= limit * MIN) continue;
     const who = `owner=${cmdOwner(state, c.d)} expires=${cmdExpiry(c, facts.cmdExpiryH) ?? "never"}`;
     if (cmdExpired(c, nowMs, facts.cmdExpiryH)) add("warn", "expired-cmd", `${c.ev}@${c.ts} ${who}`, "settle with CmdDone or CmdExpired");
     else add("error", "pending-cmd", `${c.ev}@${c.ts} ${who}`, `pending ${Math.floor((nowMs - at) / MIN)} min`);
