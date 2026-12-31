@@ -64,7 +64,7 @@ export type Item = {
 /** A default taken for the owner: a decision Note with basis "recommended" (or the alias Note kind default-taken). */
 export type Default = { ts: string; choice: string; why?: string; title?: string };
 export type Hold = { scope: string; end?: string; ts: string; line: number };
-export type Command = { ts: string; ev: string; d: Obj; pending: boolean; line: number };
+export type Command = { ts: string; ev: string; d: Obj; pending: boolean; line: number; accepted?: boolean }; // accepted: a CmdGoal that a GoalAdded names by cmd_ts
 /** A bus request or go the receiver owes an answer to; open until a Settled names its msg. */
 export type Owed = { msg: string; from: string; to: string; kind: string; what: string; goal?: string; task?: string; due?: string; ts: string; line: number; open: boolean; settledBy?: string; outcome?: string; live?: boolean; failed?: boolean };
 export type State = {
@@ -114,7 +114,6 @@ const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeo
 
 export function reduce(lines: string[]): State {
   const s = emptyState();
-  const claimedCmd = new Set<number>(); // CmdGoal lines already taken as the name of a GoalAdded
   let legacySet: ReturnType<typeof legacyIds> | undefined;
   let seenV = false;
   let prevLegacy = false; // legacy-ness of the nearest earlier parseable line; an unparseable line inherits it
@@ -230,10 +229,13 @@ export function reduce(lines: string[]): State {
           s.goals[d.goal] = { id: d.goal, state: "open", text: str(d.text), rank: num(d.rank), ts, opened: ts };
           if (d.kind === "owner" || d.kind === "internal" || d.kind === "program") { s.goals[d.goal].kind = d.kind; s.prio.used = true; }
           if (typeof d.ledger === "string") s.goals[d.goal].ledger = d.ledger;
-          // No text on the line: take the words of the CmdGoal it settles (several CmdGoal can share a ts; each GoalAdded takes the next unclaimed one).
-          if (s.goals[d.goal].text === undefined && typeof d.cmd_ts === "string") {
-            const c = s.commands.find((x) => x.ev === "CmdGoal" && x.ts === d.cmd_ts && !claimedCmd.has(x.line));
-            if (c) { claimedCmd.add(c.line); s.goals[d.goal].cmdText = str(c.d.text); }
+          // The goal accepts the CmdGoal its cmd_ts names (several can share a ts; each GoalAdded takes the next one). With no text on the line, the goal takes that command's words.
+          if (typeof d.cmd_ts === "string") {
+            const c = s.commands.find((x) => x.ev === "CmdGoal" && x.ts === d.cmd_ts && !x.accepted);
+            if (c) {
+              c.accepted = true;
+              if (s.goals[d.goal].text === undefined) s.goals[d.goal].cmdText = str(c.d.text);
+            }
           }
           if (Array.isArray(d.serves)) { s.goals[d.goal].serves = strs(d.serves); s.prio.used = true; }
           if (typeof d.owner_rank === "number") { s.goals[d.goal].ownerRank = d.owner_rank; s.prio.used = true; }

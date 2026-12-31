@@ -22,8 +22,9 @@ describe("owner journeys", { skip }, () => {
   });
 
   it("O1 a command with no CmdDone becomes pending-cmd after 10 minutes, not before", () => {
-    const young = withLedger([LEAD(9, "CmdGoal", { text: "x" })]);
-    assert.ok(!codes(check(young)).includes("pending-cmd"), "9 minutes is within the limit");
+    const young = withLedger([LEAD(9, "CmdRule", { quoted: "x" }), LEAD(4, "CmdGoal", { text: "x" })]);
+    assert.ok(!codes(check(young)).includes("pending-cmd"), "9 minutes is within the limit, and 4 for a goal nobody accepted");
+    assert.ok(codes(check(withLedger([LEAD(6, "CmdGoal", { text: "x" })]))).includes("pending-cmd"), "a goal nobody accepted: 5 minutes");
     const old = withLedger([LEAD(11, "CmdGoal", { text: "x" })]);
     const r = check(old);
     assert.equal(r.code, 1);

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The board now shows a goal that was asked and not yet accepted. `GOALS` lists each pending `CmdGoal` that no `GoalAdded` names by `cmd_ts`, with its age; it says `none` only when there is no open goal and no asked one. `ens check` reports such a `CmdGoal` as `pending-cmd` after 5 minutes instead of 10; every other command, and a `CmdGoal` already accepted but not yet settled, keeps 10.
+- `RUNNING` shows the host's limit (`RUNNING 1 of 6`) when `ens.install.json` holds `max_workers`, a whole number of at least 1. Any other value is ignored with a warning.
+
 - A pending command now names who acts on it and when it expires. `ens check` and the board show `pending-cmd` as `<Cmd>@<ts> owner=<agent|ceo> expires=<time>`: the owner is the command's `agent`, else the owner of its goal, else `ceo`. A command expires at its optional `expires` field, else after `cmd_expiry_h` hours (new `ens.config.json` key, default 72). Past expiry it is one `expired-cmd` warning instead of an error, and it drops off the board's LATE list. A `CmdHold` with no `end` has no default expiry. `expires` is accepted only on a `Cmd*` line other than `CmdRelease`. New `CmdExpired` event (`cmd_ts`, `why`) settles a stale command.
 
 - A `CmdRelease` line is no longer a pending command: `ens check` (`pending-cmd`), the wake list and `ens handoff` skip it. A release is consumed and checked by `ens change go` and has its own expiry, so it never waits for a `CmdDone`. Every other `Cmd*` line is pending until settled, as before.

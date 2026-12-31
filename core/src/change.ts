@@ -11,9 +11,18 @@ import type { PrioMode } from "./ledger.ts";
 export const INSTALL_CONFIG = fileURLToPath(new URL("../ens.install.json", import.meta.url));
 export type InstallConfig = { tool: string | null; roots: string[]; releaseLedger: string | null; shipTool: string | null; changesFile: string | null; shipTest: string | null; mainRepo: string | null; mainRef: string; mainCheck: "warn" | "enforce" };
 const REF_RE = /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,127}$/;
+function installJson(file: string): Record<string, unknown> {
+  try { const x = JSON.parse(fs.readFileSync(file, "utf8")); if (x && typeof x === "object" && !Array.isArray(x)) return x; } catch { /* absent or unreadable: not configured */ }
+  return {};
+}
+/** `max_workers`: the host's limit on running workers, a whole number of at least 1. `bad` says the key is there with any other value. */
+export function hostLimit(file: string = INSTALL_CONFIG): { max: number | null; bad: boolean } {
+  const v = installJson(file).max_workers;
+  const ok = typeof v === "number" && Number.isSafeInteger(v) && v >= 1;
+  return { max: ok ? v : null, bad: v !== undefined && !ok };
+}
 export function installConfig(file: string = INSTALL_CONFIG): InstallConfig {
-  let j: Record<string, unknown> = {};
-  try { const x = JSON.parse(fs.readFileSync(file, "utf8")); if (x && typeof x === "object" && !Array.isArray(x)) j = x; } catch { /* absent or unreadable: not configured */ }
+  const j = installJson(file);
   const abs = (v: unknown): string | null => (typeof v === "string" && path.isAbsolute(v) ? v : null);
   return { tool: abs(j.changes_tool), roots: Array.isArray(j.changes_roots) ? j.changes_roots.filter((x): x is string => typeof x === "string" && path.isAbsolute(x)) : [], releaseLedger: abs(j.release_ledger), shipTool: abs(j.ship_tool), changesFile: abs(j.changes_file), shipTest: typeof j.ship_test === "string" && j.ship_test !== "" && !/[\0\r\n]/.test(j.ship_test) ? j.ship_test : null, mainRepo: abs(j.main_repo), mainRef: typeof j.main_ref === "string" && REF_RE.test(j.main_ref) ? j.main_ref : "main", mainCheck: j.main_repo_check === "enforce" ? "enforce" : "warn" };
 }

@@ -59,6 +59,42 @@ test("shows running, waiting, held, owner items, today, each number with a word"
   assert.match(out, /## TODAY\n\n- task G1\.C done\n- task G1\.D done\n/);
 });
 
+const goalsOf = (out: string) => out.split("## GOALS\n\n")[1].split("\n\n")[0].split("\n");
+
+test("GOALS: a CmdGoal nobody accepted is listed at once, after the open goals; none only when there is neither", () => {
+  const cmd = L(T(11, 58), "CmdGoal", { text: "Survey the sample tools: compare three" }, "lead");
+  assert.deepEqual(goalsOf(render([cmd])), ["- **Survey the sample tools** · asked, not accepted · 2 min ago · for backend to accept"]);
+  assert.match(render([cmd]), /## CHECK\n\n- clean\n/);
+  const both = goalsOf(render([L(T(1), "GoalAdded", { goal: "G1", text: "alpha" }), cmd, L(T(11, 59), "CmdGoal", { text: "Second ask" }, "lead")]));
+  assert.equal(both.length, 3);
+  assert.match(both[0], /^- \*\*alpha\*\* \(G1\) · score/);
+  assert.match(both[1], /^- \*\*Survey the sample tools\*\* · asked, not accepted · 2 min ago/);
+  assert.match(both[2], /^- \*\*Second ask\*\* · asked, not accepted · 1 min ago/);
+});
+
+test("GOALS: an accepted, settled, refused or expired CmdGoal is not listed as asked", () => {
+  const cmd = (d: object = {}) => L(T(11), "CmdGoal", { text: "asked thing", ...d }, "lead");
+  const accepted = goalsOf(render([cmd(), L(T(11, 1), "GoalAdded", { goal: "G1", cmd_ts: T(11), text: "accepted thing" })]));
+  assert.equal(accepted.length, 1);
+  assert.match(accepted[0], /^- \*\*accepted thing\*\* \(G1\) · score/);
+  assert.deepEqual(goalsOf(render([cmd(), L(T(11, 1), "CmdDone", { cmd_ts: T(11) })])), ["- none"]);
+  assert.deepEqual(goalsOf(render([cmd(), L(T(11, 1), "CmdRefused", { cmd_ts: T(11), why: "no" })])), ["- none"]);
+  assert.deepEqual(goalsOf(render([cmd({ expires: T(11, 30) })])), ["- none"]);
+});
+
+test("RUNNING: with a host limit the heading counts the agent runs against it; without one it is unchanged", () => {
+  const s = reduce([
+    L(T(11), "TaskStarted", { task: "G1.A", run: "r1", agent: "w" }),
+    L(T(11), "TaskStarted", { task: "G1.B", run: "r1", agent: "me", runner: "owner" }),
+    L(T(11), "TaskStarted", { task: "G1.SEAT", run: "r1", agent: "s", runner: "seat" }),
+  ]);
+  const at = (opts?: { maxWorkers?: number | null }) => board(s, [], T(12), false, undefined, undefined, opts);
+  assert.match(at({ maxWorkers: 6 }), /\n## RUNNING 1 of 6\n\n- G1\.A\/r1 · running 60 min\n/);
+  assert.match(at(), /\n## RUNNING\n\n/);
+  assert.match(at({ maxWorkers: null }), /\n## RUNNING\n\n/);
+  assert.match(board(reduce([]), [], T(12), false, undefined, undefined, { maxWorkers: 2 }), /\n## RUNNING 0 of 2\n\n- none\n/);
+});
+
 test("check errors show a count and at most three lines", () => {
   const out = render(["a", "b", "c", "d", "e"]);
   assert.match(out, /## CHECK\n\n- 5 errors\n- bad-line line:1\n- bad-line line:2\n- bad-line line:3\n\n## GOALS/);
