@@ -81,7 +81,7 @@ ens board --write             # writes BOARD.md in $ENS_DIR
 ens --version                 # ens 0.2.0
 ```
 
-`ens check` exits 1 here and reports `stalled-goal G1`: the goal is open and has no task yet. That is the check doing its job. Add tasks and runs with `ens append`, and run `ens append --help` to list every event with its required and optional fields. Other useful commands: `ens state`, `ens status`, `ens verify`, `ens rank`.
+`ens check` exits 0 here: a goal with no task yet is not a finding. Add tasks and runs with `ens append`, and run `ens append --help` to list every event with its required and optional fields. Other useful commands: `ens state`, `ens status`, `ens verify`, `ens rank`.
 
 The CLI reference is `core/SKILL.md`. The full ledger, event and check specification is `core/SPEC.md`. `docs/DESIGN.md` describes the design.
 
