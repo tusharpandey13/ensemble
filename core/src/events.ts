@@ -112,6 +112,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   BackendTick: B({ runs: "n", ready: "n", waiting_owner: "n" }),
   CmdDone: B({ cmd_ts: "s" }, { applied: "s" }),
   CmdRefused: B({ cmd_ts: "s", why: "s" }),
+  CmdExpired: B({ cmd_ts: "s", why: "s+" }), // settles a stale command like CmdDone, with the reason
   LedgerTampered: B({ kind: "e:shrunk|altered|missing|anchor-damaged", detail: "s", first_bad_line: "n" }),
   TamperAcknowledged: B({ cause: "s+", recovered: "s+" }), // the lead may write it too (see validateEvent)
   LineageSet: B({ lineage: "lineage" }, { tokens: "int+", wall_minutes: "int+", turns: "int+", defer_minutes: "int0", action: "e:respawn|compact" }),
@@ -137,7 +138,7 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
   CmdSet: L({ key: "s", value: "any", owner_words: "s+" }),
 });
 
-const COMMON_OPT: Fields = { why: "s", note: "s" };
+const COMMON_OPT: Fields = { why: "s", note: "s", expires: "at" }; // expires: when a Cmd* line stops counting as pending (see `pending-cmd`)
 
 export const MAX_DEPTH = 32;
 

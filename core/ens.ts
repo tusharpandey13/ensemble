@@ -145,7 +145,7 @@ function load(dir: string, runMinutes?: number, unsentMinutes?: number, since?: 
   try { handoffs = handoffSizes(dir, (cfg ?? readConfig(dir))?.roots ?? []); } catch { handoffs = handoffSizes(dir, []); }
   let checksOff: string[] = [];
   try { checksOff = (cfg ?? readConfig(dir))?.checks_off ?? []; } catch (e) { if (e instanceof LedgerError && /checks_off/.test(e.message)) throw e; } // a bad checks_off fails closed; other config errors are not this path's to raise
-  const facts: Facts = { checksOff, handoffs, now: nowMs === undefined ? nowIso() : nowIso(new Date(nowMs)), runMinutes, unsentMinutes, files, pins: needsPins(state) ? readPinsFile(cfg) : null, pinsPath: cfg?.pins, tauHours: cfg?.tau_hours, prioritizer: modeOf(dir, cfg), since, ...otherLedgers(dir, state, cfg, retry) };
+  const facts: Facts = { checksOff, handoffs, now: nowMs === undefined ? nowIso() : nowIso(new Date(nowMs)), runMinutes, unsentMinutes, files, pins: needsPins(state) ? readPinsFile(cfg) : null, pinsPath: cfg?.pins, tauHours: cfg?.tau_hours, cmdExpiryH: cfg?.cmd_expiry_h, prioritizer: modeOf(dir, cfg), since, ...otherLedgers(dir, state, cfg, retry) };
   return { lines, state, facts, anomalies: check(state, facts) };
 }
 

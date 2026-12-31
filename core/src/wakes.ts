@@ -2,7 +2,7 @@
 // calls no Paseo or network and writes nothing. A delivery module decides what to send; this only says what is open.
 import { RE_GOAL, isObj, parseTs, waitParts } from "./events.ts";
 import type { Obj } from "./events.ts";
-import { describeWait, waitHolds } from "./check.ts";
+import { cmdExpired, cmdGoal, describeWait, waitHolds } from "./check.ts";
 import type { Facts } from "./check.ts";
 import { alarmSet, nextDeadline } from "./alarms.ts";
 import { fmtIso, goalOfTask, offsetMin } from "./priority.ts";
@@ -76,18 +76,6 @@ export function seats(state: State, which: string | null): SeatRow[] {
 }
 
 /** Where a command goes: its goal, else a scope naming a goal or a task, else a task id; null when it names none. */
-function cmdGoal(state: State, d: Obj): string | null {
-  const scopeGoal = (s: unknown): string | null => {
-    if (typeof s !== "string") return null;
-    const m = /^(?:goal:)?(G\d+)$/.exec(s);
-    if (m) return m[1];
-    const t = /^task:(.+)$/.exec(s);
-    return t ? goalOfTask(state, t[1]) : null;
-  };
-  if (typeof d.goal === "string" && RE_GOAL.test(d.goal)) return d.goal;
-  return scopeGoal(d.scope) ?? (typeof d.task === "string" ? goalOfTask(state, d.task) : null);
-}
-
 const RANK = { alarm: 0, error: 1, warn: 2 };
 
 export function wakes(lines: string[], state: State, facts: Facts, agents: Agents | null): WakeSet {
@@ -152,10 +140,10 @@ export function wakes(lines: string[], state: State, facts: Facts, agents: Agent
 
   // cmd: a command with no CmdDone or CmdRefused yet.
   for (const c of state.commands) {
-    if (!c.pending) continue;
+    if (!c.pending || cmdExpired(c, parseTs(facts.now) ?? 0, facts.cmdExpiryH)) continue; // an expired one is a check warn (expired-cmd), not a wake
     const g = cmdGoal(state, c.d);
     const tg: Target = g ? target(g) : { to: "unrouted", agent: null, fallback: false, run: null, open: false };
-    push("cmd", `${c.ev}@${c.ts}`, c.line, tg, c.ts, "error", null, `${c.ev} from ${c.ts} is pending; settle it with CmdDone or CmdRefused`);
+    push("cmd", `${c.ev}@${c.ts}`, c.line, tg, c.ts, "error", null, `${c.ev} from ${c.ts} is pending; settle it with CmdDone, CmdRefused or CmdExpired`);
   }
 
   // run-finished: an open run whose agent the caller reports as no longer running.

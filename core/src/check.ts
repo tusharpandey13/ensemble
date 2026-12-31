@@ -1,9 +1,10 @@
 // check(state, facts) -> Anomaly[]. Pure: `facts` carries now and file stats.
 import { duplicateStarts } from "./lineage.ts";
-import { isObj, isUntypedWait, parseTs, waitParts, waitFilePaths, waitPins } from "./events.ts";
+import { RE_GOAL, isObj, isUntypedWait, parseTs, waitParts, waitFilePaths, waitPins } from "./events.ts";
 import { isSeat, owedDueMs } from "./reduce.ts";
 import type { State, Task } from "./reduce.ts";
-import { goalCycles } from "./priority.ts";
+import type { Obj } from "./events.ts";
+import { goalCycles, fmtIso, goalOfTask, offsetMin } from "./priority.ts";
 import { alarmSet, wakesLastHour, WAKE_CAP_PER_HOUR, WAKE_DUE_MIN } from "./alarms.ts";
 import { reworkLoops } from "./budget.ts";
 import { subNeglect } from "./tree.ts";
@@ -18,6 +19,7 @@ export type Facts = {
   pins?: { [step: string]: string[] } | null; // step -> sha256 of each pins-file row; null/absent: no pins file configured
   unsentMinutes?: number; // default 30
   pinsPath?: string; // the configured pins file, for the message when it cannot be read
+  cmdExpiryH?: number; // hours after its ts that an unsettled command stops being pending; default 72
   tauHours?: number; // the prioritizer's neglect time constant from the config
   prioritizer?: "off" | "warn" | "enforce"; // the ledger's setting; missing = warn. Off: no alarms
   since?: number; // ms of the previous check, when the caller knows it: a wake is due only if it fell after it
@@ -288,7 +290,10 @@ export function check(state: State, facts: Facts): Anomaly[] {
   }
   for (const c of state.commands) {
     const at = parseTs(c.ts);
-    if (c.pending && at !== null && nowMs - at > 10 * MIN) add("error", "pending-cmd", `${c.ev}@${c.ts}`, `pending ${Math.floor((nowMs - at) / MIN)} min`);
+    if (!c.pending || at === null || nowMs - at <= 10 * MIN) continue;
+    const who = `owner=${cmdOwner(state, c.d)} expires=${cmdExpiry(c, facts.cmdExpiryH)}`;
+    if (cmdExpired(c, nowMs, facts.cmdExpiryH)) add("warn", "expired-cmd", `${c.ev}@${c.ts} ${who}`, "settle with CmdDone or CmdExpired");
+    else add("error", "pending-cmd", `${c.ev}@${c.ts} ${who}`, `pending ${Math.floor((nowMs - at) / MIN)} min`);
   }
   const enforced = state.prio.used && facts.prioritizer === "enforce";
   for (const h of Object.values(state.holds)) {
@@ -326,4 +331,36 @@ export function check(state: State, facts: Facts): Anomaly[] {
   const rankOf = (v: Anomaly["severity"]) => (v === "alarm" ? 0 : v === "error" ? 1 : 2);
   const off = new Set(facts.checksOff ?? []);
   return out.filter((a) => !off.has(a.code)).sort((a, b) => rankOf(a.severity) - rankOf(b.severity));
+}
+
+/** The goal a command names: its `goal`, else a `scope` that names a goal or a task, else a `task`. */
+export function cmdGoal(state: State, d: Obj): string | null {
+  const scopeGoal = (s: unknown): string | null => {
+    if (typeof s !== "string") return null;
+    const m = /^(?:goal:)?(G\d+)$/.exec(s);
+    if (m) return m[1];
+    const t = /^task:(.+)$/.exec(s);
+    return t ? goalOfTask(state, t[1]) : null;
+  };
+  if (typeof d.goal === "string" && RE_GOAL.test(d.goal)) return d.goal;
+  return scopeGoal(d.scope) ?? (typeof d.task === "string" ? goalOfTask(state, d.task) : null);
+}
+
+/** Who acts on a pending command: its explicit `agent`, else the owner of its goal (the agent id when set), else "ceo". */
+export function cmdOwner(state: State, d: Obj): string {
+  if (typeof d.agent === "string" && d.agent !== "") return d.agent;
+  const g = cmdGoal(state, d);
+  const o = g ? state.prio.owners[g] : undefined;
+  return o ? o.agent_id ?? o.agent : "ceo";
+}
+
+/** The ISO time a command stops being pending: its own `expires`, else its ts plus `hours` (default 72). */
+export function cmdExpiry(c: { ts: string; d: Obj }, hours?: number): string {
+  if (typeof c.d.expires === "string" && parseTs(c.d.expires) !== null) return c.d.expires;
+  return fmtIso((parseTs(c.ts) ?? 0) + (hours ?? 72) * 3600000, offsetMin(c.ts));
+}
+
+export function cmdExpired(c: { ts: string; d: Obj }, nowMs: number, hours?: number): boolean {
+  const e = parseTs(cmdExpiry(c, hours));
+  return e !== null && nowMs >= e;
 }

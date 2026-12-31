@@ -214,13 +214,18 @@ export function reduce(lines: string[]): State {
   }
 
   function apply(ev: string, d: Obj, ts: string, n: number, itemIds: string[], by: unknown) {
-    if (ev.startsWith("Cmd") && ev !== "CmdDone" && ev !== "CmdRefused") {
+    if (ev.startsWith("Cmd") && ev !== "CmdDone" && ev !== "CmdRefused" && ev !== "CmdExpired") {
       s.commands.push({ ts, ev, d, pending: ev !== "CmdRelease", line: n }); // a release is consumed and checked by `ens change go` and has its own expiry; it never waits for a CmdDone
       return;
+    }
+    // A line that applies a command carries its cmd_ts (GoalAdded, GoalOwnerSet, HoldSet, ...): that settles it like a CmdDone.
+    if (typeof d.cmd_ts === "string" && ev !== "CmdDone" && ev !== "CmdRefused" && ev !== "CmdExpired") {
+      for (const c of s.commands) if (c.pending && c.ts === d.cmd_ts) { c.pending = false; if (!curLegacy) break; }
     }
     switch (ev) {
       case "CmdDone":
       case "CmdRefused":
+      case "CmdExpired":
         // A line with v settles one command, the oldest still pending with that cmd_ts. A legacy line (no v) settles every one with that cmd_ts.
         for (const c of s.commands) if (c.pending && c.ts === d.cmd_ts) { c.pending = false; if (!curLegacy) break; }
         return;
