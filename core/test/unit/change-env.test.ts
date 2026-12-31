@@ -96,32 +96,74 @@ test("change: a pair whose ENS_CHANGES is a hardlink to the live changes file is
   assert.match(fs.readFileSync(live, "utf8"), /CH-20990101-6/);
 });
 
-test("change: ship under a copy pair reads the record from the copy only", () => {
+test("change: ship refuses under a copy pair (exit 3) and never runs the ship tool; without a pair it runs", () => {
   const SHA = "a".repeat(40);
+  const marker = path.join(dir, "ship-ran.txt");
+  const envRec = path.join(dir, "ship-env.json");
   const shipTool = path.join(dir, "fake-ship.sh");
-  fs.writeFileSync(shipTool, "#!/bin/sh\nexit 0\n");
+  fs.writeFileSync(shipTool, `#!/bin/sh\necho ran > ${marker}\nenv > ${envRec}\nexit 0\n`);
   fs.chmodSync(shipTool, 0o755);
   const cfg = { ...installConfig(), shipTool, shipTest: null, changesFile: path.join(dir, "ship-live.jsonl") };
   const lines = (id: string) => JSON.stringify({ kind: "record", id }) + "\n" + JSON.stringify({ kind: "go", id, sha: SHA }) + "\n";
   const copy = path.join(dir, "ship-copy.jsonl");
   const w = process.stderr.write.bind(process.stderr);
-  (process.stderr as any).write = () => true;
+  let err = "";
+  (process.stderr as any).write = (s: string) => { err += s; return true; };
   try {
-    // record only in the copy: ship passes under the pair, and without the pair (install file lacks it) it is refused
-    fs.writeFileSync(cfg.changesFile, "");
+    fs.writeFileSync(cfg.changesFile, lines("CH-20990101-8"));
     fs.writeFileSync(copy, lines("CH-20990101-7"));
     const pairEnv = { ENS_CHANGES: copy, ENS_LEDGER: ledger };
-    assert.equal(runShip(["merge", "CH-20990101-7", "br", SHA], pairEnv, cfg), 0);
-    assert.equal(runShip(["merge", "CH-20990101-7", "br", SHA], {}, cfg), 3);
-    // record only in the install file: refused under the pair
-    fs.writeFileSync(cfg.changesFile, lines("CH-20990101-8"));
+    // refused under the pair for either record, tool never runs
+    assert.equal(runShip(["merge", "CH-20990101-7", "br", SHA], pairEnv, cfg), 3);
     assert.equal(runShip(["merge", "CH-20990101-8", "br", SHA], pairEnv, cfg), 3);
-    assert.equal(runShip(["merge", "CH-20990101-8", "br", SHA], {}, cfg), 0);
-    // a hardlink pair is ignored: the install file is read
+    assert.match(err, /ship has no shadow mode; unset ENS_CHANGES\/ENS_LEDGER/);
+    assert.equal(fs.existsSync(marker), false);
+    // no pair: the install file is read, the tool runs, and caller SHIP_* are not passed on
+    const callerEnv = { SHIP_LIVE: "x", SHIP_CHANGES: copy, SHIP_WORK: "x", SHIP_ENS: "x", SHIP_ENS_DIR: "x", KEEP_ME: "1" };
+    assert.equal(runShip(["merge", "CH-20990101-8", "br", SHA], callerEnv, cfg), 0);
+    assert.equal(fs.existsSync(marker), true);
+    const seenEnv = fs.readFileSync(envRec, "utf8");
+    assert.doesNotMatch(seenEnv, /^SHIP_/m);
+    assert.match(seenEnv, /^KEEP_ME=1$/m);
+    // a hardlink pair is ignored: the install file is read and the tool runs
+    fs.rmSync(marker);
     const hard = path.join(dir, "ship-hard.jsonl");
     fs.linkSync(cfg.changesFile, hard);
     assert.equal(runShip(["merge", "CH-20990101-8", "br", SHA], { ENS_CHANGES: hard, ENS_LEDGER: ledger }, cfg), 0);
+    assert.equal(fs.existsSync(marker), true);
   } finally { process.stderr.write = w; }
+});
+
+test("change: a pair falls back to the install values when the install changes file cannot be stat'ed", () => {
+  const live = path.join(dir, "nostat-live-missing.jsonl");
+  const copy = path.join(dir, "nostat-copy.jsonl");
+  fs.writeFileSync(copy, "");
+  assert.equal(run({ ENS_CHANGES: copy, ENS_LEDGER: forged }, live, ledger), 0);
+  assert.deepEqual(seen(), { c: live, l: ledger });
+  assert.equal(fs.readFileSync(copy, "utf8"), "");
+});
+
+test("change: a pair whose ENS_CHANGES is a dangling symlink is ignored", () => {
+  const live = path.join(dir, "dangle-live.jsonl");
+  const link = path.join(dir, "dangle-link.jsonl");
+  fs.writeFileSync(live, "");
+  fs.symlinkSync(path.join(dir, "dangle-target-missing.jsonl"), link);
+  assert.equal(run({ ENS_CHANGES: link, ENS_LEDGER: forged }, live, ledger), 0);
+  assert.deepEqual(seen(), { c: live, l: ledger });
+});
+
+test("change: a pair via a symlinked directory or a `..` path to the live file is ignored", () => {
+  const sub = path.join(dir, "viasub");
+  fs.mkdirSync(sub);
+  const live = path.join(sub, "dir-live.jsonl");
+  fs.writeFileSync(live, "");
+  const linkDir = path.join(dir, "viasub-link");
+  fs.symlinkSync(sub, linkDir);
+  assert.equal(run({ ENS_CHANGES: path.join(linkDir, "dir-live.jsonl"), ENS_LEDGER: forged }, live, ledger), 0);
+  assert.deepEqual(seen(), { c: live, l: ledger });
+  const dotted = sub + "/../viasub/dir-live.jsonl";
+  assert.equal(run({ ENS_CHANGES: dotted, ENS_LEDGER: forged }, live, ledger), 0);
+  assert.deepEqual(seen(), { c: live, l: ledger });
 });
 
 after(() => { fs.rmSync(dir, { recursive: true, force: true }); });

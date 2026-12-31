@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `ens change ship` now refuses (exit 3, "ship has no shadow mode; unset ENS_CHANGES/ENS_LEDGER") when an `ENS_CHANGES` + `ENS_LEDGER` pair is honoured, because the ship tool decides on the install's changes file and acts for real. The ship tool's environment no longer carries the caller's `SHIP_LIVE`, `SHIP_CHANGES`, `SHIP_WORK`, `SHIP_ENS` or `SHIP_ENS_DIR`. A pair is also ignored (the install values are used) when the install's changes file cannot be stat'ed, or when `ENS_CHANGES` is a symlink whose target does not exist.
+
 - `ens change`: an `ENS_CHANGES` + `ENS_LEDGER` pair is now also ignored when `ENS_CHANGES` is a hardlink to the install's changes file (same device and inode), not only when its real path matches. `ens change ship` now reads the changes record from the copy under an honoured pair, instead of always reading the install's file.
 
 - `ens change` now passes the install's `changes_file` and `release_ledger` to the changes tool as `ENS_CHANGES` and `ENS_LEDGER`. Before, the tool wrote its own default file whatever the install said, so a test or shadow run on a copy could still write the real records. An `ENS_CHANGES` and `ENS_LEDGER` pair set together in the caller's environment, both absolute, with `ENS_CHANGES` not the install's changes file, wins over the install values (point both at copies for a shadow run). A lone variable, a relative path, or a pair aimed at the install's changes file is ignored and scrubbed. Only `add`, `go` and `check` stay off the live files; `alloc` and `note` still write the install's allocation and inbox files.

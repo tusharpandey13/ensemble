@@ -33,7 +33,7 @@ export const GO_LINE_FIELDS: readonly string[] = ["kind", "id", "by", "ts", "sha
 /** The only kinds a backend writes with `add`. go, declined, reviewed, reverted, and stage "shipped" are refused. */
 const ADD_KINDS = ["record", "switched", "status"];
 /** Variables the caller must not steer the changes tool with. */
-const SCRUB = ["ENS_CHANGES", "ENS_LEDGER", "ENS_ALLOCATED", "ENS_INBOX", "ENS_SHIP_WINDOW", "ENS_FINDINGS", "ENS_METRICS", "ENS_CHANGE_MJS", "ENS_CHANGES_TOOL", "ENS_CHANGES_ROOTS", "NODE_OPTIONS"];
+const SCRUB = ["ENS_CHANGES", "ENS_LEDGER", "ENS_ALLOCATED", "ENS_INBOX", "ENS_SHIP_WINDOW", "ENS_FINDINGS", "ENS_METRICS", "ENS_CHANGE_MJS", "ENS_CHANGES_TOOL", "ENS_CHANGES_ROOTS", "NODE_OPTIONS", "SHIP_LIVE", "SHIP_CHANGES", "SHIP_WORK", "SHIP_ENS", "SHIP_ENS_DIR"];
 
 export class ChangeRefused extends Error {}
 /** The changes record has no record or go line the route needs: exit 3, as the ship tool does. */
@@ -300,7 +300,9 @@ export function runShip(args: string[], env: NodeJS.ProcessEnv = process.env, cf
   if (cfg.shipTool === null) { process.stderr.write(`${notConfigured("ship_tool", "--ship-tool", "ens change ship")}\n`); return 3; }
   // Under an honoured ENS_CHANGES + ENS_LEDGER copy pair the record is read from the copy, never from the install's file.
   const pair = overridePair(env, cfg.changesFile);
-  const changesFile = pair ? pair.changes : cfg.changesFile;
+  // The ship tool decides on the live changes file and acts for real, so a shadow pair cannot be honoured: refuse before running it.
+  if (pair) { process.stderr.write("ens: change ship: ship has no shadow mode; unset ENS_CHANGES/ENS_LEDGER\n"); return 3; }
+  const changesFile = cfg.changesFile;
   if (changesFile === null) { process.stderr.write(`${notConfigured("changes_file", "--changes-file", "ens change ship")}\n`); return 3; }
   let p: ShipPlan;
   try { p = planShip(args, changesFile, cfg.shipTest); } catch (e) {
@@ -322,7 +324,12 @@ const sameFile = (a: string, b: string): boolean => {
 export function overridePair(env: NodeJS.ProcessEnv, installChanges: string | null): { changes: string; ledger: string } | null {
   const c = env.ENS_CHANGES, l = env.ENS_LEDGER;
   if (!c || !l || !path.isAbsolute(c) || !path.isAbsolute(l)) return null;
-  if (installChanges !== null && (resolved(c) === resolved(installChanges) || sameFile(c, installChanges))) return null;
+  if (installChanges !== null) {
+    // Fail closed: when the identity check cannot run, use the install values.
+    try { fs.statSync(installChanges); } catch { return null; }
+    try { if (fs.lstatSync(c, { throwIfNoEntry: false })?.isSymbolicLink()) fs.statSync(c); } catch { return null; }
+    if (resolved(c) === resolved(installChanges) || sameFile(c, installChanges)) return null;
+  }
   return { changes: c, ledger: l };
 }
 
