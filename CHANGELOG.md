@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- A pending command now names who acts on it and when it expires. `ens check` and the board show `pending-cmd` as `<Cmd>@<ts> owner=<agent|ceo> expires=<time>`: the owner is the command's `agent`, else the owner of its goal, else `ceo`. A command expires at its optional `expires` field, else after `cmd_expiry_h` hours (new `ens.config.json` key, default 72). Past expiry it is one `expired-cmd` warning instead of an error, and it drops off the board's LATE list. New `CmdExpired` event (`cmd_ts`, `why`) settles a stale command, and any line that carries a command's `cmd_ts` (for example `GoalAdded` or `HoldSet`) now settles it too.
+- A pending command now names who acts on it and when it expires. `ens check` and the board show `pending-cmd` as `<Cmd>@<ts> owner=<agent|ceo> expires=<time>`: the owner is the command's `agent`, else the owner of its goal, else `ceo`. A command expires at its optional `expires` field, else after `cmd_expiry_h` hours (new `ens.config.json` key, default 72). Past expiry it is one `expired-cmd` warning instead of an error, and it drops off the board's LATE list. A `CmdHold` with no `end` has no default expiry. `expires` is accepted only on a `Cmd*` line other than `CmdRelease`. New `CmdExpired` event (`cmd_ts`, `why`) settles a stale command.
 
 - A `CmdRelease` line is no longer a pending command: `ens check` (`pending-cmd`), the wake list and `ens handoff` skip it. A release is consumed and checked by `ens change go` and has its own expiry, so it never waits for a `CmdDone`. Every other `Cmd*` line is pending until settled, as before.
 

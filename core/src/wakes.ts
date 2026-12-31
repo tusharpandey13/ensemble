@@ -75,7 +75,6 @@ export function seats(state: State, which: string | null): SeatRow[] {
   return rows;
 }
 
-/** Where a command goes: its goal, else a scope naming a goal or a task, else a task id; null when it names none. */
 const RANK = { alarm: 0, error: 1, warn: 2 };
 
 export function wakes(lines: string[], state: State, facts: Facts, agents: Agents | null): WakeSet {

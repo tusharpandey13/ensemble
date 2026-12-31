@@ -139,6 +139,8 @@ export const EVENTS: { [name: string]: Spec } = Object.assign(Object.create(null
 });
 
 const COMMON_OPT: Fields = { why: "s", note: "s", expires: "at" }; // expires: when a Cmd* line stops counting as pending (see `pending-cmd`)
+const mayExpire = (name: string) => name.startsWith("Cmd") && name !== "CmdRelease"; // a release has its own expiry, `end`
+const commonOpt = (name: string): Fields => (mayExpire(name) ? COMMON_OPT : { why: "s", note: "s" });
 
 export const MAX_DEPTH = 32;
 
@@ -405,6 +407,7 @@ export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = f
   }
   for (const f of Object.keys(d)) {
     if (has(spec.req, f)) continue;
+    if (f === "expires" && !mayExpire(name)) return `d.expires: not allowed for ${name}; only a Cmd* line other than CmdRelease may carry it`;
     if (has(spec.opt, f)) {
       const e = checkType(f, spec.opt[f], d[f]);
       if (e) return e;
@@ -412,7 +415,7 @@ export function validateEvent(by: unknown, name: unknown, d: unknown, legacy = f
       const e = checkType(f, COMMON_OPT[f], d[f]);
       if (e) return e;
     } else if (!spec.anyFields) {
-      const allowed = [...Object.keys(spec.req), ...Object.keys(spec.opt), ...Object.keys(COMMON_OPT)];
+      const allowed = [...Object.keys(spec.req), ...Object.keys(spec.opt), ...Object.keys(commonOpt(name))];
       return `d.${quote(f)}: not allowed for ${name}; allowed: ${allowed.join(", ")}`;
     } else if (f === "__proto__") {
       return "d.__proto__: not allowed";
@@ -672,7 +675,7 @@ export function eventHelp(name?: string): string | null {
   const fmt = (f: Fields) => Object.entries(f).map(([k, t]) => `${k}:${t}`).join(" ") || "-";
   const one = (n: string) => {
     const s = EVENTS[n];
-    return `${n} (written by ${s.side})\n  required: ${fmt(s.req)}\n  optional: ${fmt(s.opt)} + ${fmt(COMMON_OPT)}${s.anyFields ? " + any other field" : ""}${HELP_NOTES[n] ? "\n  note: " + HELP_NOTES[n] : ""}`;
+    return `${n} (written by ${s.side})\n  required: ${fmt(s.req)}\n  optional: ${fmt(s.opt)} + ${fmt(commonOpt(n))}${s.anyFields ? " + any other field" : ""}${HELP_NOTES[n] ? "\n  note: " + HELP_NOTES[n] : ""}`;
   };
   if (name !== undefined) return has(EVENTS, name) ? one(name) + "\n" + TYPES : null;
   return `usage: ens append <Event> '<json d>' [--by lead|backend|backend:<goal>]\n${Object.keys(EVENTS).map(one).join("\n")}\n${TYPES}`;

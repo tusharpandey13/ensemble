@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { reduce } from "../../src/reduce.ts";
 import { check, filesToStat, describeWait } from "../../src/check.ts";
 import type { Facts } from "../../src/check.ts";
+import { validateEvent } from "../../src/events.ts";
 
 const L = (ts: string, ev: string, d: object, by = "backend", v: number | null = 1) =>
   JSON.stringify(v === null ? { ts, by, ev, d } : { ts, by, ev, d, v });
@@ -118,11 +119,27 @@ test("expired-cmd: past its expiry a command is one warn, not an error; expires 
   assert.deepEqual(codes([L(T(11, 40), "CmdRelease", { scope: "G1", owner_words: "go", ch: ["CH-20261231-7"] }, "lead")], late), []);
 });
 
-test("a line carrying the cmd_ts of a command settles it (oldest first), like CmdDone", () => {
+test("an applying event does not settle: with one CmdDone, the second command of the same ts stays unsettled", () => {
   const c = L(T(11, 40), "CmdGoal", { text: "x" }, "lead");
-  const done = (n: number) => reduce([c, c, L(T(11, 41), "GoalAdded", { goal: "G1", cmd_ts: T(11, 40) }), ...(n > 1 ? [L(T(11, 42), "HoldSet", { scope: "G1", cmd_ts: T(11, 40) })] : [])]).commands.map((x) => x.pending);
-  assert.deepEqual(done(1), [false, true]);
-  assert.deepEqual(done(2), [false, false]);
+  const lines = [c, c, L(T(11, 41), "GoalAdded", { goal: "G1", cmd_ts: T(11, 40) }), L(T(11, 42), "CmdDone", { cmd_ts: T(11, 40) })];
+  assert.deepEqual(reduce(lines).commands.map((x) => x.pending), [false, true]);
+});
+
+test("expires is refused on any line but a Cmd* other than CmdRelease", () => {
+  const expires = "2026-12-19T11:40:00+05:30";
+  const bad = "d.expires: not allowed for ";
+  assert.equal(validateEvent("lead", "CmdRule", { quoted: "q", expires }), null);
+  assert.ok(validateEvent("lead", "CmdRelease", { scope: "G1", owner_words: "go", ch: ["CH-20261231-7"], expires })?.startsWith(bad + "CmdRelease"));
+  assert.ok(validateEvent("backend", "Note", { kind: "k", expires })?.startsWith(bad + "Note"));
+  assert.ok(validateEvent("backend", "GoalAdded", { goal: "G1", expires })?.startsWith(bad + "GoalAdded"));
+});
+
+test("a CmdHold with no end has no default expiry: it stays pending until settled", () => {
+  const hold = (d: object = {}) => L(T(11, 40), "CmdHold", { scope: "G1", now: true, owner_words: "pause", ...d }, "lead");
+  const later = { now: "2027-01-18T11:40:00+05:30" };
+  assert.deepEqual(codes([hold()], later), ["error pending-cmd CmdHold@" + T(11, 40) + "_owner=ceo_expires=never"]);
+  assert.deepEqual(codes([hold(), L(T(11, 50), "CmdDone", { cmd_ts: T(11, 40) })], later), []);
+  assert.deepEqual(codes([hold({ end: T(13) })], later), ["warn expired-cmd CmdHold@" + T(11, 40) + "_owner=ceo_expires=2026-12-21T11:40:00+05:30"]);
 });
 
 test("bypass, bad-line severity, old-item, time-backwards", () => {

@@ -291,7 +291,7 @@ export function check(state: State, facts: Facts): Anomaly[] {
   for (const c of state.commands) {
     const at = parseTs(c.ts);
     if (!c.pending || at === null || nowMs - at <= 10 * MIN) continue;
-    const who = `owner=${cmdOwner(state, c.d)} expires=${cmdExpiry(c, facts.cmdExpiryH)}`;
+    const who = `owner=${cmdOwner(state, c.d)} expires=${cmdExpiry(c, facts.cmdExpiryH) ?? "never"}`;
     if (cmdExpired(c, nowMs, facts.cmdExpiryH)) add("warn", "expired-cmd", `${c.ev}@${c.ts} ${who}`, "settle with CmdDone or CmdExpired");
     else add("error", "pending-cmd", `${c.ev}@${c.ts} ${who}`, `pending ${Math.floor((nowMs - at) / MIN)} min`);
   }
@@ -354,13 +354,14 @@ export function cmdOwner(state: State, d: Obj): string {
   return o ? o.agent_id ?? o.agent : "ceo";
 }
 
-/** The ISO time a command stops being pending: its own `expires`, else its ts plus `hours` (default 72). */
-export function cmdExpiry(c: { ts: string; d: Obj }, hours?: number): string {
+/** The ISO time a command stops being pending: its own `expires`, else its ts plus `hours` (default 72). Null for an open-ended CmdHold (no `end`, no `expires`): it never expires. */
+export function cmdExpiry(c: { ev: string; ts: string; d: Obj }, hours?: number): string | null {
   if (typeof c.d.expires === "string" && parseTs(c.d.expires) !== null) return c.d.expires;
+  if (c.ev === "CmdHold" && c.d.end === undefined) return null;
   return fmtIso((parseTs(c.ts) ?? 0) + (hours ?? 72) * 3600000, offsetMin(c.ts));
 }
 
-export function cmdExpired(c: { ts: string; d: Obj }, nowMs: number, hours?: number): boolean {
+export function cmdExpired(c: { ev: string; ts: string; d: Obj }, nowMs: number, hours?: number): boolean {
   const e = parseTs(cmdExpiry(c, hours));
   return e !== null && nowMs >= e;
 }

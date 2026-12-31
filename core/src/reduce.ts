@@ -218,10 +218,6 @@ export function reduce(lines: string[]): State {
       s.commands.push({ ts, ev, d, pending: ev !== "CmdRelease", line: n }); // a release is consumed and checked by `ens change go` and has its own expiry; it never waits for a CmdDone
       return;
     }
-    // A line that applies a command carries its cmd_ts (GoalAdded, GoalOwnerSet, HoldSet, ...): that settles it like a CmdDone.
-    if (typeof d.cmd_ts === "string" && ev !== "CmdDone" && ev !== "CmdRefused" && ev !== "CmdExpired") {
-      for (const c of s.commands) if (c.pending && c.ts === d.cmd_ts) { c.pending = false; if (!curLegacy) break; }
-    }
     switch (ev) {
       case "CmdDone":
       case "CmdRefused":
