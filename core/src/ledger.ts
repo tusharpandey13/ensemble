@@ -783,6 +783,9 @@ export function readConfinedText(dir: string, rel: string, cfg: Config | null, w
   try { return { text: new TextDecoder("utf-8", { fatal: true }).decode(b), sha256: createHash("sha256").update(b).digest("hex") }; } catch { throw new LedgerError(`${what}: not valid UTF-8`); }
 }
 
+/** The one brief comparison, shared by `ens seed` and `ens check`: a brief_hash was recorded and the file, as read by readConfinedText, no longer has it. */
+export const briefHashDiffers = (recorded: unknown, sha: string): boolean => typeof recorded === "string" && recorded !== sha;
+
 /** The latest result file of a run: `<results_dir>/<task>-<run>.json`, a plain file of at most `max` bytes; null when there is none (or no results_dir). */
 export function readResultFile(cfg: Config | null, task: string, run: string, max: number): { name: string; text: string } | null {
   if (!cfg?.results_dir) return null;

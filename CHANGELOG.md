@@ -28,6 +28,9 @@
 - The `idle-with-work` and `stalled-goal` checks are retired: `ens check` and `ens board` no longer report them, and a delivery program wakes the seat or alarms instead. Both names stay in the retired list, so an existing `checks_off` naming them still loads, with one warning each.
 - The `judge-due` check is retired: `rework-loop` covers it. A `checks_off` entry naming `judge-due` is accepted with one warning that the check is retired; remove it. Unknown names are still an error.
 - The model ids in the backend skill's examples and in the spec move to the 5.6 Sonnet and Opus models. Model family matching is unchanged, so 5.5 ids in existing ledger lines are still read.
+- New `brief-changed` warning in `ens check`: an open seat run whose brief file is missing, unreadable or no longer matches its recorded `brief_hash`, so `ens seed` would refuse it. `checks_off` may name it.
+- The skills now say that workers are spawned through a resource gate (memory, pressure, load, a worker ceiling and a gap between starts) instead of a fixed limit of 2 workers. The gate itself is not shipped.
+- The skills describe two bus conventions for an installation with a bus reconciler (not shipped): a `[due <time>]` line that postpones an owed answer, and a report that starts with `LIVE` or `FAILED` settling the ask it names. The backend skill's start step names the 5.6 worker and judge models.
 
 ## 0.2.0 (2026-12-29)
 

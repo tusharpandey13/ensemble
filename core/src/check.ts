@@ -27,6 +27,7 @@ export type Facts = {
   remote?: { [ledger: string]: State | null }; // ledgers that item waits point at, by ENS_DIR; null when unreadable
   checksOff?: string[]; // checks_off from the config: anomaly codes to leave out of the result
   handoffs?: { [path: string]: number }; // handoff files found by the caller and their sizes in bytes
+  briefs?: { [run: string]: string }; // open seat runs whose brief `ens seed` would refuse, found by the caller: run key -> why
 };
 
 import { HANDOFF_CAP_BYTES } from "./handoff.ts";
@@ -326,6 +327,10 @@ export function check(state: State, facts: Facts): Anomaly[] {
 
   for (const [p, n] of Object.entries(facts.handoffs ?? {})) {
     if (n > HANDOFF_CAP_BYTES) add("warn", "handoff_size", p, `${n} bytes, over the ${HANDOFF_CAP_BYTES} byte cap (about 5,000 tokens): cut it to the current state`);
+  }
+
+  for (const [run, why] of Object.entries(facts.briefs ?? {})) {
+    add("warn", "brief-changed", run, `agent ${state.runs[run]?.agent ?? "unknown"}: ${why}, so ens seed refuses this seat; end this run and start the next one on a brief nobody edits`);
   }
 
   const rankOf = (v: Anomaly["severity"]) => (v === "alarm" ? 0 : v === "error" ? 1 : 2);

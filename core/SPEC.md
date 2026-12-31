@@ -221,6 +221,7 @@ Budget: `check` on a live-size ledger (100 000 lines) stays under 2 s of CPU tim
 | `dead-wait` | error | A waiting task has a `task`, `item` or `run` wait whose target is unknown, or was already closed before the wait line, so the wait can never hold. Found by `check` only; `append` does not read the ledger |
 | `wait-cycle` | error | Waiting tasks (via `task` waits, or `pin` and `sitting_step` waits followed to the open task whose `produces` names them) or open tasks (via `deps`) form a cycle; subject lists the cycle. With no `produces` link there is no edge |
 | `open-run` | error | A run open longer than its `budget_min`, else `--run-minutes` (default 120). Seat runs (`runner` `seat`) never open it |
+| `brief-changed` | warn | An open seat run with a `brief_hash` whose brief file is missing, unreadable or has another sha256, so `ens seed` would exit 3. Subject is the run; detail names the agent, the file and the fix (end this run, start the next one on a brief nobody edits). Ended runs, runs without `brief_hash` and matching briefs give no line |
 | `expired-hold` | warn | A hold whose `end` has passed with no `HoldEnded`. A hold with no `end` never fires it |
 | `pending-cmd` | error | A command pending for more than 10 minutes and not yet expired. Subject `<Cmd>@<ts>_owner=<id\|ceo>_expires=<iso\|never>` (spaces in a subject are written `_`) |
 | `expired-cmd` | warn | A command past its expiry with no settling line; settle it with `CmdDone` or `CmdExpired`. Same subject as `pending-cmd`; it is not an error and not on the board LATE list |
