@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The `ens-lead`, `ens-backend`, `ens-worker` and core skill texts hold general rules only: host-specific tools (dispatcher, spawn gate, message bus, job queue, issue route) are named as "where the host runs one". New in the texts: how a new goal is accepted and given to a backend, how a dispatcher and a hand start share the work, that independent work starts at once within the host limit, and the `ens change go` and `ens change ship` flow as the code has it (`ens` sets a go line's `by`; `main_repo_check` decides whether a switched line off main is refused).
+
 - A pending command now names who acts on it and when it expires. `ens check` and the board show `pending-cmd` as `<Cmd>@<ts> owner=<agent|ceo> expires=<time>`: the owner is the command's `agent`, else the owner of its goal, else `ceo`. A command expires at its optional `expires` field, else after `cmd_expiry_h` hours (new `ens.config.json` key, default 72). Past expiry it is one `expired-cmd` warning instead of an error, and it drops off the board's LATE list. A `CmdHold` with no `end` has no default expiry. `expires` is accepted only on a `Cmd*` line other than `CmdRelease`. New `CmdExpired` event (`cmd_ts`, `why`) settles a stale command.
 
 - A `CmdRelease` line is no longer a pending command: `ens check` (`pending-cmd`), the wake list and `ens handoff` skip it. A release is consumed and checked by `ens change go` and has its own expiry, so it never waits for a `CmdDone`. Every other `Cmd*` line is pending until settled, as before.
