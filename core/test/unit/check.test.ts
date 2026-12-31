@@ -101,7 +101,7 @@ test("pending-cmd names its owner: target agent, else goal owner, else ceo", () 
   const exp = "_expires=2026-12-21T11:40:00+05:30";
   const sub = (ev: string, d: object, extra: string[] = []) => codes([...extra, L(T(11, 40), ev, d, "lead")]);
   assert.deepEqual(sub("CmdReview", { goal: "G1", outcome: "shelved", why: "w", agent: "backend:G2" }, [owner]), ["error pending-cmd CmdReview@" + T(11, 40) + "_owner=backend:G2" + exp]);
-  assert.deepEqual(sub("CmdHold", { scope: "G1", now: true }, [owner]), ["error pending-cmd CmdHold@" + T(11, 40) + "_owner=11111111-2222-3333-4444-555555555555" + exp]);
+  assert.deepEqual(sub("CmdCancel", { scope: "G1", owner_words: "stop" }, [owner]), ["error pending-cmd CmdCancel@" + T(11, 40) + "_owner=11111111-2222-3333-4444-555555555555" + exp]);
   assert.deepEqual(sub("CmdRule", { quoted: "q" }, [owner]), ["error pending-cmd CmdRule@" + T(11, 40) + "_owner=ceo" + exp]);
 });
 
