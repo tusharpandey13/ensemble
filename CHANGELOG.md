@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The `ens-lead`, `ens-backend` and `ens-worker` skill texts no longer assume a job queue (with none, a worker runs heavy commands in its own worktree, one at a time), and no longer tell an agent to route around a refused call.
 - The `ens-lead`, `ens-backend`, `ens-worker` and core skill texts hold general rules only: host-specific tools (dispatcher, spawn gate, message bus, job queue, issue route) are named as "where the host runs one". New in the texts: how a new goal is accepted and given to a backend, how a dispatcher and a hand start share the work, that independent work starts at once within the host limit, and the `ens change go` and `ens change ship` flow as the code has it (`ens` sets a go line's `by`; `main_repo_check` decides whether a switched line off main is refused).
 
 - The board now shows a goal that was asked and not yet accepted. `GOALS` lists each pending `CmdGoal` that no `GoalAdded` names by `cmd_ts`, with its age; it says `none` only when there is no open goal and no asked one. `ens check` reports such a `CmdGoal` as `pending-cmd` after 5 minutes instead of 10; every other command, and a `CmdGoal` already accepted but not yet settled, keeps 10.

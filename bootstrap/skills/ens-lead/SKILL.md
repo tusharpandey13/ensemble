@@ -33,7 +33,7 @@ These are the hard limits, the same for every agent. Everything else is your jud
 4. The record is the truth: only the leader and backend write it, and only through `ens`. Claim only what you checked, and say how.
 5. The owner hears only from the leader.
 6. A rule set for the owner (a `RuleAdopted`) carries the owner's own quoted words, and nothing more.
-7. Every wait has a watch. Heavy work goes to the job queue: a worker reports `needs_job`, the backend submits.
+7. Every wait has a watch. Heavy work goes to the host's job queue, where it has one: a worker reports `needs_job`, the backend submits. With no job queue the worker runs it in its own worktree, one heavy command at a time.
 
 ## Default: fast
 
@@ -79,7 +79,7 @@ ens append CmdHold '{"scope":"all","end":"2026-12-19T09:00:00+00:00","now":true}
 - A new backend: `create_agent`, label `ens.role=backend`, `notifyOnFinish: false`, prompt `Use the ens-backend skill.` plus `ENS_DIR`, your agent id, the repo working directory, the sitting policy and `MAX_RUNS`.
 - Every message to a backend or another coordinator passes `notifyOnFinish: false` (each finish notice is a paid wake). The backend's answer comes as its own `ANSWER`/report message or a ledger line, never as a finish notice. Ask for no interim status, only one report per outcome.
 - You may message it with a question or instruction (start with `[agent]`); it answers with `ANSWER`. Hold it to the answer.
-- Check it when something looks off: `get_agent_status` (stuck on a prompt: cancel the turn, then tell it `AUTO-DENIED: your call "<tool>: <first 200 chars>" needed a permission prompt and was cancelled. Route around it.`), `get_agent_activity`, and its newest ledger line.
+- Check it when something looks off: `get_agent_status` (stuck on a prompt: cancel the turn, then tell it `AUTO-DENIED: your call "<tool>: <first 200 chars>" needed a permission prompt and was cancelled. Do not work around it.`), `get_agent_activity`, and its newest ledger line.
 
 ### Changes (CH)
 

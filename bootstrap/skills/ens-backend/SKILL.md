@@ -31,7 +31,7 @@ These are the hard limits, the same for every agent. Everything else is your jud
 4. The record is the truth: only the leader and backend write it, and only through `ens`. Claim only what you checked, and say how.
 5. The owner hears only from the leader.
 6. A rule set for the owner (a `RuleAdopted`) carries the owner's own quoted words, and nothing more.
-7. Every wait has a watch. Heavy work goes to the job queue: a worker reports `needs_job`, the backend submits.
+7. Every wait has a watch. Heavy work goes to the host's job queue, where it has one: a worker reports `needs_job`, the backend submits. With no job queue the worker runs it in its own worktree, one heavy command at a time.
 
 ## Default: fast
 
@@ -119,7 +119,7 @@ To stop a worker (a hold, preemption): steer `COMMIT AND STOP`, give it 2 minute
 - `verdict` (`pass|pass_with_fixes|fail|na`, set by critic and judge workers; a judge may give `choice` only): always lowercase; map PASS-WITH-FIXES to `pass_with_fixes`; copy it into `RunEnded.verdict` when you append the run end; leave it out when the result has none.
 - A critic's result file starts with `PASS|PASS-WITH-FIXES|FAIL <CH-id> <40-hex sha>`. Give the go line `"critic":"<absolute path of that file>"`: `ens change go` refuses a file whose first line is FAIL, or names another CH or another sha. The old form `PASS <sha>` is accepted only with a warning when the sha matches (refused under `"review_recording":"enforce"`). A go line without a critic file is warned (`review_recording` in ens.config.json, default `warn`) or refused under `"review_recording":"enforce"`. `ens change add` of a `switched` line checks that its `sha` is on the main branch of the install's `main_repo` and warns otherwise, or refuses (exit 3) under `"main_repo_check":"enforce"` in ens.install.json; with no `main_repo` it only warns.
 - `needs_owner`: queue its owner items; the task waits on them.
-- `needs_job`: heavy builds and evaluations never run in a worker. Submit to the host's job queue and wait on it; with none, take the cheapest safe route and record it, or queue one prepared tap if only the owner can start it (command, limits, what it blocks). Never park a job silently. `options` (a choice above the worker's level): decide within scope and budget, taking the worker's recommendation unless you know better.
+- `needs_job`: heavy builds and evaluations go to the host's job queue, where it has one: submit and wait on it. With none, the worker runs them in its worktree, one at a time; if that is not safe, take the cheapest safe route and record it, or queue one prepared tap if only the owner can start it (command, limits, what it blocks). Never park a job silently. `options` (a choice above the worker's level): decide within scope and budget, taking the worker's recommendation unless you know better.
 - `blocked_by`: add the dependency or wait on it. `subtasks`: accept within the goal's scope and budget.
 - A run that is missing, errored, or idle without a result is `RunLost` or `RunError`.
 
@@ -130,10 +130,10 @@ After recording a result, `archive_agent` the worker and `expect_done` its watch
 Notices can be missed, so whenever you're awake with runs open, check their `get_agent_status`. When Paseo says a worker or judge needs permission, or `get_agent_status` shows `pendingPermissions`: `cancel_agent` it, send it this (`queue`), and append `RunInterrupted {"task","call"}`:
 
 ```
-AUTO-DENIED: your call "<tool>: <first 200 chars>" needed a permission prompt and was cancelled. Nobody can approve prompts. A denied call is a floor defect: route around it. If the task truly needs that exact call, finish blocked_by naming it. It never becomes an owner item.
+AUTO-DENIED: your call "<tool>: <first 200 chars>" needed a permission prompt and was cancelled. Nobody answers prompts for a worker. Do not work around it: take the route the refusal names, or finish blocked_by naming the call if the task needs it, or leave it out if it does not. It never becomes an owner item.
 ```
 
-A call that keeps needing a prompt, or a worker's `blocked_by` naming a denied call, is a route defect: name the exact call in a `Note`, give the false positive to whoever owns the guard, fix the route, and route around it. The same advice keeps you out of prompts; if you get stuck, the CEO cancels your turn with `AUTO-DENIED`.
+A call that keeps needing a prompt, or a worker's `blocked_by` naming a denied call, is a route defect: name the exact call in a `Note`, give the false positive to whoever owns the guard, fix the route, and tell the worker the allowed form. The same advice keeps you out of prompts; if you get stuck, the CEO cancels your turn with `AUTO-DENIED`.
 
 ### Budgets
 
