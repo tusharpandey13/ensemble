@@ -222,7 +222,7 @@ Budget: `check` on a live-size ledger (100 000 lines) stays under 2 s of CPU tim
 | `wait-cycle` | error | Waiting tasks (via `task` waits, or `pin` and `sitting_step` waits followed to the open task whose `produces` names them) or open tasks (via `deps`) form a cycle; subject lists the cycle. With no `produces` link there is no edge |
 | `open-run` | error | A run open longer than its `budget_min`, else `--run-minutes` (default 120). Seat runs (`runner` `seat`) never open it |
 | `expired-hold` | warn | A hold whose `end` has passed with no `HoldEnded`. A hold with no `end` never fires it |
-| `pending-cmd` | error | A command pending for more than 10 minutes and not yet expired. Subject `<Cmd>@<ts> owner=<id\|ceo> expires=<iso>` |
+| `pending-cmd` | error | A command pending for more than 10 minutes and not yet expired. Subject `<Cmd>@<ts>_owner=<id\|ceo>_expires=<iso>` (spaces in a subject are written `_`) |
 | `expired-cmd` | warn | A command past its expiry with no settling line; settle it with `CmdDone` or `CmdExpired`. Same subject as `pending-cmd`; it is not an error and not on the board LATE list |
 | `unsent-item` | error | An item queued and not sent for more than N minutes (`--unsent-minutes`, default 30) |
 | `budget-cap` | error | A task family (tasks joined by `origin`) has more runs than its `cap_runs` plus one per `JudgeChose` in the family. Families without `cap_runs` have no cap. Seat runs do not count |

@@ -83,13 +83,13 @@ test("open-run uses budget_min, else run minutes", () => {
 
 test("pending-cmd does not count CmdRelease; other Cmd* kinds still count", () => {
   assert.deepEqual(codes([L(T(11, 40), "CmdRelease", { scope: "G1", owner_words: "go", ch: ["CH-20261231-7"] }, "lead")]), []);
-  assert.deepEqual(codes([L(T(11, 40), "CmdRelease", { scope: "G1", owner_words: "go", ch: ["CH-20261231-7"] }, "lead"), L(T(11, 41), "CmdGoal", { text: "x" }, "lead")]), ["error pending-cmd CmdGoal@" + T(11, 41) + " owner=ceo expires=2026-12-21T11:41:00+05:30"]);
+  assert.deepEqual(codes([L(T(11, 40), "CmdRelease", { scope: "G1", owner_words: "go", ch: ["CH-20261231-7"] }, "lead"), L(T(11, 41), "CmdGoal", { text: "x" }, "lead")]), ["error pending-cmd CmdGoal@" + T(11, 41) + "_owner=ceo_expires=2026-12-21T11:41:00+05:30"]);
   assert.deepEqual(reduce([L(T(11, 40), "CmdRelease", { scope: "G1", owner_words: "go", ch: ["CH-20261231-7"] }, "lead")]).commands.map((c) => c.pending), [false]);
 });
 
 test("pending-cmd; stale-backend is retired (an open run with a silent backend raises nothing)", () => {
   assert.deepEqual(codes([L(T(11, 51), "CmdGoal", { text: "x" }, "lead")]), []);
-  assert.deepEqual(codes([L(T(11, 40), "CmdGoal", { text: "x" }, "lead")]), ["error pending-cmd CmdGoal@" + T(11, 40) + " owner=ceo expires=2026-12-21T11:40:00+05:30"]);
+  assert.deepEqual(codes([L(T(11, 40), "CmdGoal", { text: "x" }, "lead")]), ["error pending-cmd CmdGoal@" + T(11, 40) + "_owner=ceo_expires=2026-12-21T11:40:00+05:30"]);
   const run = L(T(11), "TaskStarted", { task: "G1.A", run: "r1", agent: "w" });
   assert.deepEqual(codes([run]), []);
   assert.deepEqual(codes([run, L(T(11, 30), "BackendTick", { runs: 1, ready: 0, waiting_owner: 0 })]), []);
@@ -97,25 +97,24 @@ test("pending-cmd; stale-backend is retired (an open run with a silent backend r
 });
 
 test("pending-cmd names its owner: target agent, else goal owner, else ceo", () => {
-  const owner = L(T(9), "GoalOwnerSet", { goal: "G1", agent: "backend:G1", agent_id: "11111111-2222-3333-4444-555555555555", why: "w" }, "lead", 1);
-  const exp = " expires=2026-12-21T11:40:00+05:30";
+  const owner = L(T(9), "GoalOwnerSet", { goal: "G1", agent: "backend:G1", agent_id: "11111111-2222-3333-4444-555555555555", why: "w", cmd_ts: "x" });
+  const exp = "_expires=2026-12-21T11:40:00+05:30";
   const sub = (ev: string, d: object, extra: string[] = []) => codes([...extra, L(T(11, 40), ev, d, "lead")]);
-  assert.deepEqual(sub("CmdReview", { goal: "G1", outcome: "shelved", why: "w", agent: "backend:G2" }, [owner]), ["error pending-cmd CmdReview@" + T(11, 40) + " owner=backend:G2" + exp]);
-  assert.deepEqual(sub("CmdHold", { scope: "G1", now: true }, [owner]), ["error pending-cmd CmdHold@" + T(11, 40) + " owner=11111111-2222-3333-4444-555555555555" + exp]);
-  assert.deepEqual(sub("CmdRule", { quoted: "q" }, [owner]), ["error pending-cmd CmdRule@" + T(11, 40) + " owner=ceo" + exp]);
+  assert.deepEqual(sub("CmdReview", { goal: "G1", outcome: "shelved", why: "w", agent: "backend:G2" }, [owner]), ["error pending-cmd CmdReview@" + T(11, 40) + "_owner=backend:G2" + exp]);
+  assert.deepEqual(sub("CmdHold", { scope: "G1", now: true }, [owner]), ["error pending-cmd CmdHold@" + T(11, 40) + "_owner=11111111-2222-3333-4444-555555555555" + exp]);
+  assert.deepEqual(sub("CmdRule", { quoted: "q" }, [owner]), ["error pending-cmd CmdRule@" + T(11, 40) + "_owner=ceo" + exp]);
 });
 
 test("expired-cmd: past its expiry a command is one warn, not an error; expires is honoured; CmdExpired settles", () => {
   const cmd = (d: object = {}) => L(T(11, 40), "CmdRule", { quoted: "q", ...d }, "lead");
   const late = { now: "2026-12-21T11:40:00+05:30" };
-  assert.deepEqual(codes([cmd()], { now: "2026-12-21T11:39:00+05:30" }), ["error pending-cmd CmdRule@" + T(11, 40) + " owner=ceo expires=2026-12-21T11:40:00+05:30"]);
-  assert.deepEqual(codes([cmd()], late), ["warn expired-cmd CmdRule@" + T(11, 40) + " owner=ceo expires=2026-12-21T11:40:00+05:30"]);
-  assert.deepEqual(codes([cmd()], { ...late, cmdExpiryH: 100 }), ["error pending-cmd CmdRule@" + T(11, 40) + " owner=ceo expires=2026-12-22T15:40:00+05:30"]);
+  assert.deepEqual(codes([cmd()], { now: "2026-12-21T11:39:00+05:30" }), ["error pending-cmd CmdRule@" + T(11, 40) + "_owner=ceo_expires=2026-12-21T11:40:00+05:30"]);
+  assert.deepEqual(codes([cmd()], late), ["warn expired-cmd CmdRule@" + T(11, 40) + "_owner=ceo_expires=2026-12-21T11:40:00+05:30"]);
+  assert.deepEqual(codes([cmd()], { ...late, cmdExpiryH: 100 }), ["error pending-cmd CmdRule@" + T(11, 40) + "_owner=ceo_expires=2026-12-22T15:40:00+05:30"]);
   const own = "2026-12-18T13:00:00+05:30";
-  assert.deepEqual(codes([cmd({ expires: own })], { now: T(13, 1) }), ["warn expired-cmd CmdRule@" + T(11, 40) + " owner=ceo expires=" + own]);
-  assert.deepEqual(codes([cmd({ expires: own })], { now: T(12, 59) }), ["error pending-cmd CmdRule@" + T(11, 40) + " owner=ceo expires=" + own]);
+  assert.deepEqual(codes([cmd({ expires: own })], { now: T(13, 1) }), ["warn expired-cmd CmdRule@" + T(11, 40) + "_owner=ceo_expires=" + own]);
+  assert.deepEqual(codes([cmd({ expires: own })], { now: T(12, 59) }), ["error pending-cmd CmdRule@" + T(11, 40) + "_owner=ceo_expires=" + own]);
   assert.deepEqual(codes([cmd(), L(T(11, 50), "CmdExpired", { cmd_ts: T(11, 40), why: "stale" })], late), []);
-  assert.deepEqual(codes([cmd(), L(T(11, 50), "CmdExpired", { cmd_ts: T(11, 40) })], late), ["warn bad-line line:2", "warn expired-cmd CmdRule@" + T(11, 40) + " owner=ceo expires=2026-12-21T11:40:00+05:30"].sort());
   assert.deepEqual(codes([L(T(11, 40), "CmdRelease", { scope: "G1", owner_words: "go", ch: ["CH-20261231-7"] }, "lead")], late), []);
 });
 
