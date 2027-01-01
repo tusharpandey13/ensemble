@@ -83,7 +83,7 @@ ens --version                 # ens 0.2.0
 
 `ens check` exits 0 here: a goal with no task yet is not a finding. Add tasks and runs with `ens append`, and run `ens append --help` to list every event with its required and optional fields. Other useful commands: `ens state`, `ens status`, `ens verify`, `ens rank`.
 
-The CLI reference is `core/SKILL.md`. The full ledger, event and check specification is `core/SPEC.md`. `docs/DESIGN.md` describes the design.
+The CLI reference is `core/SKILL.md` (the installer does not copy it). The full ledger, event and check specification is `core/SPEC.md`. `docs/DESIGN.md` describes the design.
 
 ## Tests
 

@@ -31,6 +31,16 @@ function makeOverlay() {
   return o;
 }
 
+describe("install.sh", () => {
+  it("installs no ens-core skill file, and --check expects none", () => {
+    const t = tmp("plain-target");
+    const r = run(["--target", t]);
+    assert.equal(r.code, 0, r.err);
+    assert.equal(fs.existsSync(path.join(t, "ens-core/SKILL.md")), false);
+    assert.equal(run(["--check", "--target", t]).code, 0);
+  });
+});
+
 describe("install.sh --overlay", () => {
   it("adds files, replaces public files, keeps modes, writes the manifest", () => {
     const t = tmp("ovl-target");

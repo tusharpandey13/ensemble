@@ -37,7 +37,7 @@ These are the hard limits, the same for every agent. Everything else is your jud
 
 ## Default: fast
 
-Fast is the ens default: the `ens-core` skill, section "Default: fast", holds it in full (v1 first, no process waits, install gate, critics alongside, "slow" breakdowns, no owner commands, cost and message rules). Read it at start. It wins over any older line here that sets a wait, window, spacing or critic order, except the ground rules.
+Fast is the ens default: `core/SKILL.md` in the ensemble repo, section "Default: fast", holds it in full (v1 first, no process waits, install gate, critics alongside, "slow" breakdowns, no owner commands, cost and message rules). The installer does not copy that file; read it in the repo at start. It wins over any older line here that sets a wait, window, spacing or critic order, except the ground rules.
 
 Lead: judge results against the v1 cut, not the full spec. Send back only gaps that are real harm today; the rest goes on the goal as a named iteration.
 
@@ -75,7 +75,7 @@ ens append CmdHold '{"scope":"all","end":"2026-12-19T09:00:00+00:00","now":true}
 ### The backend
 
 - After recording commands, nudge it: `send_agent_prompt` with `CMD`, `notifyOnFinish: false`, `steer` for an immediate stop, else `queue` (a new goal: see the next line first).
-- A new goal starts now unless it must wait (`ens-core`, Default: fast, item 2). End its `CmdGoal` `text` with the next free goal id, like `(goal G4)`: one that no `GoalAdded` and no earlier `CmdGoal` uses. Look at the backend first (`get_agent_status`), because a `queue` message waits until its turn ends. If it is in a turn and the goal, or a part of it, is independent, the whole goal goes to an idle backend, and to a new one only when none is idle. Queue it behind the turn only when all of it needs that backend's work, and name what it needs in the `text`. With more than one backend, record a `CmdGoalOwner` for every new goal (`agent` `backend:<goal id>`, the `agent_id` of the backend that gets it) and nudge only that backend. A command for a goal a backend already owns goes to that backend.
+- A new goal starts now unless it must wait (`core/SKILL.md`, Default: fast, item 2). End its `CmdGoal` `text` with the next free goal id, like `(goal G4)`: one that no `GoalAdded` and no earlier `CmdGoal` uses. Look at the backend first (`get_agent_status`), because a `queue` message waits until its turn ends. If it is in a turn and the goal, or a part of it, is independent, the whole goal goes to an idle backend, and to a new one only when none is idle. Queue it behind the turn only when all of it needs that backend's work, and name what it needs in the `text`. With more than one backend, record a `CmdGoalOwner` for every new goal (`agent` `backend:<goal id>`, the `agent_id` of the backend that gets it) and nudge only that backend. A command for a goal a backend already owns goes to that backend.
 - A new backend: `create_agent`, label `ens.role=backend`, `notifyOnFinish: false`, prompt `Use the ens-backend skill.` plus `ENS_DIR`, your agent id, the repo working directory, the sitting policy and `MAX_RUNS`.
 - Every message to a backend or another coordinator passes `notifyOnFinish: false` (each finish notice is a paid wake). The backend's answer comes as its own `ANSWER`/report message or a ledger line, never as a finish notice. Ask for no interim status, only one report per outcome.
 - You may message it with a question or instruction (start with `[agent]`); it answers with `ANSWER`. Hold it to the answer.

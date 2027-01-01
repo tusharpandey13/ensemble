@@ -102,7 +102,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(dirname "$here")"
 src="$here/skills"
 core="$repo/core"
-core_files="ens ens.ts src hooks SKILL.md SPEC.md"
+core_files="ens ens.ts src hooks SPEC.md"
 
 # Put the public skills, the CLI and VERSION under ROOT (the skills directory layout).
 build_public() {

@@ -30,7 +30,7 @@ TypeScript, run directly by Node 24 (type stripping), no dependencies, no build 
 | `test/e2e/` | Black-box tests of the CLI against fixture ledgers, including the journeys. |
 | `test/chaos/` | Concurrency, torn writes, stale locks, hostile input. |
 | `bootstrap/skills/ens-seat/SKILL.md` | The skill a seat run's seed names (`Use the ens-seat skill.`), next to `ens-worker`, `ens-backend` and `ens-lead`. See Seat runs (P9). |
-| `SKILL.md` | The agent-facing reference, installed next to the other ens skills. | <!-- polish:allow SESSION_REF -->
+| `SKILL.md` | The agent-facing reference, kept in the repository; `install.sh` does not copy it. | <!-- polish:allow SESSION_REF -->
 
 Tests run with `node --test core/test/*/*.test.ts`. The whole suite finishes in under 60 s on a slow laptop.
 

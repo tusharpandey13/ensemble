@@ -35,7 +35,7 @@ These are the hard limits, the same for every agent. Everything else is your jud
 
 ## Default: fast
 
-Fast is the ens default: the `ens-core` skill, section "Default: fast", holds it in full (v1 first, no process waits, install gate, critics alongside, "slow" breakdowns, no owner commands, cost and message rules). Read it at start. It wins over any older line here that sets a wait, window, spacing or critic order, except the ground rules.
+Fast is the ens default: `core/SKILL.md` in the ensemble repo, section "Default: fast", holds it in full (v1 first, no process waits, install gate, critics alongside, "slow" breakdowns, no owner commands, cost and message rules). The installer does not copy that file; read it in the repo at start. It wins over any older line here that sets a wait, window, spacing or critic order, except the ground rules.
 
 Backend: plan each goal as a v1 task plus named later iterations. A critic finding that is not real harm today becomes an iteration task, not a re-run of v1.
 
@@ -49,7 +49,7 @@ Your start prompt gives `ENS_DIR` (holding `ledger.jsonl`, `BOARD.md`, `briefs/`
 
 ### The `ens` command
 
-`ens` is the `ens` on your PATH (`ens-core/ens` in the skills folder you installed to), with `ENS_DIR` set. Never use a worktree's copy: it lags the installed core. Event names, fields and typed waits are in the `ens-core` skill (`core/SKILL.md`, full contract in `core/SPEC.md` in the ensemble repo).
+`ens` is the `ens` on your PATH (`ens-core/ens` in the skills folder you installed to), with `ENS_DIR` set. Never use a worktree's copy: it lags the installed core. Event names, fields and typed waits are in `core/SKILL.md` in the ensemble repo (full contract in `core/SPEC.md`).
 
 ```bash
 ens append TaskStarted '{"task":"G1.T3","run":"r2","agent":"<id>","task_class":"build","model":"claude-sonnet-5-6","budget_min":45}'
@@ -80,7 +80,7 @@ Where the host keeps a bus send record, run `ens ingest-bus <sends.jsonl>` on it
 
 ### Starting a worker
 
-A ready task starts at once when no hold covers it, its deps are done, its owned paths don't overlap a running task's, and runs are below the host limit (`ens-core`, Default: fast, item 2). Order: goal rank, task rank, age; a higher-ranked task with no room stops your own lowest-ranked run, never another backend's.
+A ready task starts at once when no hold covers it, its deps are done, its owned paths don't overlap a running task's, and runs are below the host limit (`core/SKILL.md`, Default: fast, item 2). Order: goal rank, task rank, age; a higher-ranked task with no room stops your own lowest-ranked run, never another backend's.
 
 Every worker, judge and critic is a Paseo agent (`create_agent`), never an Agent-tool subagent: only a Paseo agent has a full id, its own transcript and cost, and a parent label, so subagent work is invisible to scoring.
 

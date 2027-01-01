@@ -31,7 +31,7 @@ These are the hard limits, the same for every agent. Everything else is your jud
 
 ## Default: fast
 
-Fast is the ens default: the `ens-core` skill, section "Default: fast", holds it in full (v1 first, no process waits, install gate, critics alongside, "slow" breakdowns, no owner commands, cost and message rules). Read it at start. It wins over any older line here that sets a wait, window, spacing or critic order, except the ground rules.
+Fast is the ens default: `core/SKILL.md` in the ensemble repo, section "Default: fast", holds it in full (v1 first, no process waits, install gate, critics alongside, "slow" breakdowns, no owner commands, cost and message rules). The installer does not copy that file; read it in the repo at start. It wins over any older line here that sets a wait, window, spacing or critic order, except the ground rules.
 
 Critic result file: the first line is `PASS|PASS-WITH-FIXES|FAIL <CH-id> <40-hex sha>`, the CH and the exact sha you reviewed. The old form `PASS <sha>` names no CH: `ens change go` accepts it only with a warning when the sha matches (and not under `review_recording` enforce); write the new form. `ens change go` reads that line and refuses a go whose CH or sha differs.
 
