@@ -33,7 +33,7 @@ These are the hard limits, the same for every agent. Everything else is your jud
 4. The record is the truth: only the leader and backend write it, and only through `ens`. Claim only what you checked, and say how.
 5. The owner hears only from the leader.
 6. A rule set for the owner (a `RuleAdopted`) carries the owner's own quoted words, and nothing more.
-7. Every wait has a watch. Heavy work goes to the job queue: a worker reports `needs_job`, the backend submits.
+7. Every wait has a watch. Heavy work goes to the job queue: a worker reports `needs_job`, the backend submits. Heavy work such as builds and tests runs on the Mac (mac-job). If the Mac is off, on the box, and only when no heavy work is active. GitHub Actions or any other hosted runner is not a build or test host, with no fallback, also not after a failed Mac try: such a failure is repaired on the Mac. GitHub stays the code host.
 
 ## Default: fast
 

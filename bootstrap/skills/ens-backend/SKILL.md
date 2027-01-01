@@ -31,7 +31,7 @@ These are the hard limits, the same for every agent. Everything else is your jud
 4. The record is the truth: only the leader and backend write it, and only through `ens`. Claim only what you checked, and say how.
 5. The owner hears only from the leader.
 6. A rule set for the owner (a `RuleAdopted`) carries the owner's own quoted words, and nothing more.
-7. Every wait has a watch. Heavy work goes to the job queue: a worker reports `needs_job`, the backend submits.
+7. Every wait has a watch. Heavy work goes to the job queue: a worker reports `needs_job`, the backend submits. Heavy work such as builds and tests runs on the Mac (mac-job). If the Mac is off, on the box, and only when no heavy work is active. GitHub Actions or any other hosted runner is not a build or test host, with no fallback, also not after a failed Mac try: such a failure is repaired on the Mac. GitHub stays the code host.
 
 ## Default: fast
 
@@ -82,7 +82,7 @@ Each tick, run `ens ingest-bus <sends.jsonl>` on the bus send record: it appends
 
 A ready task starts when no hold covers it, its deps are done, its owned paths don't overlap a running task's, runs are below `MAX_RUNS`, and Paseo's memory group has room (`anon + kernel` in `memory.stat` at least 0.8 GB below `memory.high`). Order: goal rank, task rank, age. A lower-ranked goal uses spare room only while all higher-ranked goals wait on the owner; a higher-ranked task with no room stops the lowest-ranked run.
 
-Every worker, judge and critic is a Paseo agent (`create_agent`), never an Agent-tool subagent: only a Paseo agent has a full id, its own transcript and cost, and a parent label, so subagent work is invisible to scoring (CEO, 19-Dec).
+Whoever builds code is a Paseo agent (`create_agent`), and tests stay on the Mac (ground rule 7). Judges and critics are Paseo agents too: only a Paseo agent has a full id, its own transcript and cost, and a parent label, so subagent work is invisible to scoring (CEO, 19-Dec). One exception, while the box is full: a read-only review or a small text edit may run as an Agent-tool subagent in your own chat, one at a time, with fresh context and a result file whose first line is PASS or FAIL and the 40-hex sha (CEO, 1-Jan-2027).
 
 1. Write `<ENS_DIR>/briefs/<task>-<run>.md` from the worker brief template in `ens-worker`. The brief sits inside `ENS_DIR` and carries the `{{TRAITS}}` marker on its own line, even when no scope is active.
 2. Seal it: `ENS_DIR=<ENS_DIR> ens seal-brief <task>/<run> --class <task_class> --model <model> --brief <path>`. A task class is in an active scope when `<ENS_DIR>/evolve/active.json` lists `<task_class>/<family>` (family `opus`, `sonnet` or `haiku`, from the model). For an in-scope task, spawn only when it prints `sealed`; a rejection (exit 2) is fixed in the brief, never routed around. A rejection no brief edit can fix (the ledger's mode, the floors file, the store) becomes a `Note {"kind":"seal-blocked","task","why"}` and an owner item, and the task waits. For every other task, a failing or missing `seal-brief` never blocks: note the error in the run's record (`Note {"kind":"seal-failed","task","why"}`) and spawn. With no scope active it seals arm `none` and changes nothing else.
@@ -110,7 +110,7 @@ To stop a worker (a hold, preemption): steer `COMMIT AND STOP`, give it 2 minute
 - `done`: run the done-checks yourself; done needs evidence. A check that can't run means the task waits (`needs_job` or an owner item), never passed. A commit with a hook skipped fails, a changed pin must quote a zero-failure test run, and a change to recovery-relevant state must update the runbook.
 - `verdict` (`pass|pass_with_fixes|fail|na`, set by critic and judge workers; a judge may give `choice` only): always lowercase; map PASS-WITH-FIXES to `pass_with_fixes`; copy it into `RunEnded.verdict` when you append the run end; leave it out when the result has none.
 - `needs_owner`: queue its owner items; the task waits on them.
-- `needs_job`: heavy builds and evaluations never run in a worker. Submit to the host's job queue and wait on it; with none, take the cheapest safe route and record it, or queue one prepared tap if only the owner can start it (command, limits, what it blocks). Never park a job silently. `options` (a choice above the worker's level): decide within scope and budget, taking the worker's recommendation unless you know better.
+- `needs_job`: heavy builds and evaluations never run in a worker. Submit to the host's job queue and wait on it; with none, take the cheapest safe route that ground rule 7 allows and record it, or queue one prepared tap if only the owner can start it (command, limits, what it blocks). Never park a job silently. `options` (a choice above the worker's level): decide within scope and budget, taking the worker's recommendation unless you know better.
 - `blocked_by`: add the dependency or wait on it. `subtasks`: accept within the goal's scope and budget.
 - A run that is missing, errored, or idle without a result is `RunLost` or `RunError`.
 
