@@ -3,7 +3,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -153,6 +153,59 @@ describe("main-gate", () => {
     put(repo, "core/tools/run-suites.sh", `echo "commit ${sha}, "\necho GREEN\n`);
     assert.equal(run(repo).code, 1);
     assert.ok(!existsSync(record(repo, sha)));
+  });
+
+  // mktemp is a stub, so the run's temp directory has a known path on every platform.
+  const early: [string, Record<string, string>][] = [
+    ["HEAD has no run-suites.sh", { "core/tools/run-suites.sh": "" }],
+    ["the repository has no commit", {}],
+  ];
+  for (const [name, files] of early) {
+    test(`--run leaves no temp directory when ${name}`, (t) => {
+      const { dir, repo } = setup(t);
+      if ("core/tools/run-suites.sh" in files) {
+        git(repo, "rm", "-q", "core/tools/run-suites.sh");
+        commit(repo, "no script");
+      } else {
+        git(repo, "checkout", "-q", "--orphan", "empty");
+      }
+      const tmp = join(dir, "job-tmp");
+      put(dir, "bin/mktemp", `#!/usr/bin/env bash\nmkdir "${tmp}" && echo "${tmp}"\n`);
+      chmodSync(join(dir, "bin/mktemp"), 0o755);
+      const r = spawnSync("bash", [join(tools, "main-gate.sh"), "--run"], { cwd: repo, env: { ...env, PATH: `${join(dir, "bin")}:${env.PATH}` }, encoding: "utf8" });
+      assert.equal(r.status, 2, r.stdout + r.stderr);
+      assert.ok(!existsSync(tmp));
+    });
+  }
+
+  // The README's install lines, fed to a shell one by one as a paste would be.
+  const readme = readFileSync(new URL("../../../README.md", import.meta.url), "utf8");
+  const install = readme.match(/```sh\n(hook=[\s\S]*?)```/)![1];
+  const paste = (repo: string) => spawnSync("bash", [], { cwd: repo, env, input: install, encoding: "utf8" });
+  const hooks = (repo: string) => readdirSync(join(repo, ".git/hooks")).filter((f) => f.startsWith("pre-push") && !f.endsWith(".sample"));
+
+  test("the README install leaves no hook file when git show fails", (t) => {
+    const { repo } = setup(t);
+    rmSync(join(repo, ".git/hooks/pre-push"));
+    const r = paste(repo); // nothing was fetched, so origin/main does not exist
+    assert.match(r.stderr, /not installed/);
+    assert.deepEqual(hooks(repo), []);
+  });
+
+  test("the README install installs an executable hook, and does not replace one that exists", (t) => {
+    const { repo } = setup(t);
+    const hook = join(repo, ".git/hooks/pre-push");
+    rmSync(hook);
+    git(repo, "push", "-q", "origin", "HEAD:main"); // before any hook is installed
+    git(repo, "fetch", "-q", "origin");
+    writeFileSync(hook, "mine\n");
+    assert.match(paste(repo).stderr, /already exists/);
+    assert.equal(readFileSync(hook, "utf8"), "mine\n");
+    rmSync(hook);
+    assert.equal(paste(repo).status, 0);
+    assert.equal(readFileSync(hook, "utf8"), readFileSync(join(tools, "main-gate.sh"), "utf8"));
+    assert.ok(statSync(hook).mode & 0o100);
+    assert.deepEqual(hooks(repo), ["pre-push"]);
   });
 
   test("a busy runner (exit 75) records nothing", (t) => {

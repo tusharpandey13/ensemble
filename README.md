@@ -110,7 +110,14 @@ A merge to main needs this run green on the exact commit that becomes main: quot
 
 ```sh
 hook="$(git rev-parse --git-common-dir)/hooks/pre-push"
-git show origin/main:core/tools/main-gate.sh >"$hook" && chmod +x "$hook"
+if [ -e "$hook" ] || [ -L "$hook" ]; then
+  echo "not installed: $hook already exists" >&2
+elif git show origin/main:core/tools/main-gate.sh >"$hook.new" && chmod +x "$hook.new"; then
+  mv "$hook.new" "$hook"
+else
+  rm -f "$hook.new"
+  echo "not installed" >&2
+fi
 ```
 
 The hook checks every remote; `git config --add mainGate.exempt NAME` leaves out one, such as a backup. It is a local check against a missed run: it does not see a merge made on the hosting service, a push from a clone without the hook or a push that skips hooks, and it cannot tell a forged record from a real one.

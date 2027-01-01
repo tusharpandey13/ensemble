@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 import { append, ens, readLedger, skip, tmp, writeLedger, L, LEAD } from "../helpers.ts";
 
 const q = { item: "I1", kind: "identity", title: "login", place: "the phone", minutes: 2 };
@@ -60,10 +61,22 @@ describe("p1f the prioritizer setting", { skip }, () => {
     const dead = tmp("dead");
     fs.writeFileSync(path.join(top, "ens.config.json"), JSON.stringify({ roots: [dead] }));
     writeLedger(top, [L(100, "GoalAdded", { goal: "G1", kind: "program", ledger: fs.realpathSync(dead), text: "p" })]);
-    const f = ens(top, ["focus", "--agent", "leader"]);
+    // Not a time budget: process startup alone can take longer than the 1 s retry sleep on a loaded machine.
+    // Instead the CLI's only sleep primitive, Atomics.wait, is recorded by a preloaded module.
+    const log = path.join(top, "waits.log");
+    const probe = path.join(top, "probe.mjs");
+    fs.writeFileSync(probe, [
+      `import { appendFileSync } from "node:fs";`,
+      `const note = (s) => appendFileSync(${JSON.stringify(log)}, s + "\\n");`,
+      `const wait = Atomics.wait;`,
+      `Atomics.wait = (a, i, v, ms) => { note("wait " + ms); return wait(a, i, v, ms); };`,
+      `note("loaded");`,
+    ].join("\n"));
+    const env = { NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${pathToFileURL(probe).href}` };
+    const f = ens(top, ["focus", "--agent", "leader"], { env });
     assert.equal(f.code, 0, f.err);
-    if (process.env.ENS_PERF_TESTS === "1") assert.ok(f.ms < 900, `the header took ${f.ms} ms; it reads once and never sleeps`);
     assert.match(f.out, /UNREADABLE/);
+    assert.equal(fs.readFileSync(log, "utf8"), "loaded\n", "the header reads once and never sleeps");
   });
   it("check --since: a wake is due only after the given previous check", () => {
     const d = tmp();

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The README's `pre-push` install lines now leave no hook file when `git show` fails and do not replace an existing hook. `main-gate.sh --run` removes its temp directory when it fails early. The test that the turn header does not sleep on a dead sub-ledger now records the sleeps instead of timing the command, so it runs without `ENS_PERF_TESTS` and does not fail on a loaded machine. (CH-20270102-10)
 - New `core/tools/main-gate.sh`: runs the suites for `HEAD` and records a green run; installed as a `pre-push` hook it refuses a push to `main` of a commit with no record. `run-suites.sh` is no longer green when a test folder is empty or no test passed. (CH-20270102-2)
 - The test suites no longer run in a GitHub Actions workflow (`core-tests.yml` is removed). They run as a Mac container job through the new `core/tools/run-suites.sh`, and a merge to main needs that run green on its commit; README.md, "Tests", has the command.
 - `install.sh` no longer installs `ens-core/SKILL.md`, and `--check` no longer expects it. The file stays in the repository as `core/SKILL.md`, and the role skills point there. A copy left in a skills folder by an earlier install is not removed. (CH-20270101-92)

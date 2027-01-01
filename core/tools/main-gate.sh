@@ -16,9 +16,11 @@ green() {
 }
 
 run() {
-  local runner d sha rc
+  local runner sha rc
   runner=$(git config --get mainGate.runner || echo mac-job)
-  d=$(mktemp -d) && mkdir "$d/job" || return 2
+  d=$(mktemp -d) || return 2 # not local: the trap runs after this function has returned
+  trap 'rm -rf "$d"' EXIT
+  mkdir "$d/job" || return 2
   git bundle create -q "$d/job/repo.bundle" HEAD || return 2
   sha=$(git bundle list-heads "$d/job/repo.bundle" | cut -d' ' -f1)
   # The script comes from the commit under test, not from the working tree.
@@ -35,7 +37,6 @@ run() {
     echo "main-gate: no green run for $sha (runner exit $rc), nothing recorded" >&2
     [ "$rc" != 0 ] || rc=1
   fi
-  rm -rf "$d"
   return "$rc"
 }
 
