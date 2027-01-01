@@ -94,7 +94,22 @@ node --test "core/test/unit/*.test.ts"
 node --test "core/test/e2e/*.test.ts" "core/test/chaos/*.test.ts"
 ```
 
-The same two commands run in CI (`.github/workflows/core-tests.yml`). Timing budget tests run only with `ENS_PERF_TESTS=1` (CI sets it), because they depend on the machine.
+Timing budget tests run only with `ENS_PERF_TESTS=1`, because they depend on the machine.
+
+### Before a merge to main
+
+No hosted CI runs these suites. They run as a Mac container job with `mac-job` (container route), a job runner that is not part of this repository. From the repository root, with the commit to merge checked out:
+
+```sh
+d=$(mktemp -d)
+git bundle create "$d/repo.bundle" HEAD
+cp core/tools/run-suites.sh "$d"
+mac-job --route container --kind suite --mem 1900 --put "$d" ens-suites -- nix shell nixpkgs#nodejs_24 -c bash run-suites.sh repo.bundle
+```
+
+`core/tools/run-suites.sh` checks out the bundled commit with its full history and runs the two commands above on Node 24 with `ENS_PERF_TESTS=1`.
+
+A merge to main needs this run green on the commit being merged: quote the job id and the pass and fail counts of both parts. Exit code 75 means nothing ran, so run it again later.
 
 ## What the role skills assume
 

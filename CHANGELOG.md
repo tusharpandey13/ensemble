@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The test suites no longer run in a GitHub Actions workflow (`core-tests.yml` is removed). They run as a Mac container job through the new `core/tools/run-suites.sh`, and a merge to main needs that run green on its commit; README.md, "Tests", has the command.
 - `install.sh` no longer installs `ens-core/SKILL.md`, and `--check` no longer expects it. The file stays in the repository as `core/SKILL.md`, and the role skills point there. A copy left in a skills folder by an earlier install is not removed. (CH-20270101-92)
 - The `ens-lead`, `ens-backend` and `ens-worker` skill texts no longer assume a job queue (with none, a worker runs heavy commands in its own worktree, one at a time), and no longer tell an agent to route around a refused call.
 - The `ens-lead`, `ens-backend`, `ens-worker` and core skill texts hold general rules only: host-specific tools (dispatcher, spawn gate, message bus, job queue, issue route) are named as "where the host runs one". New in the texts: how a new goal is accepted and given to a backend, how a dispatcher and a hand start share the work, that independent work starts at once within the host limit, and the `ens change go` and `ens change ship` flow as the code has it (`ens` sets a go line's `by`; `main_repo_check` decides whether a switched line off main is refused).
