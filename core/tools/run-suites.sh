@@ -17,6 +17,9 @@ suite() {
   name=$1
   shift
   echo "== $name"
+  for pattern in "$@"; do
+    compgen -G "$pattern" >/dev/null || { echo "$name: no test file matches $pattern"; rc=1; }
+  done
   # Three test files at a time, which bounds memory on a machine with many cores.
   if ! node --test --test-concurrency=3 "$@" >"../$name.log" 2>&1; then
     rc=1
@@ -27,6 +30,7 @@ suite() {
     fi
   fi
   grep -E '^(ℹ|#) (tests|pass|fail|cancelled|skipped|todo) ' "../$name.log"
+  grep -qE '^(ℹ|#) pass [1-9]' "../$name.log" || { echo "$name: no test passed"; rc=1; }
 }
 suite unit "core/test/unit/*.test.ts"
 suite e2e-chaos "core/test/e2e/*.test.ts" "core/test/chaos/*.test.ts"

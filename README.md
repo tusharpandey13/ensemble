@@ -101,15 +101,19 @@ Timing budget tests run only with `ENS_PERF_TESTS=1`, because they depend on the
 No hosted CI runs these suites. They run as a Mac container job with `mac-job` (container route), a job runner that is not part of this repository. From the repository root, with the commit to merge checked out:
 
 ```sh
-d=$(mktemp -d)
-git bundle create "$d/repo.bundle" HEAD
-cp core/tools/run-suites.sh "$d"
-mac-job --route container --kind suite --mem 1900 --put "$d" ens-suites -- nix shell nixpkgs#nodejs_24 -c bash run-suites.sh repo.bundle
+git show HEAD:core/tools/main-gate.sh | bash -s -- --run
 ```
 
-`core/tools/run-suites.sh` checks out the bundled commit with its full history and runs the two commands above on Node 24 with `ENS_PERF_TESTS=1`.
+`core/tools/main-gate.sh` bundles `HEAD` and runs that commit's `core/tools/run-suites.sh` as the job. The script checks the commit out with its full history and runs the two commands above on Node 24 with `ENS_PERF_TESTS=1`. It is red if a test fails, if a test folder has no test file, or if no test passed in either part. If the runner is not on `PATH`, set `git config mainGate.runner /path/to/mac-job`. Exit code 75 means nothing ran, so run it again later.
 
-A merge to main needs this run green on the commit being merged: quote the job id and the pass and fail counts of both parts. Exit code 75 means nothing ran, so run it again later.
+A merge to main needs this run green on the exact commit that becomes main: quote the job id and the pass and fail counts of both parts. A green run is recorded under the clone's git directory, and the same script works as a `pre-push` hook that refuses a push to `main` of a commit with no record. To install it in a clone that has no `pre-push` hook:
+
+```sh
+hook="$(git rev-parse --git-common-dir)/hooks/pre-push"
+git show origin/main:core/tools/main-gate.sh >"$hook" && chmod +x "$hook"
+```
+
+The hook checks every remote; `git config --add mainGate.exempt NAME` leaves out one, such as a backup. It is a local check against a missed run: it does not see a merge made on the hosting service, a push from a clone without the hook or a push that skips hooks, and it cannot tell a forged record from a real one.
 
 ## What the role skills assume
 
