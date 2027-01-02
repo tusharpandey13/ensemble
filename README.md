@@ -120,6 +120,25 @@ else
 fi
 ```
 
+To update an installed copy, run `git fetch origin` and then the lines below. They replace the hook only if it is a file whose content is exactly a version of `core/tools/main-gate.sh` from the history of `origin/main`. Anything else, such as another hook, an edited copy or a symlink, is refused and left as it is. The old hook stays in place until the new copy is written and checked.
+
+```sh
+gate=core/tools/main-gate.sh
+hook="$(git rev-parse --git-common-dir)/hooks/pre-push"
+if [ -L "$hook" ] || [ ! -f "$hook" ] || ! sum="$(git hash-object --no-filters "$hook")" ||
+   ! git log --full-history -m --raw --no-abbrev --format= origin/main -- "$gate" |
+     cut -d' ' -f4 | grep -qxF -- "$sum"; then
+  echo "not updated: $hook is not a copy of $gate from origin/main" >&2
+elif rm -f "$hook.new" && git show "origin/main:$gate" >"$hook.new" && chmod +x "$hook.new" &&
+     [ "$(git hash-object --no-filters "$hook.new")" = "$(git rev-parse "origin/main:$gate")" ] &&
+     mv -f "$hook.new" "$hook"; then
+  echo "updated $hook"
+else
+  rm -f "$hook.new"
+  echo "not updated" >&2
+fi
+```
+
 The hook checks every remote; `git config --add mainGate.exempt NAME` leaves out one, such as a backup. It is a local check against a missed run: it does not see a merge made on the hosting service, a push from a clone without the hook or a push that skips hooks, and it cannot tell a forged record from a real one.
 
 ## What the role skills assume

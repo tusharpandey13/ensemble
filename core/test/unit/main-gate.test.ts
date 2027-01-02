@@ -3,7 +3,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -181,7 +181,8 @@ describe("main-gate", () => {
   // The README's install lines, fed to a shell one by one as a paste would be.
   const readme = readFileSync(new URL("../../../README.md", import.meta.url), "utf8");
   const install = readme.match(/```sh\n(hook=[\s\S]*?)```/)![1];
-  const paste = (repo: string) => spawnSync("bash", [], { cwd: repo, env, input: install, encoding: "utf8" });
+  const update = readme.match(/```sh\n(gate=[\s\S]*?)```/)![1];
+  const paste = (repo: string, lines = install, vars = env) => spawnSync("bash", [], { cwd: repo, env: vars, input: lines, encoding: "utf8" });
   const hooks = (repo: string) => readdirSync(join(repo, ".git/hooks")).filter((f) => f.startsWith("pre-push") && !f.endsWith(".sample"));
 
   test("the README install leaves no hook file when git show fails", (t) => {
@@ -207,6 +208,79 @@ describe("main-gate", () => {
     assert.ok(statSync(hook).mode & 0o100);
     assert.deepEqual(hooks(repo), ["pre-push"]);
   });
+
+  // An installed earlier version of the script, with the current one on origin/main.
+  const OLDER = "#!/usr/bin/env bash\nexit 0 # an earlier version\n";
+  function olderCopy(t: { after: (fn: () => void) => void }) {
+    const { dir, repo } = setup(t);
+    const hook = join(repo, ".git/hooks/pre-push");
+    rmSync(hook);
+    put(repo, "core/tools/main-gate.sh", OLDER);
+    commit(repo, "older");
+    copyFileSync(join(tools, "main-gate.sh"), join(repo, "core/tools/main-gate.sh"));
+    commit(repo, "current");
+    git(repo, "push", "-q", "origin", "HEAD:main");
+    writeFileSync(hook, OLDER);
+    chmodSync(hook, 0o755);
+    return { dir, repo, hook };
+  }
+
+  test("the README update replaces an older copy", (t) => {
+    const { repo, hook } = olderCopy(t);
+    const r = paste(repo, update);
+    assert.match(r.stdout, /^updated /, r.stderr);
+    assert.equal(readFileSync(hook, "utf8"), readFileSync(join(tools, "main-gate.sh"), "utf8"));
+    assert.ok(statSync(hook).mode & 0o100);
+    assert.deepEqual(hooks(repo), ["pre-push"]);
+  });
+
+  const foreign: [string, string][] = [
+    ["another hook", "#!/bin/sh\nexit 0\n"],
+    ["an edited copy", `${OLDER}# mine\n`],
+    ["a copy with CRLF line ends", OLDER.replaceAll("\n", "\r\n")],
+  ];
+  for (const [name, text] of foreign) {
+    test(`the README update leaves ${name} as it is`, (t) => {
+      const { repo, hook } = olderCopy(t);
+      git(repo, "config", "core.autocrlf", "true");
+      writeFileSync(hook, text);
+      assert.match(paste(repo, update).stderr, /is not a copy/);
+      assert.equal(readFileSync(hook, "utf8"), text);
+      assert.deepEqual(hooks(repo), ["pre-push"]);
+    });
+  }
+
+  test("the README update leaves a symlink as it is, even to an older copy", (t) => {
+    const { dir, repo, hook } = olderCopy(t);
+    const target = join(dir, "linked-hook");
+    writeFileSync(target, OLDER);
+    rmSync(hook);
+    symlinkSync(target, hook);
+    assert.match(paste(repo, update).stderr, /is not a copy/);
+    assert.ok(lstatSync(hook).isSymbolicLink());
+    assert.equal(readFileSync(target, "utf8"), OLDER);
+    assert.deepEqual(hooks(repo), ["pre-push"]);
+  });
+
+  // Each stub stands in for one command of the replacing step.
+  const broken: [string, string, (real: string) => string][] = [
+    ["git show fails", "git", (real) => `[ "$1" != show ] || exit 1\nexec "${real}" "$@"`],
+    ["git show writes only a part", "git", (real) => `[ "$1" != show ] || { echo '#!/usr/bin/env bash'; exit 0; }\nexec "${real}" "$@"`],
+    ["chmod fails", "chmod", () => "exit 1"],
+    ["mv fails", "mv", () => "exit 1"],
+  ];
+  for (const [name, command, stub] of broken) {
+    test(`the README update keeps the old hook when ${name}`, (t) => {
+      const { dir, repo, hook } = olderCopy(t);
+      const real = sh(repo, "bash", "-c", `command -v ${command}`).out.trim();
+      put(dir, `bin/${command}`, `#!/usr/bin/env bash\n${stub(real)}\n`);
+      chmodSync(join(dir, "bin", command), 0o755);
+      const r = paste(repo, update, { ...env, PATH: `${join(dir, "bin")}:${env.PATH}` });
+      assert.match(r.stderr, /^not updated$/m);
+      assert.equal(readFileSync(hook, "utf8"), OLDER);
+      assert.deepEqual(hooks(repo), ["pre-push"]);
+    });
+  }
 
   test("a busy runner (exit 75) records nothing", (t) => {
     const { dir, repo, sha } = setup(t);
